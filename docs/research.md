@@ -10,6 +10,9 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [SpreadsheetML 工作簿结构](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/structure-of-a-spreadsheetml-document) | 工作簿、工作表与关联部件分别描述数据 | [XLSX](xlsx.md)只解释已核验的单表结构，遇到不支持的部件就停止 |
+| [LibreOffice 转换过滤器](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html) | 命令行可选择输入输出格式 | [Calc](calc.md)用已知模板和临时配置运行，按独立定点数预期复核结果 |
+| [QUDT](https://qudt.org/pages/QUDToverviewPage.html) 与 [W3C Data Cube](https://www.w3.org/TR/vocab-data-cube/) | 可将量的种类、单位和观测值分开描述 | [任务生成](generate.md)单独记录业务确认的单位方向和观测值。借鉴建模思路，当前不导入本体或 RDF |
 | [W3C · Labeling Controls](https://www.w3.org/WAI/tutorials/forms/labels/) | 可访问标签能表达输入框用途 | [重新定位](relocate.md)同时检查标签、类型和限制。出现重复匹配就暂停，再以原任务样例验证业务结果 |
 | [NIST · SI Appendix B.8](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8) | 采用按单位排列的换算表核对量纲和系数 | [系统单位换算](units.md)限定方向和输入域，独立核对安装环境的行为 |
 | [MCP · Lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) | 初始化时交换服务标识、版本和能力 | [插件升级](peer-upgrade.md)检查新旧服务身份、接口、执行样例及工作流结果 |

@@ -53,7 +53,29 @@ export async function measure({ root, studio, read, save }) {
     assert.equal(attempted.isError, true)
     assert.match(attempted.content[0].text, /GENERATE_AMBIGUOUS/)
     await assert.rejects(lstat(join(root, 'tasks', scaled.name)), { code: 'ENOENT' })
-    return { approved, task, tie, refused: 'GENERATE_AMBIGUOUS' }
+    // Two explicitly labelled synthetic scenarios. Nothing about the observed
+    // scalar ratio decides which of these business meanings is intended.
+    assert.equal(tie.unitQuestions[0].step, 1)
+    const resolved = []
+    for (const [name, from, to] of [
+      ['mass_in_grams', 'kg', 'gram'],
+      ['volume_in_ml', 'liter', 'milliliter'],
+    ]) {
+      assert.ok(tie.unitQuestions[0].choices.some((c) => c.from === from && c.to === to))
+      const conversions = [{ step: 1, from, to }]
+      const answer = await call('a2m_learn', { ...scaled, name, conversions, maxCalls: 2 })
+      assert.equal(answer.search.poolSize, approved)
+      assert.equal(answer.search.calls, 2)
+      assert.equal(answer.verification.passed, 3)
+      assert.equal(answer.selected.length, 1)
+      const proof = answer.confirmedConversions[0]
+      assert.equal(proof.from, from)
+      assert.equal(proof.to, to)
+      assert.equal(proof.fingerprint, answer.selected[0].fingerprint)
+      resolved.push({ name, proof, pin: answer.pin, config: answer.config })
+    }
+    assert.notEqual(resolved[0].pin, resolved[1].pin)
+    return { approved, task, tie, resolved, refused: 'GENERATE_AMBIGUOUS' }
   })
   const config = (await read('tasks/' + evidence.task.config)).mcpServers.any2mcp
   const args = config.args
@@ -78,7 +100,18 @@ export async function measure({ root, studio, read, save }) {
     }
     return rows
   })
-  const report = { width, scaled, probes, ...evidence, observations }
+  const confirmed = []
+  for (const scenario of evidence.resolved) {
+    const service = (await read('tasks/' + scenario.config)).mcpServers.any2mcp
+    assert.deepEqual(
+      service.args.filter((_, i) => service.args[i - 1] === '--only'),
+      [scenario.proof.tool],
+    )
+    const actual = await using(service, async ({ call }) => call(scenario.name, { x: '0.375' }))
+    assert.deepEqual(actual, { y: '375' })
+    confirmed.push({ ...scenario, input: '0.375', output: actual.y })
+  }
+  const report = { width, scaled, probes, ...evidence, observations, confirmed }
   await save('measure.json', report)
   return {
     candidates: evidence.approved,
@@ -86,6 +119,7 @@ export async function measure({ root, studio, read, save }) {
     calls: evidence.task.search.calls,
     trials: observations.length,
     explanations: evidence.tie.candidates,
+    confirmed,
     recommendation: evidence.tie.recommended,
     refused: evidence.refused,
   }

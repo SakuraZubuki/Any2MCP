@@ -14,6 +14,7 @@ import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
 import { discoverPeer, learnPeer } from './peer/index.js'
 import { discoverLsp } from './lsp/index.js'
+import { discoverCalc } from './calc/index.js'
 import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
@@ -93,6 +94,7 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option('--allow-calc', 'enable verified fixed arithmetic in isolated LibreOffice Calc')
     .option('--allow-units', 'enable tested fixed system unit conversions')
     .option('--allow-icu', 'enable reviewed ICU transforms with verified identifiers')
     .option(
@@ -162,10 +164,22 @@ program
   )
   .requiredOption('--out <directory>', 'new manifest directory')
   .option('--with-office', 'also verify local Writer and Calc through temporary profiles')
+  .option('--with-calc', 'also verify fixed LibreOffice Calc calculations')
   .option('--with-units', 'also verify local unit conversions with reference values')
   .option('--with-icu', 'also discover and verify installed ICU transforms')
   .option('--with-lsp', 'also run trusted built-in VS Code language servers on synthetic documents')
   .action(async (o) => console.log(JSON.stringify(await learnKit(o.out, o.withOffice, o), null, 2)))
+cmd('discover-calc')
+  .description('Verify local LibreOffice Calc operations with temporary numeric spreadsheets.')
+  .action(async (o) => {
+    const { tools, report } = await discoverCalc()
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned({ ...t, origin: 'cli:calc' })),
+    )
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
 cmd('discover-units')
   .description('Check fixed unit pairs against the local system utility and independent examples.')
   .action(async (o) => {
@@ -356,7 +370,7 @@ cmd('import-rpc <file>')
   })
 cmd('learn-dataset <file>')
   .description(
-    'Find a unique key in a reviewed CSV, TSV, JSON or SQLite snapshot and select output columns.',
+    'Find a unique key in a reviewed CSV, TSV, JSON, XLSX or SQLite snapshot and select output columns.',
   )
   .requiredOption('--name <name>')
   .option('--key <name>', 'exact column header for lookup')

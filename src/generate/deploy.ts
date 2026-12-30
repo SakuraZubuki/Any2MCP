@@ -8,6 +8,7 @@ import { runtimeFor } from '../server.js'
 import { draftTeam } from '../team/contract.js'
 import { verifySuite } from '../verification/index.js'
 import type { workflowDefinition } from '../workflows/index.js'
+import { confirmDirections } from './conversions.js'
 import { projectSuite, type Project } from './project.js'
 
 export async function save(file: string, data: unknown) {
@@ -23,6 +24,12 @@ export async function deploy<T extends object>(
   dest: string,
   evidence: T,
 ) {
+  const confirmedConversions = confirmDirections(
+    project.conversions,
+    project.examples.find((e) => e.via)?.via?.length ?? 0,
+    workflow,
+    selected,
+  )
   const tools = join(stage, 'tools')
   for (const t of selected) await saveTool(tools, t)
   const graph = project.name + '.json'
@@ -73,6 +80,7 @@ export async function deploy<T extends object>(
       fingerprint: t.evidence.fingerprint,
     })),
     ...evidence,
+    ...(confirmedConversions ? { confirmedConversions } : {}),
     roles: team?.roles,
 
     verification: verification.summary,

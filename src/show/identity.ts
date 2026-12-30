@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { Page } from 'playwright-core'
-import { inspect, selectors } from '../widget/dom.js'
+import { inspect, selectors, type Layout } from '../widget/dom.js'
 import { WidgetFailure } from '../widget/page.js'
-import { record } from './record.js'
+import { record, type Menu } from './record.js'
 
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
@@ -76,9 +77,11 @@ export function validRecording(
 
 // Called only on the initial blank screen, before the recording banner or
 // example values exist. Use displayed labels, never ID selectors or positions.
-function identities(sel: typeof selectors) {
+function identities({ sel, menus }: { sel: typeof selectors; menus?: (Menu | null)[] }) {
   const clean = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim()
-  const fields = Array.from(document.querySelectorAll<HTMLInputElement>(sel.inputs))
+  const fields = Array.from(
+    document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(sel.inputs),
+  )
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(sel.buttons))
   const displays = Array.from(document.querySelectorAll<HTMLElement>(sel.outputs))
   const attrs = (el: HTMLElement, names: string[]) => names.map((name) => el.getAttribute(name))
@@ -100,7 +103,9 @@ function identities(sel: typeof selectors) {
     }
     return result
   }
-  const labels = fields.map((el) => (el.labels?.length === 1 ? el.labels[0]!.innerText : ''))
+  const labels = fields.map(
+    (el, i) => menus?.[i]?.title ?? (el.labels?.length === 1 ? el.labels[0]!.innerText : ''),
+  )
   const inputs = group(fields, labels, [
     'type',
     'min',
@@ -127,14 +132,44 @@ function identities(sel: typeof selectors) {
     ['aria-live', 'aria-atomic'],
   )
   if (!inputs || !actions || !outputs) return null
+  menus?.forEach((menu, i) => {
+    if (menu && inputs[i]) inputs[i].push(JSON.stringify(menu.options))
+  })
   return { inputs, actions, outputs }
 }
 
-export async function observe(page: Page) {
-  const preflight = await page.evaluate(record, { sel: selectors, probe: true })
-  if (!('ready' in preflight)) throw new WidgetFailure('SHOW_SURFACE')
+// Append public menu metadata only for recorded mixed calculators. Preserve the
+// exact layout fingerprint used by older numeric and generic widget contracts.
+export type RecordedLayout = Layout & { menus?: (Menu | null)[] }
+export async function readLayout(page: Page, filled = false): Promise<RecordedLayout> {
+  const preflight = await page.evaluate(record, {
+    sel: selectors,
+    probe: filled ? ('filled' as const) : true,
+  })
+  if (!('ready' in preflight)) throw new WidgetFailure(filled ? 'WIDGET_CHANGED' : 'SHOW_SURFACE')
   const layout = await page.evaluate(inspect, selectors)
-  const surface = await page.evaluate(identities, selectors)
+  const { menus } = preflight
+  if (menus) {
+    if (
+      menus.length !== layout.fields.length ||
+      layout.fields.some((field, i) =>
+        field.kind === 'select'
+          ? !isDeepStrictEqual(
+              field.choices,
+              menus[i]?.options.slice(1).map(([code]) => code),
+            )
+          : menus[i] !== null,
+      )
+    )
+      throw new WidgetFailure('WIDGET_CHANGED')
+    return { ...layout, menus }
+  }
+  return layout
+}
+export async function observe(page: Page) {
+  const layout = await readLayout(page)
+  const surface = await page.evaluate(identities, { sel: selectors, menus: layout.menus })
+  if (!surface && layout.menus) throw new WidgetFailure('SHOW_IDENTITY_MISSING')
   if (!surface) return { layout, ids: null }
   if (
     surface.inputs.length !== layout.fields.length ||

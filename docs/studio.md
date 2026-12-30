@@ -49,6 +49,8 @@ CLI=./node_modules/.bin/any2mcp
 
 `a2m_learn` 和 `a2m_compare` 接受 3 至 12 组 `{"input":{...},"output":{...}}`。字段值为字符串，每组输入和输出各有 1 至 8 个字段。训练期间每列至少出现两个不同值。最后一组独立留出，输入不得重复。可选 `candidates` 能缩小搜索范围。`maxSteps` 默认为 3、上限 4，`maxCalls` 默认为 128、上限 512。样例中不给出脚本、路径、网址、授权或工具顺序。
 
+已审阅的单位换算在 `a2m_catalog` 和分组资源中带有 `conversion`。若 `a2m_compare` 返回 `unitQuestions`，可用业务说明或实物标签确认单位方向。把确认结果加入 `a2m_learn` 或 `a2m_compare` 的 `conversions` 数组，例如 `[{"step":1,"from":"kg","to":"gram"}]`。只支持直接换算或具有 `via` 观察的连续流程。成功时，`confirmedConversions` 记录步骤和工具指纹。[完整示例](library.md)比较了两种相同倍率的换算。
+
 如果返回 `GENERATE_AMBIGUOUS`，用同一组样例加上新的候选输入调用 `a2m_compare`。独立核实其中一条的真实结果，插在最后一组之前再学习。不要把留出行当成区分候选的依据。[三种价格](challenge.md)演示了如何用一条新记录解决歧义。若推荐为空，可提供其他有区分度的输入。试验不足或预算耗尽时不应推断已经找到唯一正确方案。
 
 ## 让客户端按需读取分组

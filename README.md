@@ -4,7 +4,15 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.14.1 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.15.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 用一张表和一个计算网页学会运费报价
+
+[四步配送实验](docs/warehouse.md)只给出两笔订单的示范中间值、正确结果和一次单位确认。系统从 50 项获准操作中选出四项，将 [XLSX 查表](docs/xlsx.md)、[LibreOffice Calc 减法](docs/calc.md)、千克换克和网页区域报价连起来。另用一笔验收，重启后再核对 12 笔。客户端只需调用 `shipment({"parcel":"PK-107"})`，实测返回净重 501 克，费用 600 分。
+
+完整实验需要 macOS、本机 LibreOffice、Darwin units、Chrome 或 Playwright Chromium，以及 Node.js 20.19+ 和 npm。在已安装项目依赖的仓库根目录运行 `npm run warehouse -- --out .any2mcp/warehouse`。打开 `.any2mcp/warehouse/index.html` 对照每一步，用同目录的 `gateway.json` 启动独立 MCP 服务。全部示例使用合成数据。
+
+可以分别运行 `npm run xlsx`、`npm run calc` 和 `npm run show-select`。读取简单的单表 XLSX 无需 Office。网页示范支持有标签的数字框和固定选项的下拉框。
 
 ## 直接演示，让系统学会步骤之间怎样传值
 
@@ -37,18 +45,18 @@ npm run inventory
 
 给出货单号和运费，两条路线都能算出同样的金额。补充示范时看见的仓区和配送区域，系统就能判断应该查询哪一列、怎样选取计费方法。它会把查货单、查区域和算运费三项操作生成一个独立的 `shipping_fee`，用未参与选择的第三笔订单验证，再通过新客户端核对十二笔订单。
 
-在可信的本机环境中运行。需要 Node.js 20.19+ 和 npm。可按安装情况省略 `--with-office` 和 `--with-lsp`。第二条命令会实际运行本机程序与仓库中的合成配送插件，完整实验需要几分钟。
+在可信的本机环境中运行。需要 Node.js 20.19+ 和 npm。可按安装情况省略 `--with-office`、`--with-lsp`、`--with-calc` 和 `--with-units`。省略单位换算时须同时省略 `--measure`。第二条命令会实际运行本机程序与仓库中的合成配送插件，完整实验需要几分钟。
 
 ```sh
 npm ci --ignore-scripts
-npm run library -- --out .any2mcp/library --with-lsp --with-office
+npm run library -- --out .any2mcp/library --with-lsp --with-office --with-units --with-calc --measure
 ```
 
 打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
 
-这台测试机上，上述命令得到 **8 类、120 项可调用操作**。使用新目录，并在命令末尾追加 `--with-units`，可加入 32 项 macOS 单位换算，合计 **9 类、152 项操作**。每项都单独启动客户端并核对了实际输出。同一程序可以提供多项操作。两版默认都从全部授权项学习运费。扩展版只给出示范和中间观察值，搜索调用 470 次，通过 3 组验证，导出的业务工具只获得选中三项的权限。
+这台测试机上，上述命令得到 **10 类、168 项可调用操作**，包括 32 项 macOS 单位换算和 16 项 Calc 运算。同一程序可以提供多项操作。实验为每项操作单独启动客户端并核对输出。运费任务从全部授权项学习，搜索调用 470 次，通过 3 组验证，导出的服务只获得选中三项的权限。
 
-想试试只给数字能学到什么，可在带 `--with-units` 的命令后加 `--measure`。一组样例能定位到英寸换厘米，另一组乘 1000 的样例可能代表多种换算。即使结果都对，来源不确定时也会暂停发布。详见[工具库与复现实验](docs/library.md)。
+`--measure` 会试两组数字。一组能定位到英寸换厘米，另一组乘 1000 的样例却有五种解释。系统暂停发布，列出单位方向。实验另行提供两种业务含义，分别生成千克换克和升换毫升的独立工具。详见[工具库与复现实验](docs/library.md)。
 
 | 其他实验 | 能看到什么 |
 | --- | --- |
@@ -310,12 +318,14 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
 | [网站能力发现](docs/site.md) | 识别指定静态页面上的可见表格、[键值卡片](docs/cards.md)和唯一查询键，报告可后续示范的操作 | 同批 1 至 8 个明确指定的同源页面，发现阶段不执行脚本、不跟随链接 |
-| [结构化文件](docs/dataset.md) | CSV、TSV、JSON 对象数组和 [SQLite 单表快照](docs/sqlite.md)自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
+| [结构化文件](docs/dataset.md) | CSV、TSV、JSON 对象数组、[简单 XLSX](docs/xlsx.md) 和 [SQLite 单表快照](docs/sqlite.md)自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
 | [Vim](docs/vim.md) | 从 15 个固定文本动作中学习单步或[两步序列](docs/vim-chain.md) | 已在 macOS 系统 Vim 实测，必须通过独立输入管道探针 |
-| 网页小工具 | 试验输入顺序、可见按钮与输出的组合 | 已审阅的单页本机纯计算工具，文档或控件结构变化时停止 |
+| [网页小工具](docs/show.md) | 试验输入顺序、可见按钮与输出的组合，或示范数字框和固定单选菜单 | 已审阅的单页本机纯计算工具，文档或控件结构变化时停止 |
 | GraphQL | 从 SDL 离线生成固定查询，支持受限输入对象和标量、枚举及根列表 | 本机可信只读服务，拒绝写入、订阅与部分响应 |
 | VS Code | 从纯文本样例推断已支持的内置变换 | macOS 正式版，临时测试窗口与临时文件 |
 | 跨页填写 | 从 2 至 6 组样例学习 GET 预览、POST 确认与回执 | 同源三页静态表单，预览参数进入 URL，每组示范会尝试真实写入 |
+| [Calc](docs/calc.md) | 固定模板运算，独立核对定点数结果 | 受信任的 macOS LibreOffice，临时配置和禁网，限数字输入 |
+| [系统单位换算](docs/units.md) | 验证固定方向，比较有歧义的单位 | macOS Darwin units，限受支持的正十进制数 |
 | LibreOffice | 文本转 HTML、文档统计、TSV 转 CSV 和 HTML | 固定转换，临时独立配置，不接触已打开的文档 |
 | 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |

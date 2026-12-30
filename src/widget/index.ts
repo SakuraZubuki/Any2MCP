@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Browser } from 'playwright-core'
 import { z } from 'zod'
 import { identifier, localOrigin, pathName } from '../primitives.js'
-import { recording, validRecording } from '../show/identity.js'
+import { readLayout, recording, validRecording, type RecordedLayout } from '../show/identity.js'
 import { inspect, selectors, type Layout } from './dom.js'
 import { fetchDocument, withPage, WidgetFailure, type DocumentSnapshot } from './page.js'
 
@@ -97,7 +97,7 @@ function permutations(items: number[]): number[][] {
   )
 }
 type Candidate = { fields: number[]; button: number; displays: number[] }
-type Session = { browser: Browser; doc: DocumentSnapshot; layout: Layout }
+type Session = { browser: Browser; doc: DocumentSnapshot; layout: RecordedLayout }
 const fingerprint = (layout: Layout) => hash(JSON.stringify(layout))
 
 async function attempt(
@@ -123,30 +123,45 @@ async function attempt(
   )
     return []
   return withPage(browser, doc, async (page) => {
-    const before = await page.evaluate(inspect, selectors)
+    const before = layout.menus ? await readLayout(page) : await page.evaluate(inspect, selectors)
     if (!isDeepStrictEqual(layout, before)) throw new WidgetFailure('WIDGET_CHANGED')
-    for (const { index, field, value } of assignments) {
+    const checkLayout = async () => {
+      const shape: RecordedLayout = layout.menus
+        ? await readLayout(page, true)
+        : await page.evaluate(inspect, selectors)
+      if (
+        !isDeepStrictEqual(shape.fields, layout.fields) ||
+        !isDeepStrictEqual(shape.labels, layout.labels) ||
+        !isDeepStrictEqual(shape.menus, layout.menus) ||
+        shape.displays.length !== layout.displays.length
+      )
+        throw new WidgetFailure('WIDGET_CHANGED')
+      return shape
+    }
+    for (const [i, { index, field, value }] of assignments.entries()) {
+      if (i && layout.menus) await checkLayout()
       const control = page.locator(selectors.inputs).nth(index)
       if (field.kind === 'select') await control.selectOption({ value })
       else await control.fill(value)
     }
-    const valid = await page.locator(selectors.inputs).evaluateAll(
-      (controls, expected) =>
-        controls.length === expected.length &&
-        expected.every(({ index, value }) => {
-          const el = controls[index]
-          return (
-            (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) &&
-            el.value === value &&
-            el.validity.valid
-          )
-        }),
-      assignments.map(({ index, value }) => ({ index, value })),
-    )
-    if (!valid) return []
+    const valid = () =>
+      page.locator(selectors.inputs).evaluateAll(
+        (controls, expected) =>
+          controls.length === expected.length &&
+          expected.every(({ index, value }) => {
+            const el = controls[index]
+            return (
+              (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) &&
+              el.value === value &&
+              el.validity.valid
+            )
+          }),
+        assignments.map(({ index, value }) => ({ index, value })),
+      )
+    const filled = await checkLayout()
+    if (!(await valid())) return []
     const button = page.locator(selectors.buttons).nth(candidate.button)
     if (!(await button.isEnabled())) return []
-    const filled = await page.evaluate(inspect, selectors)
     await button.click()
     // The supported controls compute synchronously. Let the browser paint and
     // report blocked resource attempts before accepting a visible change.
@@ -156,14 +171,8 @@ async function attempt(
           requestAnimationFrame(() => requestAnimationFrame(() => done())),
         ),
     )
-    const after = await page.evaluate(inspect, selectors)
-    for (const shape of [filled, after])
-      if (
-        !isDeepStrictEqual(shape.fields, layout.fields) ||
-        !isDeepStrictEqual(shape.labels, layout.labels) ||
-        shape.displays.length !== layout.displays.length
-      )
-        throw new WidgetFailure('WIDGET_CHANGED')
+    const after = await checkLayout()
+    if (layout.menus && !(await valid())) throw new WidgetFailure('WIDGET_CHANGED')
     return after.displays.map((value, i) =>
       value !== filled.displays[i] && output.safeParse(value).success ? value : '',
     )
@@ -181,7 +190,11 @@ async function session<T>(
   const browser = await launch()
   try {
     const doc = { url, html }
-    const layout = await withPage(browser, doc, (page) => page.evaluate(inspect, selectors))
+    const layout = await withPage(browser, doc, async (page) =>
+      expected?.recorded && (await page.locator('select').count())
+        ? readLayout(page)
+        : page.evaluate(inspect, selectors),
+    )
     if (layout.fields.some((f) => sensitive(f.text))) throw new WidgetFailure('WIDGET_FIELD')
     if (
       expected &&

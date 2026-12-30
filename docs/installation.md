@@ -55,7 +55,7 @@ CLI=./node_modules/.bin/any2mcp
 
 将命令名换成 `teacher-config` 可打印同范围的教学服务配置。`mcpServers.any2mcp_teacher` 允许受信任的 MCP 客户端逐步调用已授权操作、读取每一步的输出、保存通过复验的任务。只使用可交给这些程序处理的非敏感数据。关闭会话会丢弃内存中的未发布示例。外部程序和客户端可能自行记录输入。下面的 `studio-config` 另有仅提交输入输出示例、自动搜索组合的模式。
 
-对已审阅的本机数字计算页面，还可以先运行 `show-widget http://127.0.0.1:端口/路径 --name available --confirm-widget --tools .any2mcp/calculators`。依次填写所有可见的空数字框、点击一个计算按钮、选中对应结果，共做三轮。命令会重新打开页面复验，不会自动授予执行权。使用时另行提供精确的 `--allow-origin` 和 `--only available`。暂限无登录、无副作用、自包含且有明确标签的计算器。
+对已审阅的本机数字计算页面，还可以先运行 `show-widget http://127.0.0.1:端口/路径 --name available --confirm-widget --tools .any2mcp/calculators`。依次填写带标签的空数字框和单选下拉框、点击一个计算按钮、选中对应结果，共做三轮。至少需要一个数字框。菜单只支持 2 至 16 个固定代码，选项或顺序变化会中止复验。命令会重新打开页面复验，不会自动授予执行权。使用时另行提供精确的 `--allow-origin` 和 `--only available`。暂限无登录、无副作用、自包含且有明确标签的计算器。
 
 ## 维护录制出的工作流
 
@@ -109,6 +109,12 @@ macOS 上，`discover-units --tools 目录` 从固定的单位对中选出可由
 "$CLI" discover-units --tools .any2mcp/units
 "$CLI" call units_kg_to_gram '{"value":"0.821"}' --tools .any2mcp/units --allow-units --only units_kg_to_gram
 ```
+
+当多个单位方向都能解释相同数字时，`a2m_compare` 可在 `unitQuestions` 中列出已验证的方向。按真实业务含义在任务文件或 `a2m_learn` 输入中指定 `"conversions":[{"step":1,"from":"kg","to":"gram"}]`。步骤从 1 起算，符号来自 `a2m_catalog`。省略 `via` 时只支持直接换算。有中间示范时可标注相应步骤。授权和独立验收仍然必需。
+
+## 使用本机 Calc 运算
+
+macOS 上，`discover-calc --tools 目录` 可验证受信任的 LibreOffice Calc 支持的 16 种固定运算。`learn-kit --with-calc` 可批量加入。调用时使用 `--allow-calc` 与 `--only`。例如 `"$CLI" call calc_subtract '{"left":"0.704","right":"0.203"}' --tools 目录 --allow-calc --only calc_subtract`。每个数字最多 4 位整数和 3 位小数。只把数字填入固定本地模板，临时配置与禁网策略不隔离整个文件系统。此功能与 `--allow-office` 独立。
 
 ## 大目录、插件与独立配置
 
@@ -185,6 +191,7 @@ read -r PIN
 - `learn-site <urls...> --confirm-read` 读取逐项指定的本机同源测试页面，从可见静态表格推断唯一查询键。发现阶段不执行站点脚本或访问其他链接。运行时按 `--allow-origin` 授权。
 - `learn-dataset 文件 --name 工具名` 从本地 CSV、TSV 或 JSON 对象数组生成按键查询。`--key` 指定键，重复 `--column` 限制输出。只在已审核的小型非敏感数据上使用，`--allow-dataset 文件` 按内容摘要和格式授权。文件更新后需要重新审核和学习。
 - `learn-site` 也接受同一容器下一组 `article` 内的 `dl` 键值记录，仅适用于明确授权的本机静态页面。
+- `learn-dataset` 支持已审核的简单 XLSX 离线快照。仅支持一个可见的矩形数据表，拒绝公式、宏、外链和隐藏内容。文件上限 512 KiB，解包总量上限 4 MiB。读取不需要本机 Office。按 `--allow-dataset 文件` 另行授权。
 - `learn-dataset` 还可读取可信的单表 SQLite 离线导出。文件最大 512 KiB、最多 2,048 行。需受信任的 Python 3.11+、SQLite 3.37+ 和 `deserialize`、`setlimit` 支持。不要提供在用的数据库或带有敏感数据的文件。
 - `learn-vim --name 工具名 --examples 文件 --confirm-vim` 在系统 Vim 中试验固定文本动作，`--allow-vim` 授权调用。仅适用于满足本机探针要求的环境。示例为 3 至 8 对 `input` 和 `output` 字符串组成的数组。可在学习时添加 `--max-steps 2`，在已验证的固定编辑动作中尝试两步组合。
 

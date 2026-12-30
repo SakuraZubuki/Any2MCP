@@ -97,6 +97,7 @@ function interrupted(states: State[]) {
   const failed = new Set<string>()
   for (const { original, check } of states) {
     if (check.ok) continue
+    if (check.cases.some((c) => c.handoffMismatchAt)) throw new Error('REFRESH_HANDOFF_MISMATCH')
     if (
       !check.interrupted.length ||
       check.cases.some((c) => c.status !== 'passed' && !c.interruptedAt)

@@ -10,6 +10,7 @@ export interface Policy {
   allowPack?: string[]
   allowHelp?: string[]
   allowDataset?: string[]
+  allowCalc?: boolean
   allowUnits?: boolean
   allowIcu?: boolean
   allowLsp?: string[]
@@ -31,6 +32,8 @@ export interface Policy {
 export function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'calc':
+      return { flag: '--allow-calc' } as const
     case 'units':
       return { flag: '--allow-units' } as const
     case 'icu':
@@ -102,6 +105,8 @@ export function authorizedTools(
       switch (grant.flag) {
         case '--allow-pack':
           return policy.allowPack?.includes(grant.value)
+        case '--allow-calc':
+          return policy.allowCalc
         case '--allow-units':
           return policy.allowUnits
         case '--allow-icu':

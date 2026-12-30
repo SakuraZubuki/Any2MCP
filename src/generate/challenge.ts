@@ -29,6 +29,7 @@ type Score = {
 type Report = {
   candidates: number
   stats: Awaited<ReturnType<typeof compareShortest>>['stats']
+  unitQuestions?: Awaited<ReturnType<typeof compareShortest>>['unitQuestions']
   probes: Score[]
   recommended: Score | null
   refinement?: { probe: number; remaining: number; training: number; heldOut: 1 }
@@ -93,7 +94,7 @@ async function analyze(
     for (const tool of approved) await saveTool(workspace, tool)
     const { examples, ...settings } = project
     const training = examples.slice(0, -1)
-    const { candidates, stats, predictions } = await withClient(
+    const { candidates, stats, predictions, unitQuestions } = await withClient(
       workspace,
       scope(approved),
       (client) => compareShortest(client, { ...settings, training }, approved, inputs),
@@ -108,7 +109,13 @@ async function analyze(
             b.separatedPairs - a.separatedPairs ||
             a.probe - b.probe,
         )[0] ?? null
-    const report: Report = { candidates, stats, probes, recommended }
+    const report: Report = {
+      candidates,
+      stats,
+      probes,
+      recommended,
+      ...(unitQuestions.length ? { unitQuestions } : {}),
+    }
     if (answer) {
       const rows = predictions[answer.probe - 1]
       if (!rows || probes[answer.probe - 1]?.status !== 'split')

@@ -10,6 +10,7 @@ import { bindProjects } from '../generate/inspect.js'
 import { requireReadOnly, type Grants } from '../generate/sources.js'
 import { challengeProject } from '../generate/challenge.js'
 import { generateProjects } from '../generate/index.js'
+import { conversionOf } from '../generate/conversions.js'
 import { maxCandidates, parseProject, type Project } from '../generate/project.js'
 import { verifySuite } from '../verification/index.js'
 
@@ -17,6 +18,7 @@ type Row = Record<string, string>
 export type Lesson = {
   name: string
   examples: Project['examples']
+  conversions?: Project['conversions']
   candidates?: string[]
   maxSteps?: number
   maxCalls?: number
@@ -66,6 +68,7 @@ function project(lesson: Lesson) {
     version: 1,
     name: lesson.name,
     examples: lesson.examples,
+    conversions: lesson.conversions,
     sources: 'granted',
     maxSteps: lesson.maxSteps ?? 3,
     maxCalls: lesson.maxCalls ?? 128,
@@ -113,6 +116,7 @@ export async function openStudio(directory: string, workspace: string, policy: G
       tools: items.map((t) => ({
         name: t.name,
         provider: t.contract.provider,
+        ...(t.contract.provider === 'units' ? { conversion: conversionOf(t.contract) } : {}),
         evidence: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
         inputs: t.contract.inputs,
@@ -155,7 +159,19 @@ export async function openStudio(directory: string, workspace: string, policy: G
       const result = await generateProjects([task], folder, join(root, task.name), grants)
       if (!('name' in result)) throw new Error('STUDIO_SCOPE')
       const { name, pin, mode, selected, plan, verification, search } = result
-      return { name, pin, mode, selected, plan, verification, search, config: name + '/mcp.json' }
+      return {
+        name,
+        pin,
+        mode,
+        selected,
+        plan,
+        verification,
+        search,
+        ...(result.confirmedConversions
+          ? { confirmedConversions: result.confirmedConversions }
+          : {}),
+        config: name + '/mcp.json',
+      }
     })
   }
 

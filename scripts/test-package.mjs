@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promisify } from 'node:util'
+import { writeWorkbook } from '../examples/xlsx/workbook.mjs'
 import { warehouse } from '../examples/json/warehouse.mjs'
 import { catalogue } from '../examples/spec/catalogue.mjs'
 import { execFile, execFileSync } from 'node:child_process'
@@ -401,6 +402,37 @@ try {
     ),
     { value: 'H-20' },
   )
+  const workbook = join(temp, 'mini.xlsx')
+  await writeWorkbook(workbook, [
+    ['id', 'kg'],
+    ['001', 1.25],
+    ['002', 2.5],
+  ])
+  const excel = request(
+    'learn-dataset',
+    workbook,
+    '--key',
+    'id',
+    '--name',
+    'lookup_mass',
+    '--tools',
+    'excel',
+  )
+  assert.equal(excel.rows, 2)
+  assert.deepEqual(
+    request(
+      'call',
+      'lookup_mass',
+      JSON.stringify({ key: '002' }),
+      '--tools',
+      'excel',
+      '--allow-dataset',
+      workbook,
+      '--only',
+      'lookup_mass',
+    ),
+    { value: '2.5' },
+  )
   const automatic = request(
     'generate',
     join(root, 'examples/generate/discover.json'),
@@ -462,6 +494,7 @@ try {
         automaticCandidates: automatic.pool.length,
         diagnosed: diagnosis.status,
         datasetRows: data.rows,
+        xlsxRows: excel.rows,
         generatedTasks: batch.tasks.map((t) => t.name),
         synthesizedSteps: proposal.search.depth,
       },

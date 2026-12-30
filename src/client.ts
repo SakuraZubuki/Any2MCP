@@ -20,7 +20,7 @@ export function transportOptions(
     throw new Error('Expected a journal directory')
   const env: Record<string, string> = {}
   if (process.env.ANY2MCP_BROWSER === 'chromium') env.ANY2MCP_BROWSER = 'chromium'
-  if (policy.allowOffice && process.env.ANY2MCP_SOFFICE)
+  if ((policy.allowOffice || policy.allowCalc) && process.env.ANY2MCP_SOFFICE)
     env.ANY2MCP_SOFFICE = process.env.ANY2MCP_SOFFICE
   return {
     command: process.execPath,
@@ -46,6 +46,7 @@ export function transportOptions(
       ...(policy.allowPeer ?? []).flatMap((file) => ['--allow-peer', resolve(file)]),
       ...(policy.allowPeerTool ?? []).flatMap((name) => ['--allow-peer-tool', name]),
       ...(policy.allowLsp ?? []).flatMap((v) => ['--allow-lsp', v]),
+      ...(policy.allowCalc ? ['--allow-calc'] : []),
       ...(policy.allowUnits ? ['--allow-units'] : []),
       ...(policy.allowIcu ? ['--allow-icu'] : []),
       ...(policy.allowWasm ?? []).flatMap((file) => ['--allow-wasm', resolve(file)]),

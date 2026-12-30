@@ -4,7 +4,7 @@ import { lstat, open } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { parse } from 'csv-parse/sync'
 
-export const formats = ['csv', 'tsv', 'json', 'sqlite'] as const
+export const formats = ['csv', 'tsv', 'json', 'sqlite', 'xlsx'] as const
 type Format = (typeof formats)[number]
 export type DatasetSource = Readonly<{ file: string; sourceDigest: string; format: Format }>
 export type Table = { headers: string[]; rows: string[][] }
@@ -88,7 +88,10 @@ function json(source: string): Table {
 export async function decode(bytes: Buffer, format: Format): Promise<Table> {
   try {
     let data: Table
-    if (format === 'sqlite') {
+    if (format === 'xlsx') {
+      const { readWorkbook } = await import('./xlsx.js')
+      data = await readWorkbook(bytes)
+    } else if (format === 'sqlite') {
       validateImage(bytes)
       const { readSqlite } = await import('./sqlite.js')
       data = await readSqlite(bytes)

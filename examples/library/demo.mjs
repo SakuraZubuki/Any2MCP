@@ -12,6 +12,7 @@ const opts = new Command()
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
   )
   .requiredOption('--out <folder>', 'new private folder')
+  .option('--with-calc', 'verify LibreOffice Calc arithmetic in isolated temporary sheets')
   .option('--with-units', 'also verify system unit conversions')
   .option('--scoped', 'limit the shipping lesson to the table and plugin operations')
   .option('--measure', 'use the full catalog to distinguish unique and ambiguous numeric examples')
@@ -34,6 +35,7 @@ const kit = await run(
   '--out',
   'tools',
   '--with-icu',
+  ...(opts.withCalc ? ['--with-calc'] : []),
   ...(opts.withUnits ? ['--with-units'] : []),
   ...(opts.withLsp ? ['--with-lsp'] : []),
   ...(opts.withOffice ? ['--with-office'] : []),
@@ -58,6 +60,7 @@ await run(
 const flags = [
   ...testGrants(opts.withOffice),
   '--allow-icu',
+  ...(opts.withCalc ? ['--allow-calc'] : []),
   ...(opts.withUnits ? ['--allow-units'] : []),
   ...(opts.withLsp ? ['json', 'css', 'html'].flatMap((language) => ['--allow-lsp', language]) : []),
   ...plugin,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { validation as calc } from '../calc/validation.mjs'
 import { examples } from '../../test/fixtures/pack-examples.mjs'
 import { validation as units } from '../units/validation.mjs'
 import { validation } from '../icu/validation.mjs'
@@ -26,6 +27,10 @@ function example({ provider, name }) {
             ? assert.equal(r.text, expected)
             : assert.match(r.text, expected),
       ]
+    }
+    case 'calc': {
+      const [input, expected] = calc[name]
+      return [input, same(expected)]
     }
     case 'units': {
       const [input, expected] = units[name]

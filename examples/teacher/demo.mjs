@@ -19,6 +19,7 @@ export async function prepare(folder, { installed = false, full = false } = {}) 
       'learn-kit',
       '--out',
       'tools',
+      '--with-calc',
       '--with-units',
       '--with-icu',
       '--with-lsp',
@@ -26,6 +27,7 @@ export async function prepare(folder, { installed = false, full = false } = {}) 
     )
     other = [
       ...testGrants(true),
+      '--allow-calc',
       '--allow-units',
       '--allow-icu',
       ...['json', 'css', 'html'].flatMap((lang) => ['--allow-lsp', lang]),

@@ -7,6 +7,7 @@ import { parseProject } from '../dist/generate/project.js'
 import { learnDataset } from '../dist/dataset/index.js'
 import { learned, saveTool } from '../dist/capability.js'
 import { exportProfiles } from '../dist/profiles.js'
+import { refresh } from '../dist/generate/refresh.js'
 import { generate } from '../dist/generate/index.js'
 import { studioConfig } from '../dist/studio/index.js'
 import { using } from '../examples/walkthrough/support.mjs'
@@ -178,4 +179,39 @@ test('studio resources reuse only granted declarations and built-in prompts cann
     await assert.rejects(read(resources[1].uri), /STUDIO_REVISION_UNAVAILABLE/)
     await assert.rejects(client.listResources(), /STUDIO_REVISION_UNAVAILABLE/)
   })
+})
+
+test('refresh rejects a different intermediate handoff even if the final result is unchanged', async (t) => {
+  const { run, dir, out, file, grants } = await setup(t)
+  const report = await run(task.examples)
+  const policy = { ...grants, pin: report.pin }
+  assert.equal((await refresh(file, out, policy)).status, 'healthy')
+  const next = join(dir, 'new.csv')
+  // The right code is also Blue on row A. Only the confirmed handoff
+  // separates it from Left_1. The other rows remain unchanged.
+  await writeFile(
+    next,
+    'id,outbound,returns\nA,Right_1,Right_1\nB,Left_2,Right_2\nC,Left_3,Right_3\nD,Left_4,Right_4',
+  )
+  const old = (await learnDataset(grants.allowDataset[0], 'choices')).contract.sourceDigest
+  const changed = (await learnDataset(next, 'choices')).contract.sourceDigest
+  const update = {
+    ...policy,
+    allowDataset: [...policy.allowDataset, next],
+    replaceDataset: [old + '=' + changed],
+  }
+  await assert.rejects(refresh(file, out, update, join(dir, 'attempt')), /REFRESH_HANDOFF_MISMATCH/)
+  assert.ok(!(await readdir(dir)).includes('attempt'))
+  const invalid = join(dir, 'inconsistent.json')
+  const [a, b, c] = task.examples
+  await writeFile(
+    invalid,
+    JSON.stringify({ ...task, examples: [{ ...a, via: ['Right_1'] }, b, c] }),
+  )
+  const drift = await refresh(invalid, out, policy)
+  assert.equal(drift.status, 'drift')
+  assert.equal(drift.diagnosis.cases[0].handoffMismatchAt, 'choices')
+  assert.deepEqual(drift.diagnosis.cases[0].completed, [])
+  assert.doesNotMatch(JSON.stringify(drift), /Right_1|Left_1|Blue|Red|Orange/)
+  assert.equal((await refresh(file, out, policy)).status, 'healthy')
 })

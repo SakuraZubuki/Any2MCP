@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -58,6 +58,10 @@
     "delivery": "npm run build && node examples/upgrade/delivery.mjs",
     "upgrade": "npm run build && node examples/upgrade/demo.mjs",
     "peer-upgrade": "npm run build && node examples/peer-upgrade/demo.mjs",
+    "warehouse": "npm run build && node examples/warehouse/demo.mjs",
+    "xlsx": "npm run build && node examples/xlsx/demo.mjs",
+    "calc": "npm run build && node examples/calc/demo.mjs",
+    "show-select": "npm run build && node examples/show-select/demo.mjs",
     "units": "npm run build && node examples/units/demo.mjs",
     "teacher": "npm run build && node examples/teacher/demo.mjs",
     "walkthrough": "npm run build && node examples/walkthrough/demo.mjs",
@@ -80,14 +84,18 @@
     "csv-parse": "6.2.1",
     "graphql": "16.16.0",
     "playwright-core": "1.66.1",
+    "saxes": "6.0.0",
+    "yauzl": "3.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "20.19.43",
+    "@types/yauzl": "3.4.0",
     "json-rpc-2.0": "1.8.1",
     "json-server": "1.0.0-beta.3",
     "prettier": "3.10.3",
     "typescript": "5.9.3",
-    "wabt": "1.0.39"
+    "wabt": "1.0.39",
+    "yazl": "3.3.1"
   }
 }

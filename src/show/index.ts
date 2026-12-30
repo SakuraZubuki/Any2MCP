@@ -10,10 +10,7 @@ import { hash, observe, pin } from './identity.js'
 const rows = z
   .array(
     z.strictObject({
-      values: z
-        .array(z.string().regex(/^-?(?:0|[1-9]\d{0,3})(?:\.\d{1,2})?$/))
-        .min(1)
-        .max(3),
+      values: z.array(z.string().min(1).max(32)).min(1).max(3),
       expected: z
         .string()
         .min(1)
@@ -48,12 +45,25 @@ async function collect(url: string, drive?: Drive) {
       async (page) => {
         const { layout, ids } = await observe(page)
         const [result] = await Promise.all([
-          page.evaluate(record, { sel: selectors, probe: false }),
+          page.evaluate(record, { sel: selectors, probe: false, baseline: layout.menus }),
           drive ? drive(page) : Promise.resolve(),
         ])
         if ('error' in result) throw new WidgetFailure(result.error)
         const checked = rows.safeParse('samples' in result ? result.samples : null)
-        if (!checked.success) throw new WidgetFailure('SHOW_INCOMPLETE')
+        if (
+          !checked.success ||
+          checked.data.some(
+            ({ values }) =>
+              values.length !== layout.fields.length ||
+              layout.fields.some((field, i) =>
+                field.kind === 'select'
+                  ? !field.choices.includes(values[i]!)
+                  : field.kind !== 'number' ||
+                    !/^-?(?:0|[1-9]\d{0,3})(?:\.\d{1,2})?$/.test(values[i]!),
+              ),
+          )
+        )
+          throw new WidgetFailure('SHOW_INCOMPLETE')
         return { layout, ids, documentDigest: hash(html), samples: checked.data }
       },
       drive ? 15000 : 180000,

@@ -28,6 +28,23 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
+## 从 168 项操作中自动选择
+
+```sh
+npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
+```
+
+这条命令在下方 152 项目录的基础上，增加了 16 个[本机 Calc 操作](calc.md)。这里统计的是经独立调用的操作数，同一软件可以提供多项。运行时启动受信任的 LibreOffice，采用临时用户配置和数字模板。在本机，运费任务考虑了 3016 个方案，提前排除 264 个不符合输入规则的参数组合，实际调用 470 次。导出的 `shipping_fee` 只保留 3 个底层操作。
+
+打开离线页中的数字实验，可对照两个已确认的场景。`measure.json` 记录比较结果和实际选择。同一组乘 1000 的样例有五个方向都能解释。`a2m_compare` 的 `unitQuestions` 列出五个选择。演示脚本随后分别提供两个预先写好的合成业务场景，真实使用时由示范者确认。每个方向只需两次训练调用，仍须独立留出和重放。
+
+| 业务确认 | 切换客户端后的调用 | 配置 |
+| --- | --- | --- |
+| 千克换克 | 0.375 kg → 375 g | `tasks/mass_in_grams/mcp.json` |
+| 升换毫升 | 0.375 L → 375 mL | `tasks/volume_in_ml/mcp.json` |
+
+两项任务的工具指纹和发布摘要不同。客户端只获准对应的单项换算。另见[任务字段](generate.md)和[四步配送实验](warehouse.md)。后者使用单独批准的 50 项，含一个 XLSX 查询和一个新示范的网页操作。
+
 ## 从 152 项操作中自动选择
 
 ```sh
@@ -137,6 +154,6 @@ node dist/cli.js export-profiles --tools .any2mcp/library/tools \
 
 ## 分组浏览
 
-将 `studio.json` 中的配置交给受信任的客户端后，可以先通过 MCP `resources/list` 获取索引。`resources/read` 读取 `any2mcp://catalog/index`，再按需取 `any2mcp://catalog/lsp` 等已批准分组。分组记录只含工具名、来源类型、结构化字段和指纹，不包含入口路径、程序返回的帮助文本或样例数据。权限或版本变化后读取失败。只有目录索引中明确存在的 URI 才能读取。
+将 `studio.json` 中的配置交给受信任的客户端后，可以先通过 MCP `resources/list` 获取索引。`resources/read` 读取 `any2mcp://catalog/index`，再按需取 `any2mcp://catalog/lsp` 等已批准分组。分组记录含工具名、来源类型、结构化字段和指纹，单位换算还给出量纲、源单位和目标单位，不包含入口路径、程序返回的帮助文本或样例数据。权限或版本变化后读取失败。只有目录索引中明确存在的 URI 才能读取。
 
 `prompts/list` 提供 `teach_from_examples`、`compare_routes` 与 `verify_after_change`。选择提示词只会返回静态文字，不会启动学习或写入。支持基础工具调用的客户端也可直接使用[学习服务的五项工具](studio.md)。

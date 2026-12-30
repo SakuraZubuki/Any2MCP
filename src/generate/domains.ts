@@ -1,5 +1,6 @@
 import type { Contract } from '../capability.js'
 import { accepts } from '../rpc/binding.js'
+import { calcDecimal } from '../calc/catalog.js'
 import { decimal } from '../units/engine.js'
 import { wasmInteger } from '../wasm/index.js'
 import { widgetText } from '../widget/index.js'
@@ -11,6 +12,8 @@ type Domain = (key: string, value: string) => boolean
 // Other providers still use their MCP schema and the live call.
 export function inputDomain(contract: Contract): Domain | undefined {
   switch (contract.provider) {
+    case 'calc':
+      return (_, v) => calcDecimal.safeParse(v).success
     case 'units':
       return (_, v) => decimal.safeParse(v).success
     case 'wasm':

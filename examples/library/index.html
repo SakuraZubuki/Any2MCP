@@ -134,6 +134,19 @@
       #numeric p {
         margin: 9px 0;
       }
+      #unit-demo {
+        background: #f3f5fc;
+        padding: 12px 16px;
+        margin: 15px 0;
+        border-radius: 9px;
+        line-height: 2.2;
+        overflow-wrap: anywhere;
+      }
+      #scenario {
+        margin: 6px;
+        max-width: 95%;
+        padding: 6px;
+      }
       .flow {
         border-radius: 16px;
         padding: 21px 24px;
@@ -428,6 +441,14 @@
           第二组给出 2 → 2000 和 3.5 →
           3500。千克换克和升换毫升等操作都有相同比例。补充两个数值仍无法区分，系统没有发布该任务。确认业务单位后才能选定操作。
         </p>
+        <div id="unit-demo" hidden>
+          <label for="scenario">选择已实测的业务场景</label>
+          <select id="scenario"></select>
+          <div class="row">
+            <b id="unit-result" aria-live="polite"></b><a id="unit-config">打开配置 ↗</a>
+          </div>
+          <code id="unit-proof"></code>
+        </div>
         <div class="row">
           <a id="width-config">宽度换算工具配置 ↗</a>
           <a id="measure-report">查看样例与歧义报告 ↗</a>
@@ -496,6 +517,7 @@
       }
       const titles = {
         all: '全部',
+        calc: '表格计算',
         units: '单位换算',
         icu: '文字转换',
         lsp: '语言服务',
@@ -609,6 +631,25 @@
         )
         $('width-config').href = 'tasks/panel_width/mcp.json'
         $('measure-report').href = 'measure.json'
+        if (measures.confirmed) {
+          const scenarios = measures.confirmed
+          $('unit-demo').hidden = false
+          for (const [i, caseStudy] of scenarios.entries())
+            $('scenario').add(
+              new Option(
+                caseStudy.proof.dimension === 'mass' ? '质量 · 千克换克' : '体积 · 升换毫升',
+                i,
+              ),
+            )
+          function chooseUnit() {
+            const { proof, config, input, output, pin } = scenarios[Number($('scenario').value)]
+            write('unit-result', input + ' ' + proof.from + ' → ' + output + ' ' + proof.to)
+            write('unit-proof', proof.tool + ' · ' + pin.slice(0, 12))
+            $('unit-config').href = 'tasks/' + config
+          }
+          $('scenario').onchange = chooseUnit
+          chooseUnit()
+        } else $('unit-demo').remove()
       } else $('numeric').remove()
       write('audit', decision.verification.passed + ' 组样例 · ' + results.length + ' 笔新订单')
       for (const [i, item] of results.entries()) $('parcel').add(new Option(item.input.parcel, i))

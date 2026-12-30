@@ -6,6 +6,7 @@ import { z } from 'zod'
 // Manifests contain data only. Do not evaluate strings as templates or scripts.
 import { field, identifier, label, localOrigin, pathName } from './primitives.js'
 import { reference, pointer } from './rea/schema.js'
+import { calcContract, isCalcIdentity } from './calc/index.js'
 import { unitsContract, isUnitsIdentity } from './units/index.js'
 import { icuContract, isIcuIdentity } from './icu/index.js'
 import { lspContract, isLspIdentity } from './lsp/index.js'
@@ -75,6 +76,7 @@ const pandoc = z.strictObject({
 export const contract = z.discriminatedUnion('provider', [
   form,
   tableContract,
+  calcContract,
   unitsContract,
   icuContract,
   lspContract,
@@ -101,6 +103,7 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  calc: 'verified-calc',
   units: 'verified-units',
   icu: 'verified-icu',
   lsp: 'verified-lsp',
@@ -129,6 +132,7 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  calc: 'Fixed arithmetic only, verified in the local LibreOffice Calc with synthetic temporary sheets. Decimal precision, installation and isolation settings are restricted.',
   units:
     'Fixed positive decimal conversions verified against the installed units database and independent reference values. Results are rounded and limited to the reviewed domain.',
   icu: 'Verified the registered transform with local examples. Transliterations may be ambiguous, lossy and sensitive to the installed ICU version.',
@@ -184,6 +188,7 @@ const model = z.strictObject({
   contract,
   evidence: z.strictObject({
     source: z.enum([
+      'verified-calc',
       'verified-units',
       'verified-icu',
       'verified-lsp',
@@ -227,6 +232,8 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'calc':
+      return origin === 'cli:calc' && isCalcIdentity(name, path, c)
     case 'units':
       return origin === 'cli:units' && isUnitsIdentity(name, path, c)
     case 'icu':

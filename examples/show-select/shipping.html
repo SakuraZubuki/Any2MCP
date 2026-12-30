@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>分区运费试算</title>
+  <style>
+    body {
+      max-width: 32rem;
+      margin: 3rem auto;
+      font: 18px/1.5 system-ui;
+      color: #203046;
+    }
+    label,
+    input,
+    select,
+    button,
+    output {
+      display: block;
+      font: inherit;
+      margin: 0.5rem 0;
+    }
+    input,
+    select,
+    button,
+    output {
+      padding: 0.5rem 0.8rem;
+      border-radius: 6px;
+      border: 1px solid #526579;
+    }
+    button {
+      color: white;
+      background: #12595e;
+    }
+    output {
+      font-size: 1.4rem;
+      background: #eef6f7;
+    }
+  </style>
+  <main>
+    <h1>分区运费试算</h1>
+    <p>每 500 克计一份，不足一份向上取整。以下金额以分为单位。</p>
+    <div>
+      <label for="grams">重量（克）</label>
+      <input id="grams" type="number" min="1" max="9999" step="1" required />
+    </div>
+    <div>
+      <label for="zone">配送区域</label>
+      <select id="zone" required>
+        <option value="" disabled selected>请选择区域</option>
+        <option value="East">East</option>
+        <option value="West">West</option>
+        <option value="North">North</option>
+        <option value="South">South</option>
+      </select>
+    </div>
+    <button type="button">计算运费</button>
+    <output>待计算</output>
+  </main>
+  <script>
+    const grams = document.querySelector('#grams')
+    const zone = document.querySelector('#zone')
+    const fee = document.querySelector('output')
+    const rate = { East: 120, West: 180, North: 240, South: 300 }
+    document.querySelector('button').onclick = () => {
+      if (!grams.validity.valid || !zone.validity.valid) return
+      fee.value = String(Math.ceil(grams.valueAsNumber / 500) * rate[zone.value])
+    }
+  </script>
+</html>

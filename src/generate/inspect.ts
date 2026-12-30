@@ -8,6 +8,7 @@ import { workflowDefinition } from '../workflows/index.js'
 import { identifier } from '../primitives.js'
 import { workflowPin } from '../workflows/serve.js'
 import { resolveGrants } from '../grants.js'
+import { confirmDirections } from './conversions.js'
 import { readProject, type Project } from './project.js'
 import { requireReadOnly, type Grants } from './sources.js'
 import { batchPin } from './batch.js'
@@ -28,7 +29,8 @@ export async function destination(root: string, out: string) {
   return { parent, target }
 }
 
-type Identity = Pick<Project, 'name' | 'sources'>
+type Identity = Pick<Project, 'name' | 'sources'> &
+  Partial<Pick<Project, 'examples' | 'conversions'>>
 export async function snapshot(root: string, project: Identity, recorded = false) {
   if (!(await lstat(root)).isDirectory()) throw new Error('REFRESH_BUNDLE')
   const file = join(root, project.name + '.json')
@@ -85,6 +87,12 @@ export async function snapshot(root: string, project: Identity, recorded = false
     )
       throw new Error('REFRESH_SOURCE')
   }
+  confirmDirections(
+    project.conversions,
+    project.examples?.find((e) => e.via)?.via?.length ?? 0,
+    graph,
+    tools,
+  )
   if (!same(doc, team ? draftTeam(file, graph, tools) : graph)) throw new Error('REFRESH_GRAPH')
   return { raw, graph, tools, team }
 }
@@ -123,7 +131,10 @@ export async function inspect(files: string[], root: string, policy: Grants) {
   if (!files.length || files.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
   const projects = await Promise.all(files.map(readProject))
   requireReadOnly({ ...policy, pin: undefined })
-  if (policy.recorded && projects.some((p) => p.sources.length || p.examples.some((e) => e.via)))
+  if (
+    policy.recorded &&
+    projects.some((p) => p.sources.length || p.conversions || p.examples.some((e) => e.via))
+  )
     throw new Error('REFRESH_RECORDING_ONLY')
   return bindProjects(projects, root, policy, policy.recorded)
 }

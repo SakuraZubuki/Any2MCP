@@ -7,6 +7,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
+import { conversions } from '../generate/conversions.js'
 import { row, lessonExample, maxCandidates } from '../generate/project.js'
 import type { Grants } from '../generate/sources.js'
 import { VERSION } from '../version.js'
@@ -20,6 +21,7 @@ const taskName = identifier.refine(
 )
 const example = z.strictObject({ input: row, output: row })
 const lesson = {
+  conversions,
   name: taskName,
   examples: z
     .array(lessonExample)
@@ -89,7 +91,7 @@ export async function studio(directory: string, workspace: string, policy: Grant
   )
   register(
     'a2m_compare',
-    'Compare shortest explanations using approved, distinct new inputs. Only reports disagreements. Verify the recommended answer independently before adding it ahead of the final held-out example.',
+    'Compare shortest explanations using approved, distinct new inputs. Reports disagreements and unit choices on demonstrated paths. Verify the recommended answer independently before adding it ahead of the final held-out example.',
     z.strictObject({ ...lesson, probes: z.array(row).min(1).max(16) }),
     (a) => app.compare(a, a.probes),
   )

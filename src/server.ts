@@ -7,6 +7,7 @@ import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
 import { resolveGrants } from './grants.js'
+import { runCalc, describeCalc } from './calc/index.js'
 import { runUnits, describeUnits } from './units/index.js'
 import { runIcu, describeIcu } from './icu/index.js'
 import { runLsp, describeLsp } from './lsp/index.js'
@@ -56,6 +57,14 @@ function bind(
 ) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'calc':
+      return {
+        description: describeCalc(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runCalc(spec, input),
+        failure:
+          'CALC_FAILED: check the approved installation, numeric range and formula verification.',
+      }
     case 'units':
       return {
         description: describeUnits(spec),

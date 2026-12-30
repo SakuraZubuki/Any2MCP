@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'"
+    />
+    <title>Any2MCP · 包裹运费复验</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        font:
+          15px/1.65 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          system-ui,
+          sans-serif;
+        color: #102f35;
+        background: #f5f7f4;
+        --teal: #006a5b;
+        --muted: #566e71;
+        --border: #d2ddda;
+      }
+      body,
+      p,
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+      }
+      header,
+      main,
+      footer {
+        width: min(1120px, 92%);
+        margin: auto;
+      }
+      a {
+        color: var(--teal);
+        text-underline-offset: 4px;
+      }
+      .flex,
+      header,
+      footer,
+      .step {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header,
+      footer {
+        padding: 20px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      header b {
+        font-size: 20px;
+        letter-spacing: -0.5px;
+      }
+      header b:before {
+        content: '▧';
+        color: var(--teal);
+        margin-right: 9px;
+      }
+      small,
+      footer,
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .lead {
+        padding: 34px 0 28px;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 24px;
+        align-items: end;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 42px);
+        letter-spacing: -1px;
+        line-height: 1.25;
+        margin-bottom: 12px;
+      }
+      .lead p {
+        color: var(--muted);
+        max-width: 45em;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      .primary {
+        padding: 11px 18px;
+        background: var(--teal);
+        color: #fff;
+        text-decoration: none;
+        border-radius: 8px;
+        font-weight: bold;
+      }
+      main > section {
+        display: grid;
+        grid-template-columns: 1.12fr 1fr;
+        gap: 18px;
+      }
+      article {
+        background: white;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        min-width: 0;
+      }
+      select {
+        border: 1px solid #99b6b1;
+        border-radius: 7px;
+        padding: 8px 12px;
+        font:
+          600 15px ui-monospace,
+          monospace;
+        color: inherit;
+        background: white;
+      }
+      select:focus-visible,
+      a:focus-visible,
+      button:focus-visible {
+        outline: 3px solid #bd6425;
+        outline-offset: 3px;
+      }
+      .step {
+        border-bottom: 1px solid var(--border);
+        padding: 20px 0;
+        display: grid;
+        grid-template-columns: 32px 1fr;
+        align-items: start;
+      }
+      .step:last-child {
+        border: none;
+        padding-bottom: 0;
+      }
+      .step span {
+        border-radius: 50%;
+        height: 31px;
+        line-height: 31px;
+        background: #def4e9;
+        color: var(--teal);
+        text-align: center;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .step p {
+        color: var(--muted);
+        margin: 4px 0;
+      }
+      code {
+        color: var(--teal);
+        font:
+          13px/1.7 ui-monospace,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      #total {
+        background: #123f42;
+        color: white;
+        border-radius: 12px;
+        padding: 21px;
+        margin: 18px 0;
+      }
+      #fee {
+        font:
+          600 43px/1.25 ui-monospace,
+          monospace;
+        letter-spacing: -1px;
+      }
+      #total small {
+        color: #c6dfda;
+      }
+      #ok {
+        color: #90efc7;
+        font-weight: 600;
+      }
+      #orders {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 7px;
+        margin: 10px 0 16px;
+      }
+      button {
+        border: 1px solid var(--border);
+        background: #fff;
+        color: inherit;
+        padding: 12px 4px;
+        cursor: pointer;
+        border-radius: 8px;
+        font:
+          600 14px ui-monospace,
+          monospace;
+      }
+      button small {
+        display: block;
+        margin-top: 4px;
+        font-family: system-ui, sans-serif;
+        font-weight: 400;
+      }
+      button[aria-pressed='true'],
+      button:hover {
+        background: #e7f5ed;
+        color: var(--teal);
+        border-color: var(--teal);
+      }
+      footer {
+        border-bottom: 0;
+        padding-bottom: 32px;
+      }
+      @media (max-width: 760px) {
+        main > section,
+        .lead {
+          grid-template-columns: 1fr;
+        }
+        .lead {
+          padding: 22px 0;
+          gap: 15px;
+        }
+        .primary {
+          justify-self: start;
+        }
+        article {
+          padding: 16px;
+        }
+        .step {
+          padding: 14px 0;
+        }
+        header {
+          padding: 14px 0;
+        }
+        .step code {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 375px) {
+        #orders {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header><b>Any2MCP</b><small>工作簿 × Calc × 系统换算 × 网页</small></header>
+    <main>
+      <div class="lead">
+        <div>
+          <h1>从货单号到实付运费</h1>
+          <p id="intro"></p>
+        </div>
+        <a href="gateway.json" class="primary">打开单任务 MCP 配置 ↗</a>
+      </div>
+      <section>
+        <article>
+          <div class="flex">
+            <h2>四步运费流程</h2>
+            <select id="pick" aria-label="选择货单"></select>
+          </div>
+          <div id="path" aria-live="polite">
+            <div class="step">
+              <span>1</span>
+              <div>
+                <h3>在工作簿中查货单</h3>
+                <p id="source"></p>
+                <code>packages（XLSX）</code>
+              </div>
+            </div>
+            <div class="step">
+              <span>2</span>
+              <div>
+                <h3>用 Calc 扣除包装重量</h3>
+                <p id="net"></p>
+                <code>calc_subtract</code>
+              </div>
+            </div>
+            <div class="step">
+              <span>3</span>
+              <div>
+                <h3>按已确认的单位换算</h3>
+                <p id="grams"></p>
+                <code>units_kg_to_gram</code>
+              </div>
+            </div>
+            <div class="step">
+              <span>4</span>
+              <div>
+                <h3>填写网页并选择配送区域</h3>
+                <p id="quote"></p>
+                <code>region_quote</code>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article>
+          <div class="flex">
+            <h2>独立客户端实测</h2>
+            <small id="tested"></small>
+          </div>
+          <div id="total" aria-live="polite">
+            <div class="flex"><small id="parcel"></small><span id="ok">核对通过</span></div>
+            <div class="flex">
+              <div><b id="fee"></b> 分</div>
+              <small id="expected"></small>
+            </div>
+          </div>
+          <div class="flex"><b>未参与学习的货单</b><a href="results.json">查看原始记录</a></div>
+          <div id="orders"></div>
+          <p class="muted">
+            页面离线回放合成货单。各步数值按台账展示，最终净重与运费取自实际 MCP
+            返回值。使用配置会在本机临时启动示例计费页。
+          </p>
+        </article>
+      </section>
+    </main>
+    <footer>
+      <span>只公开 <code>shipment(parcel)</code>，不公开四个基础工具。</span>
+      <div class="flex">
+        <a href="parcels.xlsx">工作簿</a><a href="lesson.json">教学样例</a
+        ><a href="shipment/shipment.json">字段连接</a><a href="shipment/report.json">验证报告</a>
+      </div>
+    </footer>
+    <script type="application/json" id="data">
+      @@RESULT@@
+    </script>
+    <script>
+      const el = (id) => document.getElementById(id)
+      const show = (id, s) => (el(id).textContent = s)
+      const { summary, outcomes } = JSON.parse(el('data').textContent)
+      show(
+        'intro',
+        '从 ' +
+          summary.pool +
+          ' 项已授权操作中选出 4 项。两条示范给出中间值，第三条独立验收。换一个 MCP 客户端，再用 ' +
+          outcomes.length +
+          ' 笔新货单核对净重和运费。',
+      )
+      const correct = (r) => r.actual.fee === r.fee && r.actual.grams === r.grams
+      show('tested', outcomes.filter(correct).length + ' / ' + outcomes.length + ' 通过')
+      function select(i) {
+        const r = outcomes[i]
+        el('pick').value = String(i)
+        for (const [k, b] of Array.from(el('orders').children).entries())
+          b.setAttribute('aria-pressed', String(i === k))
+        show(
+          'source',
+          r.parcel + ' · ' + r.zone + ' 区 · 毛重 ' + r.gross + ' kg · 包装 ' + r.tare + ' kg',
+        )
+        show('net', r.gross + ' − ' + r.tare + ' = ' + r.net + ' kg')
+        show('grams', r.net + ' kg → ' + r.actual.grams + ' g')
+        show(
+          'quote',
+          r.actual.grams +
+            ' g · ' +
+            r.zone +
+            ' · 每 500 克一档，共 ' +
+            Math.ceil(Number(r.actual.grams) / 500) +
+            ' 档',
+        )
+        show('parcel', r.parcel + ' · ' + r.zone)
+        show('ok', correct(r) ? '核对通过' : '结果不符')
+        show('fee', r.actual.fee)
+        show('expected', '预期 ' + r.fee + ' 分 · ' + r.grams + ' g')
+      }
+      for (const [i, r] of outcomes.entries()) {
+        el('pick').add(new Option(r.parcel, String(i)))
+        const b = document.createElement('button')
+        b.textContent = r.parcel
+        const n = document.createElement('small')
+        n.textContent = r.grams + ' g'
+        b.append(n)
+        b.onclick = () => select(i)
+        el('orders').append(b)
+      }
+      el('pick').onchange = () => select(Number(el('pick').value))
+      select(3)
+    </script>
+  </body>
+</html>

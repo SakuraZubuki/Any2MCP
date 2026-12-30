@@ -1,18 +1,23 @@
 import type { selectors } from '../widget/dom.js'
 
 type Sample = { values: string[]; expected: string; button: number; output: number }
-type Recording = { samples: Sample[] } | { error: string } | { ready: true }
+type Field = HTMLInputElement | HTMLSelectElement
+export type Menu = { title: string; options: [string, string][] }
+type Recording =
+  { samples: Sample[] } | { error: string } | { ready: true; menus?: (Menu | null)[] }
 
-// Evaluated in the isolated page. The only per-input event state is a "touched"
-// bit. Read bounded numbers on a trusted button click, never individual keys.
+// Evaluated in the isolated page. Track edits and selected indexes only.
+// Read bounded sample values on a trusted button click, never individual keys.
 export function record({
   sel,
   probe,
+  baseline,
 }: {
   sel: typeof selectors
-  probe: boolean
+  probe: boolean | 'filled'
+  baseline?: (Menu | null)[]
 }): Recording | Promise<Recording> {
-  const fields = Array.from(document.querySelectorAll<HTMLInputElement>(sel.inputs))
+  const fields = Array.from(document.querySelectorAll<Field>(sel.inputs))
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(sel.buttons))
   const displays = Array.from(document.querySelectorAll<HTMLElement>(sel.outputs))
   const sensitive =
@@ -75,10 +80,68 @@ export function record({
       )
     )
   }
+  // Strict, finite public codes only. Never infer the code from free text.
+  // The snapshot excludes current selection and includes the placeholder.
+  function menu(el: HTMLSelectElement): Menu | null {
+    if (
+      el.multiple ||
+      !el.required ||
+      ![null, '1'].includes(el.getAttribute('size')) ||
+      el.labels.length !== 1 ||
+      el.options.length < 3 ||
+      el.options.length > 17 ||
+      el.children.length !== el.options.length
+    )
+      return null
+    const label = el.labels[0]!
+    const title = (
+      label.contains(el) ? label.innerText.replace(el.innerText, '') : label.innerText
+    ).trim()
+    if (!title || title.length > 120 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(title)) return null
+    const options: Menu['options'] = []
+    const codes = new Set<string>(),
+      captions = new Set<string>()
+    for (const [i, option] of Array.from(el.options).entries()) {
+      const code = option.value
+      const caption = option.textContent ?? ''
+      const key = caption.normalize('NFKC').toLowerCase()
+      const style = getComputedStyle(option)
+      if (
+        option.parentElement !== el ||
+        option.childElementCount ||
+        Array.from(option.attributes).some(
+          (a) => !['value', 'disabled', 'selected'].includes(a.name),
+        ) ||
+        !option.hasAttribute('value') ||
+        option.disabled !== (i === 0) ||
+        option.defaultSelected !== (i === 0) ||
+        style.display === 'none' ||
+        style.visibility !== 'visible' ||
+        style.opacity !== '1' ||
+        parseFloat(style.fontSize) < 8 ||
+        /^rgba\(.*?, 0\)$/.test(style.color) ||
+        (i === 0 ? code !== '' : !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(code)) ||
+        !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{0,47}$/u.test(caption) ||
+        caption !== caption.trim() ||
+        /\d{6}/.test(code + ' ' + key) ||
+        sensitive.test(key) ||
+        sensitive.test(code) ||
+        codes.has(code.toLowerCase()) ||
+        captions.has(key)
+      )
+        return null
+      codes.add(code.toLowerCase())
+      captions.add(key)
+      options.push([code, caption])
+    }
+    return { title, options }
+  }
+  if (!fields.length || fields.length > 3) return { error: 'SHOW_SURFACE' }
+  const mixed = fields.some((el) => el instanceof HTMLSelectElement)
+  const menus = fields.map((el) => (el instanceof HTMLSelectElement ? menu(el) : null))
   function allowed() {
     return (
-      fields.length >= 1 &&
-      fields.length <= 3 &&
+      fields.some((el) => el instanceof HTMLInputElement) &&
       buttons.length >= 1 &&
       buttons.length <= 4 &&
       displays.length >= 1 &&
@@ -90,10 +153,10 @@ export function record({
       stable(buttons, sel.buttons) &&
       stable(displays, sel.outputs) &&
       fields.every(
-        (el) =>
-          el instanceof HTMLInputElement &&
-          el.type === 'number' &&
-          !el.readOnly &&
+        (el, i) =>
+          (el instanceof HTMLInputElement
+            ? el.type === 'number' && !el.readOnly
+            : !!menus[i] && JSON.stringify(menu(el)) === JSON.stringify(menus[i])) &&
           !el.hasAttribute('list') &&
           !el.hasAttribute('pattern') &&
           ['', 'off'].includes(el.autocomplete) &&
@@ -119,16 +182,23 @@ export function record({
   }
   if (
     !allowed() ||
-    fields.some((f) => f.value !== '' || f.defaultValue !== '') ||
-    displays.some((d) => /\d/.test(d.innerText)) ||
+    (baseline && JSON.stringify(baseline) !== JSON.stringify(menus)) ||
+    (probe !== 'filled' &&
+      (fields.some(
+        (f) =>
+          f.value !== '' ||
+          (f instanceof HTMLInputElement ? f.defaultValue !== '' : f.selectedIndex !== 0),
+      ) ||
+        displays.some((d) => /\d/.test(d.innerText)))) ||
     document.querySelector('[data-any2mcp-show]')
   )
     return { error: 'SHOW_SURFACE' }
-  if (probe) return { ready: true }
+  if (probe) return mixed ? { ready: true, menus } : { ready: true }
 
   return new Promise<Recording>((resolve) => {
     const samples: Sample[] = []
-    const touched = new Set<HTMLInputElement>()
+    const touched = new Set<Field>()
+    const selected = new Map<HTMLSelectElement, number>()
     const notice = document.createElement('div')
     notice.setAttribute('role', 'note')
     notice.style.cssText =
@@ -139,7 +209,9 @@ export function record({
       notice.textContent =
         'Any2MCP · ' +
         (samples.length + 1) +
-        '/3 · 仅填写虚构数字，逐项更换，再点击同一计算按钮。页面字段依次对应 ' +
+        '/3 · 仅填写虚构数字' +
+        (mixed ? '，重新选择每个下拉项' : '') +
+        '，逐项更换，再点击同一计算按钮。页面字段依次对应 ' +
         fields.map((_, i) => 'field' + (i + 1)).join('、') +
         '。关闭窗口可取消。'
     }
@@ -153,15 +225,34 @@ export function record({
     }
     const fail = (error: string) => finish({ error })
     let pending: { values: string[]; button: number; before: string[] } | undefined
-    for (const field of fields)
+    for (const field of fields) {
       field.addEventListener(
         'input',
         (event) => {
           if (!event.isTrusted || pending) return fail('SHOW_ORDER')
-          touched.add(field)
+          if (field instanceof HTMLSelectElement) {
+            touched.delete(field)
+            selected.set(field, field.selectedIndex)
+          } else touched.add(field)
         },
         options,
       )
+      if (field instanceof HTMLSelectElement)
+        field.addEventListener(
+          'change',
+          (event) => {
+            if (
+              !event.isTrusted ||
+              pending ||
+              field.selectedIndex < 1 ||
+              selected.get(field) !== field.selectedIndex
+            )
+              return fail('SHOW_ORDER')
+            touched.add(field)
+          },
+          options,
+        )
+    }
     for (const [button, control] of buttons.entries())
       control.addEventListener(
         'click',
@@ -174,13 +265,28 @@ export function record({
           if (!event.isTrusted || pending || touched.size !== fields.length || !allowed())
             return reject('SHOW_ORDER')
           if (samples.length && button !== samples[0]!.button) return reject('SHOW_ROUTE')
-          if (fields.some((f) => !f.validity.valid || !number.test(f.value)))
+          if (
+            fields.some(
+              (f) =>
+                f instanceof HTMLSelectElement &&
+                (!f.validity.valid || f.selectedIndex !== selected.get(f)),
+            )
+          )
+            return reject('SHOW_ORDER')
+          if (
+            fields.some(
+              (f) => f instanceof HTMLInputElement && (!f.validity.valid || !number.test(f.value)),
+            )
+          )
             return reject('SHOW_NUMBERS')
           const values = fields.map((f) => f.value)
+          const same = (v: string, i: number) =>
+            fields[i] instanceof HTMLSelectElement
+              ? v === values[i]
+              : Number(v) === Number(values[i])
           if (
-            samples.some((s) => s.values.every((v, i) => Number(v) === Number(values[i]))) ||
-            (samples.length === 1 &&
-              samples[0]!.values.some((v, i) => Number(v) === Number(values[i])))
+            samples.some((s) => s.values.every(same)) ||
+            (samples.length === 1 && samples[0]!.values.some(same))
           )
             return reject('SHOW_REPEAT')
           pending = { button, values, before: displays.map((d) => d.innerText.trim()) }
@@ -214,6 +320,7 @@ export function record({
           if (samples.length === 3) return finish({ samples })
           pending = undefined
           touched.clear()
+          selected.clear()
           next()
         },
         options,

@@ -221,9 +221,12 @@ export async function planWorkflow(client: WorkflowPeer, document: unknown) {
   }
 }
 
-// Internal diagnostics emit step identifiers only. Neither arguments nor results
-// are passed to observers or exposed as MCP metadata.
-export type StepObserver = (id: string, event: 'started' | 'completed') => void
+// Diagnostic callbacks only receive step identifiers. Optional, local audit
+// checkpoints provide expected handoffs. Actual values never leave the executor.
+export type Checkpoint = { expected: string; references: Set<string>; failed?: boolean }
+export type StepObserver = ((id: string, event: 'started' | 'completed') => void) & {
+  checkpoints?: Map<string, Checkpoint>
+}
 export async function runWorkflow(
   client: WorkflowPeer,
   document: unknown,
@@ -268,6 +271,16 @@ export async function runWorkflow(
       throw new Error('READ_FAILED at ' + step.id)
     }
     publish(step.id, result)
+    const checkpoint = observer?.checkpoints?.get(step.id)
+    if (checkpoint) {
+      // The same outgoing reference must explain *all* witnessed rows.
+      for (const ref of checkpoint.references)
+        if (values.get(ref) !== checkpoint.expected) checkpoint.references.delete(ref)
+      if (!checkpoint.references.size) {
+        checkpoint.failed = true
+        throw new Error('HANDOFF_MISMATCH')
+      }
+    }
     observer?.(step.id, 'completed')
   }
   return Object.fromEntries(

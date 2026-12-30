@@ -4,6 +4,7 @@ import type { Capability } from '../capability.js'
 import { planWorkflow, type workflowDefinition, type WorkflowPeer } from '../workflows/index.js'
 import { checkValues, compatible, shape, type Scalar, type Shape } from '../workflows/contracts.js'
 import type { Training } from './project.js'
+import { matchesDirection, unitQuestions } from './conversions.js'
 import { inputDomain } from './domains.js'
 
 type Graph = z.infer<typeof workflowDefinition>
@@ -126,10 +127,18 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
   const cache = new Map<string, Record<string, string> | null>()
   const traced = p.training.filter((e) => e.via)
   const links = traced[0]?.via?.length ?? 0
+  const required = new Map(p.conversions?.map((c) => [c.step, c]))
+  const eligible = new Map<number, Set<string>>()
+  for (const [step, direction] of required) {
+    const available = tools.filter((t) => matchesDirection(t.contract, direction))
+    if (!available.length) throw new Error('GENERATE_CONVERSION_UNAVAILABLE')
+    eligible.set(step, new Set(available.map((t) => t.name)))
+  }
   const observations = links ? { links, demonstrations: traced.length, rejected: 0 } : undefined
   const stats = {
     ...(observations ? { observations } : {}),
     poolSize: ops.length,
+    ...(required.size ? { constrainedSteps: [...required.keys()].sort() } : {}),
     prunedByInput: 0,
     calls: 0,
     cacheHits: 0,
@@ -241,15 +250,17 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     )
   }
   let level: State[] = [{ steps: [], columns: start }]
-  const limit = links ? links + 1 : Math.min(p.maxSteps, ops.length)
+  const limit = links || required.size ? links + 1 : Math.min(p.maxSteps, ops.length)
   if (limit > p.maxSteps || limit > ops.length) throw new Error('GENERATE_NO_MATCH')
   for (let depth = 1; depth <= limit; depth++) {
     stats.depth = depth
+    const allowed = eligible.get(depth)
     const next: State[] = []
     const seen = new Set<string>()
     const graphs: Graph[] = []
     for (const state of level)
       for (const op of ops) {
+        if (allowed && !allowed.has(op.name)) continue
         if (state.steps.some((s) => s.tool === op.name)) continue
         for (const args of assignments(op, state.columns)) {
           tick()
@@ -356,6 +367,7 @@ export async function compareShortest(
   await stable()
   return {
     candidates: graphs.length,
+    unitQuestions: unitQuestions(graphs, tools, p.training.find((e) => e.via)?.via?.length ?? 0),
     stats: {
       ...stats,
       training: p.training.length,

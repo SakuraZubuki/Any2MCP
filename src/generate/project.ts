@@ -1,3 +1,4 @@
+import { checkDirections, conversions } from './conversions.js'
 import { parseJson } from '../strict-json.js'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -90,6 +91,7 @@ const project = z.strictObject({
     z.literal('granted').transform((): z.infer<typeof source>[] => []),
   ]),
   examples: z.array(lessonExample).min(3).max(12),
+  conversions,
   maxSteps: z.int().min(1).max(4).default(3),
   maxCalls: z.int().min(1).max(512).default(128),
 })
@@ -113,6 +115,7 @@ export function parseProject(value: unknown): Project {
     )
       throw new Error('GENERATE_INVALID_HANDOFFS')
   }
+  if (p.conversions) checkDirections(p.conversions, traces[0]?.length ?? 0)
   const names = [p.name, ...p.sources.map((s) => s.name)]
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length)
     throw new Error('GENERATE_DUPLICATE_NAME')

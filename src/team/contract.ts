@@ -70,6 +70,9 @@ export function restrict(
     }
     const grant = access(tool)
     switch (grant.flag) {
+      case '--allow-calc':
+        subset.allowCalc = true
+        break
       case '--allow-units':
         subset.allowUnits = true
         break
