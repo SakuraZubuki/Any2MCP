@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fieldnotes · Plan a session</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 36rem;
+      margin: 7vh auto;
+      padding: 0 24px;
+      background: #f6f5ee;
+      color: #17352e;
+      font:
+        16px/1.55 system-ui,
+        sans-serif;
+    }
+    h1 {
+      font:
+        2.5rem Georgia,
+        serif;
+      letter-spacing: -0.04em;
+    }
+    header {
+      font: 600 0.78rem monospace;
+      letter-spacing: 0.09em;
+      border-bottom: 1px solid #d2d8cd;
+      padding: 1rem 0;
+    }
+    input,
+    select,
+    button {
+      display: block;
+      width: 100%;
+      padding: 0.8rem 1rem;
+      margin: 0.25rem 0 1rem;
+      border-radius: 0.5rem;
+      font: inherit;
+      border: 1px solid #cad1c6;
+      background: white;
+      color: inherit;
+    }
+    button {
+      color: white;
+      background: #175244;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    p {
+      color: #47675e;
+    }
+    li {
+      padding: 1rem 0;
+      border-top: 1px solid #d2d8cd;
+    }
+    ul {
+      padding: 0;
+      list-style: none;
+    }
+  </style>
+  <header>FIELDNOTES / SESSION PLANNER</header>
+  <main>
+    <h1>Plan a session</h1>
+    <section id="edit">
+      <label for="title">Session title</label>
+      <input id="title" name="title" type="text" maxlength="90" />
+      <label for="owner">Presenter</label>
+      <input id="owner" name="owner" type="text" maxlength="40" />
+      <label for="track">Track</label>
+      <select id="track" name="track">
+        <option value="" disabled selected>Pick a track</option>
+        <option value="design">Design</option>
+        <option value="research">Research</option>
+        <option value="systems">Systems</option>
+      </select>
+      <button type="button" id="preview">Review session</button>
+    </section>
+    <section id="review" hidden>
+      <h2 id="heading"></h2>
+      <p id="summary"></p>
+      <button type="button" id="save">Confirm session</button>
+    </section>
+    <h2>Scheduled</h2>
+    <ul id="entries"></ul>
+  </main>
+  <script>
+    const byId = (id) => document.getElementById(id)
+    const record = () => ({
+      title: byId('title').value,
+      owner: byId('owner').value,
+      track: byId('track').value,
+    })
+    byId('preview').onclick = () => {
+      const { title, owner, track } = record()
+      if (!title || !owner || !track) return
+      byId('heading').textContent = title
+      byId('summary').textContent = owner + ' · ' + track
+      byId('edit').hidden = true
+      byId('review').hidden = false
+    }
+    async function refresh() {
+      const rows = await fetch('/sessions').then((r) => r.json())
+      byId('entries').replaceChildren(
+        ...rows.map((row) => {
+          const entry = document.createElement('li')
+          const title = document.createElement('strong')
+          title.textContent = row.title
+          entry.append(title, ' · ' + row.owner + ' / ' + row.track)
+          return entry
+        }),
+      )
+    }
+    byId('save').onclick = async () => {
+      byId('save').disabled = true
+      const r = await fetch('/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record()),
+      })
+      if (r.ok) {
+        byId('review').hidden = true
+        await refresh()
+      }
+    }
+    refresh()
+  </script>
+</html>

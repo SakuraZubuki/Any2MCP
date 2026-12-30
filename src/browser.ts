@@ -17,11 +17,12 @@ export function launch(headless = true) {
   })
 }
 
-async function withPage<T>(
+export async function withPage<T>(
   browser: Browser,
   origin: string,
   path: string,
   execute: (page: Page) => Promise<T>,
+  options: { allowHash?: boolean; allowPost?: (url: URL) => boolean } = {},
 ) {
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false })
   try {
@@ -29,6 +30,8 @@ async function withPage<T>(
     await context.routeWebSocket('**/*', (socket) => socket.close())
     await context.route('**/*', async (route) => {
       const r = route.request()
+      if (r.method() === 'POST' && options.allowPost && !options.allowPost(new URL(r.url())))
+        return route.abort()
       if (new URL(r.url()).origin !== origin || !['GET', 'POST', 'HEAD'].includes(r.method()))
         return route.abort()
       try {
@@ -44,7 +47,10 @@ async function withPage<T>(
       waitUntil: 'domcontentloaded',
       timeout: 8000,
     })
-    if (!response?.ok() || page.url() !== origin + path)
+    if (
+      !response?.ok() ||
+      (options.allowHash ? page.url().split('#')[0] : page.url()) !== origin + path
+    )
       throw new Error('Page unavailable or redirected')
     return await execute(page)
   } finally {

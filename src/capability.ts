@@ -4,41 +4,11 @@ import { join } from 'node:path'
 import { z } from 'zod'
 
 // Manifests contain data only. Do not evaluate strings as templates or scripts.
-export const identifier = z
-  .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/)
-  .refine((name) => !(name in Object.prototype) && name !== 'prototype', 'Reserved name')
-const label = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .regex(/^[^\x00-\x1f\x7f]+$/)
-export const localOrigin = z.string().refine((s) => {
-  try {
-    const url = new URL(s)
-    return (
-      url.origin === s &&
-      url.protocol === 'http:' &&
-      url.hostname === '127.0.0.1' &&
-      Number(url.port) >= 1024
-    )
-  } catch {
-    return false
-  }
-}, 'Expected http://127.0.0.1:PORT with an explicit unprivileged port')
-
-export const pathName = z
-  .string()
-  .max(256)
-  .regex(/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*$/)
-export const field = z
-  .strictObject({
-    name: identifier,
-    min: z.number().int().min(0).max(4096),
-    max: z.number().int().positive().max(4096),
-  })
-  .refine((f) => f.min <= f.max, 'Impossible length constraints')
+import { field, identifier, label, localOrigin, pathName } from './primitives.js'
+import { flow } from './flow-contract.js'
+import { packContract, isPackIdentity } from './toolpacks/index.js'
+import { desktopContract, isDesktopIdentity } from './desktop/index.js'
+export { field, identifier, localOrigin, pathName } from './primitives.js'
 const fields = z
   .array(field)
   .min(1)
@@ -76,13 +46,27 @@ const pandoc = z.strictObject({
   inputs: textField,
   outputs: textField,
 })
-export const contract = z.discriminatedUnion('provider', [form, query, pandoc])
+export const contract = z.discriminatedUnion('provider', [
+  form,
+  query,
+  pandoc,
+  flow,
+  packContract,
+  desktopContract,
+])
 const sources = {
   form: 'observed-submit',
+  flow: 'observed-flow',
+  pack: 'verified-recipe',
+  desktop: 'desktop-interface',
   openapi: 'documented-get',
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  pack: 'Verified a fixed text recipe against an installed executable. Availability depends on this program and version.',
+  desktop:
+    'Desktop controls are local read-only examples. Application metadata describes supported formats and terms, not permission to invoke them.',
+  flow: 'Observed a single-document action sequence. Confirmation checks one newly visible value. Browser-only state is discarded after the call.',
   form: 'One same-page form. Only the visible confirmation is checked. Persistence requires independent readback.',
   openapi:
     'Imported from an API document. Response shape is checked on each call, not business correctness.',
@@ -91,11 +75,23 @@ const limits = {
 const model = z.strictObject({
   version: z.literal(1),
   name: identifier,
-  origin: localOrigin.or(z.literal('cli:pandoc')),
+  origin: localOrigin.or(
+    z
+      .string()
+      .max(200)
+      .regex(/^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|desktop:[a-zA-Z0-9.-]+)$/),
+  ),
   path: pathName,
   contract,
   evidence: z.strictObject({
-    source: z.enum(['observed-submit', 'documented-get', 'verified-conversion']),
+    source: z.enum([
+      'observed-submit',
+      'documented-get',
+      'verified-conversion',
+      'observed-flow',
+      'verified-recipe',
+      'desktop-interface',
+    ]),
     recordedAt: z.iso.datetime(),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     limitations: z.array(z.string().max(256)).min(1).max(8),
@@ -110,17 +106,45 @@ export function fingerprint(spec: Spec) {
   const { name, origin, path, contract } = spec
   return createHash('sha256').update(JSON.stringify({ name, origin, path, contract })).digest('hex')
 }
+function validTarget({ name, origin, path, contract: c }: Spec) {
+  switch (c.provider) {
+    case 'pack':
+      return origin === 'cli:' + c.pack && path === '/' + c.operation && isPackIdentity(name, c)
+    case 'desktop':
+      return (
+        origin === 'desktop:' + c.app && path === '/' + c.operation && isDesktopIdentity(name, c)
+      )
+    case 'pandoc':
+      return (
+        origin === 'cli:pandoc' &&
+        path === '/' + c.from + '/plain' &&
+        name === 'pandoc_' + c.from + '_to_plain'
+      )
+    default:
+      return localOrigin.safeParse(origin).success
+  }
+}
 export const capability = model.refine(
   (v) =>
     v.evidence.source === sources[v.contract.provider] &&
-    (v.contract.provider === 'pandoc'
-      ? v.origin === 'cli:pandoc' &&
-        v.path === '/' + v.contract.from + '/plain' &&
-        v.name === 'pandoc_' + v.contract.from + '_to_plain'
-      : v.origin !== 'cli:pandoc') &&
+    validTarget(v) &&
     v.evidence.fingerprint === fingerprint(v),
   'Declaration changed. Relearn the tool.',
 )
+export function fromLocalTool({
+  name,
+  contract: c,
+}: {
+  name: string
+  contract: z.infer<typeof packContract> | z.infer<typeof desktopContract>
+}) {
+  return learned({
+    name,
+    contract: c,
+    origin: c.provider === 'pack' ? 'cli:' + c.pack : 'desktop:' + c.app,
+    path: '/' + c.operation,
+  })
+}
 export function learned(spec: Spec): Capability {
   const normalized = { ...spec, contract: contract.parse(spec.contract) }
   return capability.parse({
@@ -134,9 +158,11 @@ export function learned(spec: Spec): Capability {
     },
   })
 }
-export function strings(fields: Field[]) {
+export function strings(fields: (Field & { choices?: string[] })[]) {
   return z.strictObject(
-    Object.fromEntries(fields.map((f) => [f.name, z.string().min(f.min).max(f.max)])),
+    Object.fromEntries(
+      fields.map((f) => [f.name, f.choices ? z.enum(f.choices) : z.string().min(f.min).max(f.max)]),
+    ),
   )
 }
 export async function ensureVacant(directory: string, name: string) {

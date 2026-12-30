@@ -3,30 +3,82 @@ import { resolve } from 'node:path'
 import { Command } from 'commander'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { loadTools, saveTool } from './capability.js'
+import { planWorkflow, runWorkflow } from './workflows/index.js'
+import { discoverPacks } from './toolpacks/index.js'
+import { discoverDesktop } from './desktop/index.js'
+import { loadTools, saveTool, fromLocalTool, ensureVacant, type Capability } from './capability.js'
 import { fromOpenAPI } from './openapi.js'
 import { discoverPandoc } from './pandoc.js'
+import { teachFlow } from './flow.js'
 import { launch, teach } from './browser.js'
-import { createServer, serve } from './server.js'
+import { runtimeFor, serve } from './server.js'
 import { call, pipe, withClient, transportOptions } from './client.js'
 
 const program = new Command()
   .name('any2mcp')
-  .version('0.1.0')
+  .version('0.2.0')
   .description('Learn, inspect and operate local software capabilities over MCP.')
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]
 const runtime = (name: string) =>
   cmd(name)
+    .option('--workflow <file>', 'expose only these workflows as MCP tools (repeatable)', add, [])
+    .option('--allow-pack <pack>', 'grant a verified local program (repeatable)', add, [])
+    .option('--allow-desktop <app>', 'grant an exact desktop application ID (repeatable)', add, [])
     .option('--allow-pandoc', 'enable the local Pandoc text provider')
     .option('--allow-origin <origin>', 'allow one exact loopback origin (repeatable)', add, [])
     .option('--allow-write <name>', 'enable one learned write tool (repeatable)', add, [])
+async function install(dir: string, tools: Capability[]) {
+  await Promise.all(tools.map((t) => ensureVacant(dir, t.name)))
+  const files = []
+  for (const tool of tools) files.push(await saveTool(dir, tool))
+  return files
+}
+cmd('learn-packs')
+  .description('Discover installed CLI packs and verify fixed actions with sample data.')
+  .action(async (o) => {
+    const { tools, report } = await discoverPacks()
+    const files = await install(o.tools, tools.map(fromLocalTool))
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
+cmd('learn-desktop <app>')
+  .description('Read interfaces of one macOS app or learn native MeasureDesk controls.')
+  .action(async (app, o) => {
+    const { tools, report } = await discoverDesktop(app)
+    const files = await install(o.tools, tools.map(fromLocalTool))
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
 cmd('learn-pandoc')
   .description('Discover and verify installed Pandoc text conversions.')
   .action(async (o) => {
     const tools = await discoverPandoc()
-    for (const tool of tools) console.log(await saveTool(o.tools, tool))
+    for (const file of await install(o.tools, tools)) console.log(file)
+  })
+cmd('teach-flow <url>')
+  .description(
+    'Learn a multi-step task. Shift-click the resulting text to finish each demonstration.',
+  )
+  .requiredOption('--name <name>')
+  .requiredOption('--confirm-write', 'Authorize the real actions in the demonstrations')
+  .option('--examples <count>', 'Demonstrations to align (1-8)', Number, 1)
+  .option('--reload', 'Verify the result after reloading the page')
+  .action(async (url, o) => {
+    const browser = await launch(false)
+    try {
+      const tool = await teachFlow(browser, {
+        url,
+        name: o.name,
+        examples: o.examples,
+        directory: o.tools,
+        reload: o.reload,
+      })
+      console.log(await saveTool(o.tools, tool))
+    } finally {
+      await browser.close()
+    }
   })
 cmd('teach <url>')
   .description('Demonstrate a real same-page submission in a clean browser.')
@@ -51,7 +103,7 @@ cmd('import <file>')
   .requiredOption('--origin <origin>')
   .action(async (file, o) => {
     const tools = fromOpenAPI(JSON.parse(await readFile(file, 'utf8')), o.origin)
-    for (const tool of tools) console.log(await saveTool(o.tools, tool))
+    for (const file of await install(o.tools, tools)) console.log(file)
   })
 cmd('inspect')
   .description('Validate declarations and show the evidence and contracts.')
@@ -59,8 +111,8 @@ cmd('inspect')
 runtime('config')
   .description('Generate a local MCP client configuration with absolute paths.')
   .action(async (o) => {
-    const { server } = createServer(await loadTools(o.tools), o)
-    await server.close()
+    const { server, stop } = await runtimeFor(o.tools, o)
+    await server.close().finally(stop)
     console.log(
       JSON.stringify({ mcpServers: { any2mcp: transportOptions(resolve(o.tools), o) } }, null, 2),
     )
@@ -91,13 +143,32 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
+runtime('plan <file>')
+  .description('Check a workflow against the authorized MCP catalog without invoking tools.')
+  .action(async (file, o) => {
+    const document = JSON.parse(await readFile(file, 'utf8'))
+    console.log(
+      JSON.stringify(await withClient(o.tools, o, (c) => planWorkflow(c, document)), null, 2),
+    )
+  })
+runtime('run <file> <json>')
+  .description('Execute an approved dependency graph, with at most one final write.')
+  .action(async (file, json, o) => {
+    const document = JSON.parse(await readFile(file, 'utf8'))
+    const input = JSON.parse(json)
+    console.log(
+      JSON.stringify(await withClient(o.tools, o, (c) => runWorkflow(c, document, input)), null, 2),
+    )
+  })
 program.parseAsync().catch((e: unknown) => {
   const message =
-    e instanceof z.ZodError
-      ? e.issues.map((i) => i.path.join('.') + ' ' + i.message).join('\n')
-      : e instanceof Error
-        ? e.message
-        : 'Command failed'
+    e instanceof SyntaxError
+      ? 'Invalid JSON. Check the supplied document or arguments.'
+      : e instanceof z.ZodError
+        ? e.issues.map((i) => i.path.join('.') + ' ' + i.message).join('\n')
+        : e instanceof Error
+          ? e.message
+          : 'Command failed'
   console.error(message)
   process.exitCode = 1
 })

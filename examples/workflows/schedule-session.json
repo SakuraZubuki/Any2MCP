@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "inputs": {
+    "markdown": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 90
+    },
+    "speaker": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "track": {
+      "type": "string",
+      "enum": ["design", "systems", "research"]
+    }
+  },
+  "steps": [
+    {
+      "id": "headline",
+      "tool": "pandoc_gfm_to_plain",
+      "args": {
+        "text": "input.markdown"
+      }
+    },
+    {
+      "id": "speaker",
+      "tool": "tr_squeeze_blanks",
+      "args": {
+        "text": "input.speaker"
+      }
+    },
+    {
+      "id": "words",
+      "tool": "wc_words",
+      "args": {
+        "text": "headline.text"
+      }
+    },
+    {
+      "id": "save",
+      "tool": "schedule",
+      "args": {
+        "title": "headline.text",
+        "owner": "speaker.text",
+        "track": "input.track"
+      },
+      "write": true
+    }
+  ],
+  "outputs": {
+    "confirmed": "save.confirmed",
+    "words": "words.text"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "inputs": { "markdown": { "type": "string", "minLength": 1, "maxLength": 4096 } },
+  "steps": [
+    { "id": "plain", "tool": "pandoc_gfm_to_plain", "args": { "text": "input.markdown" } },
+    { "id": "title", "tool": "make_title", "args": { "topic": "plain.text" } },
+    { "id": "save", "tool": "save_note", "args": { "title": "title.title" }, "write": true }
+  ],
+  "outputs": { "confirmed": "save.confirmed" }
+}

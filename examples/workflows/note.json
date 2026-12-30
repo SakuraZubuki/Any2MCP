@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "inputs": { "topic": { "type": "string", "minLength": 1, "maxLength": 64 } },
+  "steps": [
+    { "id": "title", "tool": "make_title", "args": { "topic": "input.topic" } },
+    { "id": "save", "tool": "save_note", "args": { "title": "title.title" }, "write": true }
+  ],
+  "outputs": { "confirmed": "save.confirmed" }
+}

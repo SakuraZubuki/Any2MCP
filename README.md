@@ -4,11 +4,11 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.1 私有原型**　[调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.2 私有原型**　[调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
-需要 Node.js 20.19+、npm 和桌面版 Google Chrome。Pandoc 只在第三种接入方式中需要。
+需要 Node.js 20.19+、npm 和桌面版 Google Chrome。基本演示无需 Pandoc。组合演示需要 PATH 中的 Pandoc 以及 tr、wc。
 
 ```sh
 npm ci --ignore-scripts
@@ -25,6 +25,36 @@ npm run demo
 3. Tool result: { confirmed: 'Reading · 分布式系统' }
 4. Independently read back the demonstration and exactly one new note. PASS
 ```
+
+## 从多个软件生成一个工具
+
+```sh
+npm run showcase
+```
+
+客户端只能看见一个 `schedule_session`。它收到 Markdown 标题、主讲人和活动分类，内部执行下图中的四项操作。整个示例在临时目录完成，不改变现有 MCP 客户端配置。
+
+```mermaid
+flowchart LR
+  A[Markdown 标题] --> B[Pandoc 转纯文本]
+  B --> C[wc 统计词数]
+  D[主讲人] --> E[tr 合并空格]
+  B --> F[网页日程工具]
+  E --> F
+  G[活动分类] --> F
+  F --> H[返回确认标题与词数]
+  C --> H
+```
+
+网页操作从两次示范中学习。第二次示范帮助区分第一次示范中恰好相同的标题与主讲人。实际调用时浏览器依次填写两项文本、选择分类、预览、确认，刷新后检查结果。最后再通过独立日程接口读回全部字段。
+
+| 想做什么 | 命令或指南 |
+| --- | --- |
+| 示范多步任务 | `npm run planner` 后按终端提示操作，见[多步网页学习](docs/flows.md) |
+| 从本机程序批量生成工具 | `node dist/cli.js learn-packs --tools .any2mcp/cli`，见[11 个程序的候选工具](docs/toolpacks.md) |
+| 读取 macOS 应用声明、验证原生控件 | [桌面应用](docs/desktop.md) |
+| 将一次输入传给多个工具，或只向客户端交付组合工具 | [工作流](docs/workflows.md) 与[日程示例](examples/workflows/schedule-session.json) |
+| 用独立维护的网页检查泛化 | `npm run benchmark:web`，首次下载固定版本的示例代码，见[外部基准](docs/flows.md#外部基准) |
 
 ## 亲自示范一次
 
@@ -59,15 +89,18 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |
-| 工具协作 | 一个只读工具的单个字符串输出传给另一个工具 | 目标只有一个必填字段，不做自动多步规划 |
+| 多步网页 | 从 1 至 8 次示范对齐文本、下拉选择、按钮和回车 | 同一文档，最后一次动作最多一个 POST，结果是一个可唯一匹配的文本值 |
+| 本机工具包 | 以 11 个程序的 22 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
+| 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | 外部应用只读元数据，真实按钮调用限 MeasureDesk 示例 |
+| 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
 
-网页和 API 仅接受自己拥有或明确获准操作的本地测试应用，地址限定为 `http://127.0.0.1:端口`，端口至少 1024。不要使用敏感数据。项目不会读取现有浏览器档案，也不支持任意网站登录、桌面软件自动控制或安装外部分析引擎。
+网页和 API 仅接受自己拥有或明确获准操作的本地测试应用，地址限定为 `http://127.0.0.1:端口`，端口至少 1024。不要使用敏感数据。项目不会读取现有浏览器档案，也不支持任意网站登录、任意桌面软件控制或自动安装外部分析引擎。
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-pack` 选择单个程序，用 `--allow-desktop` 指定完整应用 ID。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。
 - 检查表单回显只能证明页面给出了对应反馈。独立读回才能证明业务状态正确。本项目在测试应用中额外做了读回。
 
-运行 `npm test` 执行编译与测试，运行 `npm run check` 检查格式。缺少 Pandoc 时会跳过相应集成测试。仓库保持私有，npm 包禁用发布。
+运行 `npm test` 执行编译与测试，运行 `npm run check` 检查格式。外部工具、macOS 和图形环境相关测试会根据本机可用条件运行或标注跳过。仓库保持私有，npm 包禁用发布。

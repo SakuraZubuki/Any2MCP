@@ -11,6 +11,10 @@ import {
   type Capability,
 } from './capability.js'
 import { ExecutionFailure, launch, submit } from './browser.js'
+import { replayFlow } from './flow.js'
+import { describePack, runPack } from './toolpacks/index.js'
+import { describeDesktop, runDesktop } from './desktop/index.js'
+import { compose } from './workflows/serve.js'
 import { convert } from './pandoc.js'
 import { readApi } from './openapi.js'
 
@@ -18,6 +22,9 @@ export interface Policy {
   allowOrigin: string[]
   allowWrite: string[]
   allowPandoc?: boolean
+  allowPack?: string[]
+  allowDesktop?: string[]
+  workflow?: string[]
 }
 type Arguments = Record<string, string>
 type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string }>
@@ -26,6 +33,20 @@ type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string
 function bind(tool: Capability, write: Writer) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'pack':
+      return {
+        description: describePack(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runPack(spec, input),
+        failure: 'PACK_FAILED: check recipe input and installed program.',
+      }
+    case 'desktop':
+      return {
+        description: describeDesktop(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runDesktop(spec, input),
+        failure: 'DESKTOP_FAILED: check application version and availability.',
+      }
     case 'pandoc':
       return {
         description: 'Convert ' + spec.from + ' to plain text with local Pandoc.',
@@ -40,6 +61,20 @@ function bind(tool: Capability, write: Writer) {
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => readApi(tool, input),
         failure: 'READ_FAILED: GET did not return the documented response.',
+      }
+    case 'flow':
+      return {
+        description:
+          'Run ' +
+          spec.steps.length +
+          ' demonstrated steps on ' +
+          tool.origin +
+          ' and verify ' +
+          spec.result.match +
+          '. Do not repeat an uncertain action.',
+        outputSchema: z.strictObject({ confirmed: z.string() }),
+        execute: (input: Arguments) => write(tool, input),
+        failure: 'PRECONDITION_FAILED: unable to prepare browser.',
       }
     case 'form':
       return {
@@ -59,15 +94,26 @@ function bind(tool: Capability, write: Writer) {
 }
 
 export function createServer(tools: Capability[], policy: Policy) {
-  const server = new McpServer({ name: 'any2mcp', version: '0.1.0' })
+  const server = new McpServer({ name: 'any2mcp', version: '0.2.0' })
   const origins = new Set(policy.allowOrigin.map((value) => localOrigin.parse(value)))
   const writes = new Set(policy.allowWrite.map((value) => identifier.parse(value)))
   const enabled = tools
     .map((t) => capability.parse(t))
-    .filter((t) => (t.contract.provider === 'pandoc' ? policy.allowPandoc : origins.has(t.origin)))
+    .filter(({ contract: c, origin }) => {
+      switch (c.provider) {
+        case 'pandoc':
+          return policy.allowPandoc
+        case 'pack':
+          return policy.allowPack?.includes(c.pack)
+        case 'desktop':
+          return policy.allowDesktop?.includes(c.app)
+        default:
+          return origins.has(origin)
+      }
+    })
   for (const name of writes) {
-    if (!enabled.some((t) => t.contract.provider === 'form' && t.name === name))
-      throw new Error('Write permission must refer to a form on an allowed origin')
+    if (!enabled.some((t) => ['form', 'flow'].includes(t.contract.provider) && t.name === name))
+      throw new Error('Write permission must refer to a web action on an allowed origin')
   }
   let shared: Promise<Browser> | undefined
   let busy = false
@@ -77,7 +123,7 @@ export function createServer(tools: Capability[], policy: Policy) {
   }
   for (const tool of enabled) {
     const contract = tool.contract
-    const read = contract.provider !== 'form'
+    const read = !['form', 'flow'].includes(contract.provider)
     if (!read && !writes.has(tool.name)) continue
     const { description, outputSchema, execute, failure } = bind(tool, write)
     const inputSchema = strings(contract.inputs)
@@ -111,7 +157,9 @@ export function createServer(tools: Capability[], policy: Policy) {
     count++
   }
   if (!count)
-    throw new Error('No tools authorized. Check --allow-origin, --allow-write and --allow-pandoc.')
+    throw new Error(
+      'No tools authorized. Check the --allow-* arguments for the requested providers.',
+    )
   async function write(tool: Capability, input: Record<string, string>) {
     if (busy)
       throw new ExecutionFailure('BUSY: a submission is in progress. No second action started.')
@@ -121,7 +169,11 @@ export function createServer(tools: Capability[], policy: Policy) {
         shared = undefined
         throw e
       })
-      return await submit(await shared, tool, input)
+      return await (tool.contract.provider === 'flow' ? replayFlow : submit)(
+        await shared,
+        tool,
+        input,
+      )
     } finally {
       busy = false
     }
@@ -129,8 +181,13 @@ export function createServer(tools: Capability[], policy: Policy) {
   return { server, stop }
 }
 
+export async function runtimeFor(directory: string, policy: Policy) {
+  const internal = createServer(await loadTools(directory), policy)
+  return policy.workflow?.length ? compose(internal, policy.workflow) : internal
+}
+
 export async function serve(directory: string, policy: Policy) {
-  const { server, stop } = createServer(await loadTools(directory), policy)
+  const { server, stop } = await runtimeFor(directory, policy)
   const transport = new StdioServerTransport()
   process.stdin.once('end', () => {
     void server.close().finally(stop)

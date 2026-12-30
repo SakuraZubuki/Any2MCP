@@ -1,8 +1,25 @@
-# v0.1 验证记录
+# 验证记录
+
+## v0.2
+
+在与 v0.1 相同的本机环境下，`npm test` 由 Node 报告 70 项通过，0 项失败，0 项跳过，包含父测试。以下数量按各自实验口径记录，不能直接相加。
+
+| 实验 | 实际结果 | 复现方式 |
+| --- | --- | --- |
+| 多步网页学习 | 2 次示范，5 个操作，20 组新输入全部逐次读回标题、主讲人和分类。枚举改变、操作目标改变或结果已存在时不产生新增记录 | [flow.test.mjs](../test/flow.test.mjs) |
+| 外部网页 | Playwright 的 React TodoMVC 原版页面，2 次示范，10/10 个新待办通过同一上下文刷新检查。浏览器关闭后不保留状态 | `npm run benchmark:web`，按需联网，独立于 npm test |
+| 本机工具包 | 本机 11 个程序的 22 项预设操作全部通过样本验证并换输入测试。另有 4 项 Pandoc 转换 | [toolpacks.test.mjs](../test/toolpacks.test.mjs) |
+| 桌面 | 4 个 AppKit 演示控件真实执行。另从 TextEdit 读取 15 个文档类型，从 Finder 读取 24 个脚本命令签名。没有操作这些应用中的用户文件 | [desktop.test.mjs](../test/desktop.test.mjs) 与 [CLI 步骤](desktop.md) |
+| 工作流 | 检查分支、汇合、依赖环、缺失授权和读失败阻断。启动只公开一个组合工具的独立 MCP 进程，验证隐藏操作不可调用 | [workflow-graph.test.mjs](../test/workflow-graph.test.mjs) 和 [combined.test.mjs](../test/combined.test.mjs) |
+| 跨类型协作 | 验证本机 26 个 CLI 工具后仅授权所需来源，对外只暴露 schedule_session。收到 3 个词和预期标题，独立读回 Alice Chen 与 systems | `npm run showcase` |
+
+外部基准只覆盖新建待办，原生应用测试只覆盖自带控制程序与只读元数据。测试环境外的真实登录态、恶意输入、并发写入和自动修复均未得到普适验证。
+
+## v0.1
 
 2026-12-30 UTC，在 macOS arm64、Node 20.20.2、npm 10.8.2、Chrome 159.0.8154.113 与 Pandoc 3.10.1 上运行。项目使用锁文件中的 Playwright Core 1.66.1 和 MCP TypeScript SDK 1.32.3。
 
-## 实测结果
+### 实测结果
 
 | 检查 | 本机结果 | 证据 |
 | --- | --- | --- |
@@ -15,7 +32,7 @@
 | 真实 CLI | 本机四种输入格式通过试转，GFM 的输出通过 MCP 传给笔记网页，独立读回 Hello MCP | [pandoc.test.mjs](../test/pandoc.test.mjs) |
 | 权限与契约 | 未授权写入工具不可见。额外参数、未识别约束、错误响应与改动后的声明均被拒绝 | [contract.test.mjs](../test/contract.test.mjs) |
 
-## 复现
+### 复现
 
 在全新检出目录先安装依赖。机器需要有 Chrome，完整复现实验还需要 PATH 中的 Pandoc。
 
