@@ -45,6 +45,7 @@ export async function writeBatch<T extends Report, E extends object>(
   servers: Servers,
   tasks: T[],
   extra: E,
+  recorded = false,
 ) {
   const report = {
     version: 1,
@@ -59,12 +60,13 @@ export async function writeBatch<T extends Report, E extends object>(
     names.map((name) => ({ name, sources: [] })),
     root,
     { ...policy, only: undefined, pin: report.pin },
+    recorded,
   )
   const scope = grants.scope(checked.flatMap((t) => t.original.tools))
   const gateway = transportOptions(
     target,
     { ...scope, only: [...new Set(scope.only)], pin: report.pin },
-    names,
+    recorded ? { recorded: names } : names,
   )
   await save(join(root, 'gateway.json'), { mcpServers: { any2mcp: gateway } })
   await save(join(root, 'mcp.json'), { mcpServers: servers })

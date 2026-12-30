@@ -10,7 +10,11 @@ import type { Policy } from './server.js'
 export function transportOptions(
   directory: string,
   policy: Policy,
-  tasks?: string[] | { studio: string } | { teacher: string },
+  tasks?:
+    | string[]
+    | { studio: string }
+    | { teacher: string; keepExamples?: boolean }
+    | { recorded: string[] },
 ) {
   if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
     throw new Error('Expected a journal directory')
@@ -25,15 +29,24 @@ export function transportOptions(
       ...(tasks
         ? Array.isArray(tasks)
           ? ['serve-batch', ...tasks]
-          : 'teacher' in tasks
-            ? ['teacher', '--workspace', tasks.teacher, '--confirm-samples']
-            : ['studio', '--workspace', tasks.studio, '--confirm-samples']
+          : 'recorded' in tasks
+            ? ['serve-batch', ...tasks.recorded, '--recorded']
+            : 'teacher' in tasks
+              ? [
+                  'teacher',
+                  '--workspace',
+                  tasks.teacher,
+                  '--confirm-samples',
+                  ...(tasks.keepExamples ? ['--keep-examples'] : []),
+                ]
+              : ['studio', '--workspace', tasks.studio, '--confirm-samples']
         : ['serve']),
       '--tools',
       directory,
       ...(policy.allowPeer ?? []).flatMap((file) => ['--allow-peer', resolve(file)]),
       ...(policy.allowPeerTool ?? []).flatMap((name) => ['--allow-peer-tool', name]),
       ...(policy.allowLsp ?? []).flatMap((v) => ['--allow-lsp', v]),
+      ...(policy.allowUnits ? ['--allow-units'] : []),
       ...(policy.allowIcu ? ['--allow-icu'] : []),
       ...(policy.allowWasm ?? []).flatMap((file) => ['--allow-wasm', resolve(file)]),
       ...(policy.allowRpc ?? []).flatMap((name) => ['--allow-rpc', name]),

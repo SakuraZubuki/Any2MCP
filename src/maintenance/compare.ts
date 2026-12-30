@@ -182,6 +182,14 @@ function details(tool: Capability | undefined): Detail {
       d['binary.operation'] = c.operation
       d['check.witnessDigest'] = c.witnessDigest
       break
+    case 'units':
+      d['binary.operation'] = c.operation
+      d['binary.registryDigest'] = c.registryDigest
+      d['binary.programDigest'] = c.programDigest
+      d['binary.version'] = c.version
+      d['check.recipeDigest'] = c.recipeDigest
+      d['evidence.demonstrations'] = c.samples + c.heldOut
+      break
     case 'icu':
       d['binary.operation'] = c.operation
       d['binary.registryDigest'] = c.registryDigest

@@ -57,6 +57,22 @@ CLI=./node_modules/.bin/any2mcp
 
 对已审阅的本机数字计算页面，还可以先运行 `show-widget http://127.0.0.1:端口/路径 --name available --confirm-widget --tools .any2mcp/calculators`。依次填写所有可见的空数字框、点击一个计算按钮、选中对应结果，共做三轮。命令会重新打开页面复验，不会自动授予执行权。使用时另行提供精确的 `--allow-origin` 和 `--only available`。暂限无登录、无副作用、自包含且有明确标签的计算器。
 
+## 维护录制出的工作流
+
+教学默认不保留示范值。若要以后重新验收，启动 `teacher-config` 或 `teacher-ui` 时可显式传入 `--keep-examples`。它会在工作区另存明文 `<任务名>.examples.json`，包含训练和验收的任务输入与预期结果。只选择非敏感材料，单独保管该文件。工作流目录、复验报告和消费者配置不包含这些示例。文件名冲突时不覆盖。
+
+对上文录制的排序任务，先核对原版本的 `pin`，再使用录制维护模式。若录制时未保存样例，可以自行准备 `{"version":1,"name":"taught_sort","sources":"granted","examples":[...]}`，其中 `examples` 使用下文的三组示范。
+
+```sh
+printf 'PIN > '
+read -r PIN
+"$CLI" refresh .any2mcp/recorded/taught_sort.examples.json \
+  --recorded --bundle .any2mcp/recorded/taught_sort --pin "$PIN" \
+  --confirm-samples --allow-pack sort
+```
+
+多次调用同一工具时，诊断按步骤编号报告。`--restore --out 新目录` 可重新发布仍然健康的原版本。新的 `show-widget` 网页示范若带有可唯一识别的控件摘要，网页换位后可在原有授权下加入 `--confirm-widget --out 新目录` 自动重定位并复验。若更换本机 MCP 插件，另用 `--replace-peer 审核单文件`、两份 `--allow-peer` 和原有的各项操作授权。对两份已批准的数据快照，`--replace-dataset 旧摘要=新摘要` 要求列名、顺序不变，另加 `--allow-column-reorder` 可接受相同列改序。程序只发布复验成功的新版本，保留旧目录。真实软件本身的升级、恢复与客户端切换需要另行处理。
+
 ## 让 MCP 客户端教会系统新任务
 
 沿用上面的 CLI 与工具目录。确认本机的 `sort_unique` 可用后，运行以下命令查看配置。工作区的父目录须已存在，工作区与工具目录应彼此独立。
@@ -84,6 +100,15 @@ CLI=./node_modules/.bin/any2mcp
 成功后保存返回的 `name` 和 `pin`，加上 `"input":{"records":"d\nc\nd"}` 交给 `a2m_run`。也可独立启动 `.any2mcp/tasks/distinct_records/mcp.json`，直接调用 `distinct_records`。在同一工作区再次学习请使用新任务名。`a2m_check` 可核对多组新样例。若多个解释均符合训练数据，可以让 `a2m_compare` 对比你提供的新输入，再独立核实推荐输入的正确答案。
 
 在源码仓库中执行 `npm run studio -- --out .any2mcp/workshop` 可复现跨提供方实验。OpenRPC 仅支持经独立核实的本机只读方法，调用需要同时批准来源和工具。WebAssembly 仅接受受限的无导入整数运算模块，须提交样例并对指定文件授权。两者都需要你事先核实目标可信。
+
+## 使用本机单位转换
+
+macOS 上，`discover-units --tools 目录` 从固定的单位对中选出可由本机 Darwin units 复现的工具。`learn-kit --with-units` 也可把这些工具加入批量发现。执行时显式授权 `--allow-units` 和工具名。输入必须是正十进制字符串，整数部分最多 9 位，小数部分最多 6 位。结果使用最多 12 位有效数字。
+
+```sh
+"$CLI" discover-units --tools .any2mcp/units
+"$CLI" call units_kg_to_gram '{"value":"0.821"}' --tools .any2mcp/units --allow-units --only units_kg_to_gram
+```
 
 ## 大目录、插件与独立配置
 

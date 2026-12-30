@@ -20,13 +20,14 @@ import { bindProjects } from './inspect.js'
 
 // Build the public schemas from validated read-only declarations. Listing
 // tasks never starts a task process or evaluates an example.
-export async function gateway(root: string, names: string[], policy: Policy) {
+export async function gateway(root: string, names: string[], policy: Policy, recorded = false) {
   if (names.length < 2 || names.length > 16 || !policy.pin)
     throw new Error('BATCH_REQUIRES_PIN_AND_TASKS')
   const { grants, tasks } = await bindProjects(
     names.map((name) => ({ name, sources: [] })),
     await realpath(root),
     policy,
+    recorded,
   )
   const routes = new Map<string, { tool: Tool; options: ReturnType<typeof transportOptions> }>()
   for (const { name, original, directory, pin } of tasks) {
@@ -107,8 +108,8 @@ export async function gateway(root: string, names: string[], policy: Policy) {
   return { server, stop }
 }
 
-export async function serveBatch(root: string, names: string[], policy: Policy) {
-  const { server, stop } = await gateway(root, names, policy)
+export async function serveBatch(root: string, names: string[], policy: Policy, recorded = false) {
+  const { server, stop } = await gateway(root, names, policy, recorded)
   const close = () => {
     void server.close().finally(stop)
   }

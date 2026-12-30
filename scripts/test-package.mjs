@@ -115,8 +115,14 @@ try {
   ).mcpServers.any2mcp_studio
   const installedReadme = await readFile(join(installed, 'README.md'), 'utf8')
   const lesson = JSON.parse(installedReadme.split('```json\n')[1].split('\n```')[0])
-  const desk = request('teacher-config', '--workspace', 'recorded', '--confirm-samples', ...flags)
-    .mcpServers.any2mcp_teacher
+  const desk = request(
+    'teacher-config',
+    '--workspace',
+    'recorded',
+    '--confirm-samples',
+    '--keep-examples',
+    ...flags,
+  ).mcpServers.any2mcp_teacher
   const recording = new Client({ name: 'installed-teacher', version: '1' })
   try {
     await recording.connect(new StdioClientTransport({ ...desk, cwd: tmpdir() }))
@@ -134,11 +140,29 @@ try {
       await method('finish', { output: { result: output.text } })
     }
     assert.equal((await method('preview')).workflow.steps[0].args.text, 'input.records')
-    const { name, pin, verification } = await method('publish', {
+    const { name, pin, verification, exampleFile } = await method('publish', {
       name: 'taught_sort',
       holdout: lesson.examples[2],
     })
     assert.equal(verification.passed, 3)
+    assert.equal(exampleFile, 'taught_sort.examples.json')
+    const fresh = request(
+      'refresh',
+      join('recorded', exampleFile),
+      '--bundle',
+      join('recorded', name),
+      '--pin',
+      pin,
+      '--confirm-samples',
+      '--recorded',
+      '--allow-pack',
+      'sort',
+      '--restore',
+      '--out',
+      'restored-teaching',
+    )
+    assert.equal(fresh.status, 'restored')
+    assert.equal(fresh.pin, pin)
     assert.deepEqual((await method('run', { name, pin, input: { records: 'v\na\nv' } })).output, {
       result: 'a\nv\n',
     })
@@ -433,6 +457,7 @@ try {
         readChecks: result.summary.passed,
         installed: true,
         liveTeaching: true,
+        recordedRestore: true,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,
         diagnosed: diagnosis.status,

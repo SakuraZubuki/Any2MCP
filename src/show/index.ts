@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Page } from 'playwright-core'
 import { localOrigin, pathName } from '../primitives.js'
-import { inspect, selectors } from '../widget/dom.js'
+import { selectors } from '../widget/dom.js'
 import { fetchDocument, withPage, WidgetFailure } from '../widget/page.js'
 import { runWidget, widgetContract } from '../widget/index.js'
 import { record } from './record.js'
+import { hash, observe, pin } from './identity.js'
 
 const rows = z
   .array(
@@ -27,7 +27,6 @@ const rows = z
   )
   .length(3)
 type Drive = (page: Page) => Promise<void>
-const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 function target(url: string) {
   try {
     const parsed = new URL(url)
@@ -47,9 +46,7 @@ async function collect(url: string, drive?: Drive) {
       browser,
       { url, html },
       async (page) => {
-        const preflight = await page.evaluate(record, { sel: selectors, probe: true })
-        if (!('ready' in preflight)) throw new WidgetFailure('SHOW_SURFACE')
-        const layout = await page.evaluate(inspect, selectors)
+        const { layout, ids } = await observe(page)
         const [result] = await Promise.all([
           page.evaluate(record, { sel: selectors, probe: false }),
           drive ? drive(page) : Promise.resolve(),
@@ -57,7 +54,7 @@ async function collect(url: string, drive?: Drive) {
         if ('error' in result) throw new WidgetFailure(result.error)
         const checked = rows.safeParse('samples' in result ? result.samples : null)
         if (!checked.success) throw new WidgetFailure('SHOW_INCOMPLETE')
-        return { layout, documentDigest: hash(html), samples: checked.data }
+        return { layout, ids, documentDigest: hash(html), samples: checked.data }
       },
       drive ? 15000 : 180000,
     )
@@ -68,19 +65,21 @@ async function collect(url: string, drive?: Drive) {
 
 async function capture(url: string, drive?: Drive) {
   const { origin, path } = target(url)
-  const { layout, documentDigest, samples } = await collect(origin + path, drive).catch((e) => {
-    if (e instanceof WidgetFailure && /^(SHOW|WIDGET)_[A-Z_]+$/.test(e.message))
-      throw new Error(e.message)
-    throw new Error('SHOW_CAPTURE')
-  })
+  const { layout, ids, documentDigest, samples } = await collect(origin + path, drive).catch(
+    (e) => {
+      if (e instanceof WidgetFailure && /^(SHOW|WIDGET)_[A-Z_]+$/.test(e.message))
+        throw new Error(e.message)
+      throw new Error('SHOW_CAPTURE')
+    },
+  )
   const inputs = layout.fields.map((_, i) => ({ name: 'field' + (i + 1), min: 1, max: 256 }))
   const first = samples[0]!
   const route = { fields: inputs.map((_, i) => i), button: first.button, output: first.output }
+  const base = { documentDigest, layoutDigest: hash(JSON.stringify(layout)), route }
   const contract = widgetContract.parse({
     provider: 'widget',
-    documentDigest,
-    layoutDigest: hash(JSON.stringify(layout)),
-    route,
+    ...base,
+    ...(ids ? { recorded: pin(origin + path, base, ids) } : {}),
     training: 2,
     heldOut: 1,
     buttons: layout.labels.length,

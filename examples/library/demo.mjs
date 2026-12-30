@@ -11,6 +11,7 @@ const opts = new Command()
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
   )
   .requiredOption('--out <folder>', 'new private folder')
+  .option('--with-units', 'also verify system unit conversions and use a scoped delivery lesson')
   .option('--with-office', 'also test LibreOffice')
   .option('--with-lsp', 'also test bundled local VS Code language services')
   .option(
@@ -29,6 +30,7 @@ const kit = await run(
   '--out',
   'tools',
   '--with-icu',
+  ...(opts.withUnits ? ['--with-units'] : []),
   ...(opts.withLsp ? ['--with-lsp'] : []),
   ...(opts.withOffice ? ['--with-office'] : []),
 )
@@ -52,6 +54,7 @@ await run(
 const flags = [
   ...testGrants(opts.withOffice),
   '--allow-icu',
+  ...(opts.withUnits ? ['--allow-units'] : []),
   ...(opts.withLsp ? ['json', 'css', 'html'].flatMap((language) => ['--allow-lsp', language]) : []),
   ...plugin,
   '--allow-dataset',
@@ -67,7 +70,6 @@ const cfg = await run(
   ...flags,
 )
 await save('studio.json', cfg)
-await save('lesson.json', lesson)
 const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, client }) => {
   const { resources } = await client.listResources()
   const { prompts } = await client.listPrompts()
@@ -85,8 +87,21 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   const catalog = await call('a2m_catalog', {})
   assert.equal(catalog.approved, kit.total + 3)
   await save('catalog.json', catalog)
-  console.log('Approved', catalog.approved, 'operations. Inferring from observed values only.')
-  const decision = await call('a2m_learn', lesson)
+  // Keep the large independent-profile experiment separate from blind search.
+  // The wider catalog contains numeric operations unrelated to these two sources.
+  const candidates = opts.withUnits
+    ? catalog.tools.filter((t) => ['dataset', 'peer'].includes(t.provider)).map((t) => t.name)
+    : undefined
+  console.log(
+    'Approved',
+    catalog.approved,
+    'operations. Searching',
+    candidates?.length ?? catalog.approved,
+    'candidates.',
+  )
+  const request = { ...lesson, ...(candidates ? { candidates } : {}) }
+  await save('lesson.json', request)
+  const decision = await call('a2m_learn', request)
   assert.deepEqual(
     decision.plan.steps.map((s) => s.tool),
     ['parcels', 'delivery_zone', 'freight_cost'],

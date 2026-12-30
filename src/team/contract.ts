@@ -70,6 +70,9 @@ export function restrict(
     }
     const grant = access(tool)
     switch (grant.flag) {
+      case '--allow-units':
+        subset.allowUnits = true
+        break
       case '--allow-icu':
         subset.allowIcu = true
         break

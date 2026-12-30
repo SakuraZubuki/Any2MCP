@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Browser } from 'playwright-core'
 import { z } from 'zod'
 import { identifier, localOrigin, pathName } from '../primitives.js'
+import { recording, validRecording } from '../show/identity.js'
 import { inspect, selectors, type Layout } from './dom.js'
 import { fetchDocument, withPage, WidgetFailure, type DocumentSnapshot } from './page.js'
 
@@ -36,6 +37,7 @@ export const widgetContract = z
     documentDigest: digest,
     layoutDigest: digest,
     route,
+    recorded: recording.optional(),
     training: z.int().min(2).max(6),
     heldOut: z.int().min(1).max(3),
     candidates: z.int().min(1).max(96),
@@ -48,6 +50,7 @@ export const widgetContract = z
   })
   .refine(
     (c) =>
+      validRecording(c) &&
       c.inputs.length === c.route.fields.length &&
       c.inputs.every(
         (v, i) => (!i || c.inputs[i - 1]!.name < v.name) && c.route.fields.includes(i),

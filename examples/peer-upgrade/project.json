@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "shipping_estimate",
+  "sources": "granted",
+  "examples": [
+    {
+      "input": { "item": "X17", "grams": "450" },
+      "output": { "zone": "East", "days": "1", "cents": "120" }
+    },
+    {
+      "input": { "item": "Y38", "grams": "900" },
+      "output": { "zone": "West", "days": "2", "cents": "360" }
+    },
+    {
+      "input": { "item": "Z12", "grams": "1201" },
+      "output": { "zone": "North", "days": "3", "cents": "720" }
+    }
+  ]
+}

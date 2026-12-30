@@ -14,6 +14,7 @@ import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
 import { discoverPeer, learnPeer } from './peer/index.js'
 import { discoverLsp } from './lsp/index.js'
+import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
 import { learnWasm } from './wasm/index.js'
@@ -92,6 +93,7 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option('--allow-units', 'enable tested fixed system unit conversions')
     .option('--allow-icu', 'enable reviewed ICU transforms with verified identifiers')
     .option(
       '--allow-lsp <language>',
@@ -160,9 +162,21 @@ program
   )
   .requiredOption('--out <directory>', 'new manifest directory')
   .option('--with-office', 'also verify local Writer and Calc through temporary profiles')
+  .option('--with-units', 'also verify local unit conversions with reference values')
   .option('--with-icu', 'also discover and verify installed ICU transforms')
   .option('--with-lsp', 'also run trusted built-in VS Code language servers on synthetic documents')
   .action(async (o) => console.log(JSON.stringify(await learnKit(o.out, o.withOffice, o), null, 2)))
+cmd('discover-units')
+  .description('Check fixed unit pairs against the local system utility and independent examples.')
+  .action(async (o) => {
+    const { tools, report } = await discoverUnits()
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned({ ...t, origin: 'cli:units' })),
+    )
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
 cmd('discover-icu')
   .description('Discover and verify installed ICU transliterations using built-in test cases.')
   .action(async (o) => {
@@ -759,6 +773,10 @@ runtime('export-profiles')
   )
 const teaching = (name: string) =>
   runtime(name)
+    .option(
+      '--keep-examples',
+      'save task inputs and expected outputs in a separate private workspace file for future checks',
+    )
     .requiredOption('--workspace <directory>', 'private output directory for new task bundles')
     .requiredOption(
       '--confirm-samples',
@@ -803,7 +821,8 @@ runtime('serve-batch <tasks...>')
   .description(
     'Expose the public read tasks in one reviewed batch over stdio. Requires the batch --pin.',
   )
-  .action((tasks, o) => serveBatch(o.tools, tasks, o))
+  .option('--recorded', 'serve approved recorded workflows with repeated operations')
+  .action((tasks, o) => serveBatch(o.tools, tasks, o, o.recorded))
 runtime('serve')
   .description('Serve approved tools over stdio.')
   .action((o) => serve(o.tools, o))
@@ -850,6 +869,20 @@ runtime('refresh <project...>')
     'one task or the complete batch root, with its independently reviewed --pin',
   )
   .requiredOption('--confirm-samples', 'replay all approved task examples')
+  .option(
+    '--recorded',
+    'diagnose teacher-generated workflows using independent end-to-end examples',
+  )
+  .option(
+    '--replace-peer <file>',
+    'validate explicitly approved old and new peer services with a local test plan (repeatable)',
+    add,
+    [],
+  )
+  .option(
+    '--allow-column-reorder',
+    'permit reviewed snapshot columns to change order while preserving all column identities',
+  )
   .option('--confirm-widget', 'exercise reviewed controls when relearning a widget')
   .option(
     '--confirm-rpc-rebind',

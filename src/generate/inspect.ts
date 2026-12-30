@@ -123,7 +123,9 @@ export async function inspect(files: string[], root: string, policy: Grants) {
   if (!files.length || files.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
   const projects = await Promise.all(files.map(readProject))
   requireReadOnly({ ...policy, pin: undefined })
-  return bindProjects(projects, root, policy)
+  if (policy.recorded && projects.some((p) => p.sources.length || p.examples.some((e) => e.via)))
+    throw new Error('REFRESH_RECORDING_ONLY')
+  return bindProjects(projects, root, policy, policy.recorded)
 }
 
 export async function bindProjects<T extends Identity>(
@@ -182,7 +184,7 @@ export async function bindProjects<T extends Identity>(
   const pin = batch ? batchPin(tasks) : tasks[0]!.pin
   if (pin !== policy.pin)
     throw new Error('TEAM_REVISION_CHANGED: review the assigned tools and plan again.')
-  return { tasks, base, grants, batch, pin }
+  return { tasks, base, grants, batch, pin, recorded }
 }
 export type Inspection = Awaited<ReturnType<typeof inspect>>
 export type Task = Inspection['tasks'][number]

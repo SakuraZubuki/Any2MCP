@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { join } from 'node:path'
-import { lstat, mkdtemp, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, rm, link, unlink, writeFile } from 'node:fs/promises'
 import { call, transportOptions, withClient } from '../client.js'
 import { strings } from '../capability.js'
 import { parseProject } from '../generate/project.js'
@@ -17,7 +17,12 @@ const values = (steps: Trace['steps']) => steps.flatMap((s) => Object.values(s.o
 export async function teacherConfig(directory: string, workspace: string, policy: Grants) {
   const { source, root, tools, scope } = await openCatalog(directory, workspace, policy)
   return {
-    mcpServers: { any2mcp_teacher: transportOptions(source, scope(tools), { teacher: root }) },
+    mcpServers: {
+      any2mcp_teacher: transportOptions(source, scope(tools), {
+        teacher: root,
+        keepExamples: policy.keepExamples,
+      }),
+    },
   }
 }
 
@@ -114,6 +119,15 @@ export async function recording(directory: string, workspace: string, policy: Gr
       sources: 'granted',
       examples: [...traces.map(({ input, output }) => ({ input, output })), holdout],
     })
+    const exampleFile = policy.keepExamples ? name + '.examples.json' : undefined
+    const receipt =
+      JSON.stringify(
+        { version: 1, name, sources: 'granted', examples: project.examples },
+        null,
+        2,
+      ) + '\n'
+    if (exampleFile && Buffer.byteLength(receipt) > 2 * 1024 * 1024)
+      throw new Error('TRACE_EXAMPLES_SIZE')
     const dest = join(root, name)
     if (
       await lstat(dest).catch((e) => {
@@ -157,10 +171,35 @@ export async function recording(directory: string, workspace: string, policy: Gr
         },
       })
       await app.recheck()
-      await publish(stage, dest)
+      if (exampleFile) {
+        // Opt-in fixtures stay outside the consumer bundle. Install only a
+        // complete file, without replacing any existing review material.
+        const from = join(temp, 'examples.json')
+        const to = join(root, exampleFile)
+        await writeFile(from, receipt, { mode: 0o600, flag: 'wx' })
+        const file = await lstat(from)
+        await app.recheck()
+        await link(from, to).catch(() => {
+          throw new Error('TRACE_EXAMPLES_SAVE')
+        })
+        try {
+          await publish(stage, dest)
+        } catch (e) {
+          const current = await lstat(to).catch(() => undefined)
+          if (current?.ino === file.ino && current.dev === file.dev) await unlink(to)
+          throw e
+        }
+      } else await publish(stage, dest)
       discard(true)
       const { pin, mode, verification } = report
-      return { name, pin, mode, verification, config: name + '/mcp.json' }
+      return {
+        name,
+        pin,
+        mode,
+        verification,
+        config: name + '/mcp.json',
+        ...(exampleFile ? { exampleFile } : {}),
+      }
     } finally {
       await rm(temp, { recursive: true, force: true })
     }

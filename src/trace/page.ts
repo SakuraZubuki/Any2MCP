@@ -12,6 +12,7 @@ type Published = {
   mode: string
   verification: { passed: number }
   config: string
+  exampleFile?: string
 }
 type Methods = {
   catalog: [{ query?: string }, { tools: Tool[] }]
@@ -99,6 +100,8 @@ function teachingApp() {
     TRACE_AMBIGUOUS: '有多个字段能解释现有结果。请再录一轮，让相同的值产生差异。',
     TRACE_FIELDS: '本轮字段与第一轮不同，请检查字段名。',
     TRACE_ARGUMENTS: '参数不符合工具要求，请检查字段来源和长度。',
+    TRACE_EXAMPLES_SAVE: '无法保存复验文件，请检查工作区或更换同名任务。未发布。',
+    TRACE_EXAMPLES_SIZE: '复验文件超出 2 MiB 限制。请缩短示例。',
     TRACE_INPUT: '输入格式不符合要求，请检查名称、长度和字段值。',
     TRACE_DUPLICATE_INPUT: '已用过这组输入。请换一组不同的值。',
     TRACE_SEQUENCE: '每一轮都要按相同顺序完成所有步骤。',
@@ -747,6 +750,9 @@ function teachingApp() {
     )
     check.append(
       note('发布时会复测全部示例，并在工作区创建新目录。同名目录不会被覆盖。'),
+      ...(document.body.dataset.keep === 'true'
+        ? [note('已启用复验文件。任务输入和预期答案将另存为本机明文文件。')]
+        : []),
       button('publish', '验证并发布  →', publish, 'primary wide'),
     )
     side.append(check)
@@ -780,6 +786,12 @@ function teachingApp() {
         'secondary wide',
       ),
     )
+    if (result.exampleFile)
+      info.append(
+        el('h3', 'sub', '本机复验文件'),
+        el('code', 'path', result.exampleFile),
+        note('内含示例输入和正确答案，请单独保管。'),
+      )
     side.append(info)
   }
   function render() {
@@ -857,7 +869,7 @@ function teachingApp() {
   load()
 }
 
-export function teachingPage(): string {
+export function teachingPage(keepExamples = false): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -999,7 +1011,7 @@ footer{padding:20px 0 30px;color:#607384;font-size:12px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
-<body>
+<body data-keep="${keepExamples}">
 <fieldset id="workspace">
 <header>
  <div class="bar wrap">
@@ -1016,7 +1028,7 @@ footer{padding:20px 0 30px;color:#607384;font-size:12px}
  <div id="status" role="status" aria-live="polite" hidden></div>
  <button class="secondary" id="retry" hidden type="button">重新连接</button>
  <div class="grid"><main id="main"></main><aside id="side" aria-label="本轮辅助信息"></aside></div>
- <footer>示例仅保留在本次会话中。请使用非敏感数据，实际调用会将选中的值交给已授权工具。</footer>
+ <footer>${keepExamples ? '此会话在发布时会另存任务输入与预期结果，供日后复验。' : '示例仅保留在本次会话中。'}请使用非敏感数据，实际调用会将选中的值交给已授权工具。</footer>
 </div>
 </fieldset>
 <dialog id="confirm" aria-labelledby="confirm-title">

@@ -1,5 +1,27 @@
 # 验证记录
 
+## v0.14
+
+本机使用 macOS arm64、Node.js 20.20.2 和 Chrome。全量回归 374 项通过，失败和跳过均为 0。安装包检查另行执行，验证私有 CLI 的独立安装及教学、复验和回退。编辑器实机测试会短暂开启隔离窗口。以下实验都使用合成数据。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_EDITOR_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+npm run test:package
+```
+
+| 实验 | 独立检查 | 复现 |
+| --- | --- | --- |
+| [计算页换序](relocate.md) | 同一查表工具使用两次，第三步计算中断。重定位后 3 个原始样例通过，另外两条新输入得到 52 件和 53 件。故意把减法换成加法时没有发布 | `npm run upgrade` |
+| [插件升级](peer-upgrade.md) | 在两个受信任的自有插件版本上核对两个方法和组合任务。另给 J64 和 1501 克，两版均返回南区、4 天、1200 分 | `npm run peer-upgrade` |
+| [单位目录](units.md) | 在 751 个单位名和 62 个前缀的本机定义库中，32 组预选单位对通过验证。再用新输入逐一调用 | `npm run units` |
+| [配送与回退](recorded.md) | 先拒绝未批准的列换序。获得批准后，仅运费任务的查表步骤需更新。三版网关核对 4 + 15 + 4 次查询，包含旧版和回退版对新增订单的两次预期拒绝。回退摘要等于原版 | `npm run delivery -- --out .any2mcp/delivery` |
+| [152 项工具目录](library.md) | 9 类来源。每项独立启动 MCP 客户端并核对结果。教学限定 3 项候选，搜索调用 17 次，复验 3 组，再查 12 笔新订单 | `npm run library -- --out .any2mcp/library --with-units --with-lsp --with-office` |
+
+通过本地安装包重新生成配送和工具目录。无头浏览器在 1360、390 和 320 像素宽度下验证离线筛选、样例切换、三版对照和报告链接。安装版工作台连接四个授权操作，使用 BOX-101、BOX-102 录制，留出 BOX-103 核对 1200 分，另查 BOX-104 得到 120 分。全部结果只描述本机已验证范围。示范文件默认不保存，`--keep-examples` 另有明文复验文件，需单独保管。
+
 ## v0.13
 
 本机使用 macOS arm64、Node.js 20.20.2 和 Chrome。`npm run check`、`npm run test:package` 通过。以下全量回归运行期间补充了三个工作台测试，第一条测试命令当时覆盖 348 项，均通过且没有跳过。第二条只针对本次五个新增测试文件，包含这三个用例，20 项通过且没有跳过。两次计数有重叠。实机编辑器测试会短暂启动独立窗口。

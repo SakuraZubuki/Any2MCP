@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -55,6 +55,10 @@
     "library": "npm run build && node examples/library/demo.mjs",
     "show": "npm run build && node examples/show/demo.mjs",
     "inventory": "npm run build && node examples/teacher/inventory.mjs",
+    "delivery": "npm run build && node examples/upgrade/delivery.mjs",
+    "upgrade": "npm run build && node examples/upgrade/demo.mjs",
+    "peer-upgrade": "npm run build && node examples/peer-upgrade/demo.mjs",
+    "units": "npm run build && node examples/units/demo.mjs",
     "teacher": "npm run build && node examples/teacher/demo.mjs",
     "walkthrough": "npm run build && node examples/walkthrough/demo.mjs",
     "rpc": "npm run build && node examples/rpc/demo.mjs",

@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.13 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.14 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 直接演示，让系统学会步骤之间怎样传值
 
@@ -21,6 +21,18 @@ npm run inventory
 - 想接入已授权的其他工具，请看[录制服务与多工具工作流](docs/teacher.md)。`npm run teacher -- --out .any2mcp/shipping` 可生成新的独立运费服务和三项操作的教学配置。
 - 只知道输入和正确答案时，可用下方的自动搜索。遇到多个可行解释，系统会要求补充能区分结果的示范。
 
+## 程序或数据更新后，学过的任务还能用吗
+
+[录制任务的维护与回退](docs/recorded.md)给出了三个独立实验。先执行上面的依赖安装步骤。
+
+| 运行命令 | 可复查的结果 |
+| --- | --- |
+| `npm run upgrade` | [网页控件换位](docs/relocate.md)时，定位到库存计算的第三步。经确认后在新布局上重试。若计算逻辑也改变，就阻止发布 |
+| `npm run peer-upgrade` | [插件升级](docs/peer-upgrade.md)前后，分别复验方法和完整任务 |
+| `npm run delivery -- --out .any2mcp/delivery` | macOS 上组合 CSV、[系统单位换算](docs/units.md)与配送插件。打开 `.any2mcp/delivery/index.html` 对照原版、候选版和回退版，再用 `candidate/gateway.json` 调用新任务 |
+
+录制时可选 `--keep-examples` 留下仅供复验的明文输入和答案。默认关闭。更新会生成新目录，旧文件和依赖仍需保留。示例不会切换客户端。
+
 ## 从大工具库生成一个可用的任务
 
 给出货单号和运费，两条路线都能算出同样的金额。补充示范时看见的仓区和配送区域，系统就能判断应该查询哪一列、怎样选取计费方法。它会把查货单、查区域和算运费三项操作生成一个独立的 `shipping_fee`，用未参与选择的第三笔订单验证，再通过新客户端核对十二笔订单。
@@ -34,7 +46,7 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
 
-这台测试机得到 **8 类、120 项可调用操作**。其中 117 项来自本机工具包，另有两项自有 MCP 方法和一项 CSV 查询。每项都单独启动过客户端并验证了实际输出。同一程序可以提供多种操作，部分文字转换功能重叠。详见[工具库与复现实验](docs/library.md)。
+这台测试机上，上述命令得到 **8 类、120 项可调用操作**。使用新目录，并在命令末尾追加 `--with-units`，可加入 32 项 macOS 单位换算，合计 **9 类、152 项操作**。每项都单独启动客户端并核对了实际输出。同一程序可以提供多项操作。扩展版在学习运费时只搜索 3 项相关操作，原版搜索全目录。详见[工具库与复现实验](docs/library.md)。
 
 | 其他实验 | 能看到什么 |
 | --- | --- |

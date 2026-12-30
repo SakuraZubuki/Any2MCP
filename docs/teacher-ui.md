@@ -29,6 +29,8 @@ node dist/cli.js teacher-ui --tools "$work/tools" --workspace "$work/published" 
 
 ## 数据和验证
 
+如果日后需要复验，可选在启动时传入 `--keep-examples`。发布成功后，界面列出复验文件路径。该文件在任务目录外，含明文输入和答案，请保存在本机并单独管理。默认不开启，详见[维护与回退](recorded.md)。
+
 工作台页面离线运行，通过本机桥接调用已授权工具。每次执行和发布复测都会进行真实调用，所选工具会收到相应的示例和中间结果。请只使用非敏感数据及已审核的只读工具。关闭工作台后未发布的教学记录无法恢复。发布不会覆盖已有同名目录。
 
 可运行 `npm run build && node --test test/trace-page.test.mjs test/trace-live.test.mjs`。前者使用合成响应测试桌面和小屏交互，后者在无头浏览器中连接真实的本地 SDK 会话并验证[库存示例](../examples/teacher/inventory.mjs)。

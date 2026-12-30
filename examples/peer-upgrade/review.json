@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "previous": "490360b03f6abd66725352e80689979bede333f126efe6b4ceeb441b22c07050",
+  "next": "412bfc3d875a70fb22455b73eb7cde462e9796f1188e9fdab9f539f10ffbc017",
+  "examples": {
+    "delivery_zone": [
+      {
+        "input": {
+          "hall": "H-20"
+        },
+        "output": {
+          "zone": "West",
+          "days": "2"
+        }
+      },
+      {
+        "input": {
+          "hall": "H-10"
+        },
+        "output": {
+          "zone": "East",
+          "days": "1"
+        }
+      },
+      {
+        "input": {
+          "hall": "H-40"
+        },
+        "output": {
+          "zone": "South",
+          "days": "4"
+        }
+      }
+    ],
+    "freight_cost": [
+      {
+        "input": {
+          "zone": "West",
+          "grams": "1000"
+        },
+        "output": {
+          "cents": "360"
+        }
+      },
+      {
+        "input": {
+          "zone": "North",
+          "grams": "1001"
+        },
+        "output": {
+          "cents": "720"
+        }
+      },
+      {
+        "input": {
+          "zone": "South",
+          "grams": "751"
+        },
+        "output": {
+          "cents": "600"
+        }
+      }
+    ]
+  }
+}

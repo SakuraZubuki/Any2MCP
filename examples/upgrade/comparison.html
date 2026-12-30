@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>运费查询 · 版本复验 / Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #162f39;
+      background: #f4f7f6;
+      font:
+        15px/1.65 -apple-system,
+        BlinkMacSystemFont,
+        'PingFang SC',
+        sans-serif;
+    }
+    .wrap {
+      max-width: 1136px;
+      margin: auto;
+      padding: 0 28px;
+    }
+    header {
+      background: white;
+      border-bottom: 1px solid #dae2e2;
+    }
+    header .wrap,
+    nav,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header .wrap {
+      padding-block: 17px;
+      color: #45636b;
+    }
+    b {
+      color: #0d2b33;
+    }
+    header b {
+      font-size: 19px;
+    }
+    header b:before {
+      content: '';
+      display: inline-block;
+      border: 5px solid #007564;
+      border-radius: 6px;
+      width: 13px;
+      height: 13px;
+      vertical-align: -4px;
+      margin-right: 12px;
+    }
+    h1 {
+      font-size: clamp(27px, 4vw, 38px);
+      line-height: 1.35;
+      margin: 34px 0 9px;
+      letter-spacing: -0.03em;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0;
+    }
+    p {
+      color: #48616b;
+      margin: 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+      gap: 20px;
+    }
+    article {
+      padding: 25px 27px;
+      background: #fff;
+      border: 1px solid #d8e2e2;
+      border-radius: 16px;
+      min-width: 0;
+    }
+    nav {
+      background: #e2eae9;
+      border-radius: 12px;
+      padding: 5px;
+      gap: 3px;
+      margin: 25px 0 18px;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      cursor: pointer;
+    }
+    button {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      color: #416069;
+      padding: 11px 0;
+      border-radius: 9px;
+      font-weight: 600;
+    }
+    button[aria-pressed='true'] {
+      background: #006f60;
+      color: white;
+    }
+    button:not([aria-pressed='true']):hover {
+      background: #d4e2e0;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #dc9124;
+      outline-offset: 2px;
+    }
+    code,
+    .mono {
+      font:
+        14px/1.5 ui-monospace,
+        Menlo,
+        monospace;
+      overflow-wrap: anywhere;
+    }
+    label,
+    small {
+      font-size: 13px;
+      color: #506873;
+    }
+    label {
+      display: block;
+      margin: 17px 0 4px;
+    }
+    select {
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #b8ccce;
+      background: white;
+      border-radius: 8px;
+    }
+    #answer {
+      border-radius: 13px;
+      margin: 17px 0;
+      padding: 18px 20px;
+      background: #e6f5ef;
+      color: #006756;
+    }
+    #answer.empty {
+      color: #86571e;
+      background: #fcf2e1;
+    }
+    #fee {
+      font-size: 31px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+    #detail {
+      font-size: 14px;
+    }
+    .tag {
+      font-size: 13px;
+      background: #e8f4f0;
+      color: #006657;
+      padding: 3px 10px;
+      border-radius: 16px;
+    }
+    #flow {
+      list-style: none;
+      padding: 0;
+      margin: 14px 0;
+    }
+    #flow li {
+      display: flex;
+      gap: 15px;
+      padding: 15px 0;
+      align-items: flex-start;
+      border-bottom: 1px solid #e8eeee;
+    }
+    #flow li:last-child {
+      border: none;
+    }
+    i {
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      font:
+        600 14px ui-monospace,
+        monospace;
+      flex: 0 0 32px;
+      height: 32px;
+      background: #eef2f3;
+      color: #506975;
+    }
+    #flow li:first-child i {
+      color: #fff;
+      background: #007363;
+    }
+    #flow div {
+      flex: 1;
+      min-width: 0;
+    }
+    #flow code {
+      font-size: 12px;
+      color: #577079;
+    }
+    #flow p {
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    #flow b {
+      font-size: 16px;
+    }
+    #pin {
+      display: block;
+      margin: 3px 0 0;
+      color: #415f64;
+      font-size: 12px;
+    }
+    .rule {
+      padding: 13px 0;
+      margin-top: 10px;
+      border-top: 1px solid #e4eaea;
+    }
+    a {
+      font-weight: 600;
+      color: #007061;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    footer {
+      padding: 22px 0 40px;
+      color: #556f75;
+      font-size: 13px;
+    }
+    #checks {
+      margin-top: 20px;
+    }
+    #methods {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+      margin: 12px 0 0;
+    }
+    #methods > div {
+      border-top: 1px solid #e0e8e8;
+      padding-top: 14px;
+    }
+    #methods p {
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    @media (max-width: 730px) {
+      .wrap {
+        padding-inline: 15px;
+      }
+      .grid,
+      #methods {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 13px;
+      }
+      article {
+        padding: 19px 16px;
+      }
+      h1 {
+        margin-top: 22px;
+      }
+      #flow li {
+        gap: 9px;
+      }
+      button {
+        font-size: 14px;
+      }
+      nav {
+        margin: 18px 0 14px;
+      }
+      #checks {
+        margin-top: 14px;
+      }
+      header small {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>
+    <div class="wrap"><b>Any2MCP</b><small>本机复验记录 · 合成数据</small></div>
+  </header>
+  <main class="wrap">
+    <h1>运费查询换版后，哪些结果变了？</h1>
+    <p>新表重新排列了三列，并新增 12 笔订单。切换版本，查看相同货单在实际 MCP 调用中的结果。</p>
+    <nav aria-label="选择版本">
+      <button data-id="original">原版</button><button data-id="candidate">候选版</button
+      ><button data-id="restored">恢复版</button>
+    </nav>
+    <div class="grid">
+      <article>
+        <div class="line">
+          <h2>执行步骤</h2>
+          <span id="rows" class="tag"></span>
+        </div>
+        <ol id="flow">
+          <li>
+            <i>1</i>
+            <div>
+              <div class="line"><b>按货单号查表</b><code>parcel_data</code></div>
+              <p id="layout"></p>
+            </div>
+          </li>
+          <li>
+            <i>2</i>
+            <div>
+              <div class="line"><b>将千克换成克</b><code>units_kg_to_gram</code></div>
+              <p>用第一步读取的重量调用系统换算工具。</p>
+            </div>
+          </li>
+          <li>
+            <i>3</i>
+            <div>
+              <div class="line"><b>查配送区域</b><code>delivery_zone</code></div>
+              <p>将仓区交给本机配送插件。</p>
+            </div>
+          </li>
+          <li>
+            <i>4</i>
+            <div>
+              <div class="line"><b>计算运费</b><code>freight_cost</code></div>
+              <p>合并重量与区域，按每 500 克一档计算。</p>
+            </div>
+          </li>
+        </ol>
+        <div class="line">
+          <a id="config">查看此版 MCP 配置 ↗</a><a id="report">查看复验报告 ↗</a>
+        </div>
+      </article>
+      <article>
+        <h2>货单回放</h2>
+        <label for="parcel">选择实测货单</label
+        ><select id="parcel"></select>
+        <div id="answer" aria-live="polite">
+          <div id="fee"></div>
+          <div id="detail"></div>
+        </div>
+        <p id="notes"></p>
+        <div class="rule"><small>批次版本摘要</small><code id="pin"></code></div>
+      </article>
+    </div>
+    <article id="checks">
+      <div class="line">
+        <h2>候选版影响范围</h2>
+        <a href="comparison.json">对照数据 ↗</a>
+      </div>
+      <div id="methods"></div>
+    </article>
+    <footer>
+      离线页面只切换已验证的调用记录。配置引用本机路径，打开链接不会启动服务。原版配置只公开运费查询，候选版和恢复版网关还公开长度换算。
+    </footer>
+  </main>
+  <script type="application/json" id="data">
+    @@RESULT@@
+  </script>
+  <script>
+    const by = (id) => document.getElementById(id)
+    const log = JSON.parse(by('data').textContent)
+    const names = { shipment: '运费查询', to_cm: '英寸换厘米' }
+    let current = 'candidate'
+    function replay() {
+      const row = log.observations[current].find((item) => item.input.parcel === by('parcel').value)
+      by('answer').classList.toggle('empty', !row.actual)
+      by('fee').textContent = row.actual ? row.actual.fee + ' 分' : '查无货单'
+      by('detail').textContent = row.actual
+        ? 'MCP 返回值与独立预期一致。'
+        : '该版本没有这笔订单，调用失败。'
+    }
+    function render(id) {
+      current = id
+      const matches = log.observations[id]
+      const columns = log.columns[id]
+      const sel = by('parcel')
+      const old = sel.value
+      document
+        .querySelectorAll('button')
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)))
+      sel.replaceChildren(...matches.map(({ input }) => new Option(input.parcel, input.parcel)))
+      sel.value = matches.some((v) => v.input.parcel === old) ? old : 'BOX-104'
+      by('rows').textContent = columns.rows + ' 笔订单'
+      by('layout').textContent =
+        '货单号在第 ' +
+        columns.keyColumn +
+        ' 列，重量在第 ' +
+        columns.selected[0] +
+        ' 列，仓区在第 ' +
+        columns.selected[1] +
+        ' 列。'
+      by('pin').textContent = log[id]
+      by('notes').textContent =
+        id === 'candidate'
+          ? '已独立核对新增的 ' + log.newOrders + ' 笔订单。换版只影响查表，后续三步保持原有连接。'
+          : id === 'restored'
+            ? '在新目录复验原始快照，恢复后的版本摘要与原版一致。'
+            : '原始快照只有三笔订单。BOX-104 是对未收录货单的检查。'
+      by('config').href = id === 'original' ? 'original/shipment/mcp.json' : id + '/gateway.json'
+      by('report').href = (id === 'original' ? 'original/shipment' : id) + '/report.json'
+      replay()
+    }
+    for (const m of log.methods) {
+      const box = document.createElement('div')
+      const title = document.createElement('b')
+      const p = document.createElement('p')
+      title.textContent = names[m.name] + ' · ' + m.name
+      p.textContent =
+        (m.current === m.previous ? '版本保持不变' : '来源快照已更新') +
+        '，通过 ' +
+        m.passed +
+        ' 组任务复验。'
+      box.append(title, p)
+      by('methods').append(box)
+    }
+    document
+      .querySelectorAll('button')
+      .forEach((b) => b.addEventListener('click', () => render(b.dataset.id)))
+    by('parcel').onchange = replay
+    render('candidate')
+  </script>
+</html>

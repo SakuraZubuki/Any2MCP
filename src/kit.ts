@@ -1,5 +1,6 @@
 import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { discoverLsp } from './lsp/index.js'
 import { fromLocalTool, learned, loadTools, saveTool, type Capability } from './capability.js'
@@ -33,7 +34,7 @@ async function fromLocalHelp(program: Program) {
 export async function learnKit(
   destination: string,
   withOffice = false,
-  options: { withIcu?: boolean; withLsp?: boolean } = {},
+  options: { withUnits?: boolean; withIcu?: boolean; withLsp?: boolean } = {},
 ) {
   const target = resolve(destination)
   const parent = dirname(target)
@@ -54,6 +55,8 @@ export async function learnKit(
   tools.push(...pandoc)
   const office = withOffice ? await discoverOffice() : undefined
   if (office) tools.push(...office.tools.map(fromLocalTool))
+  const units = options.withUnits ? await discoverUnits() : undefined
+  if (units) tools.push(...units.tools.map((t) => learned({ ...t, origin: 'cli:units' })))
   const icu = options.withIcu ? await discoverIcu() : undefined
   const lsp = options.withLsp ? await discoverLsp() : undefined
   if (icu) tools.push(...icu.tools.map((t) => learned({ ...t, origin: 'cli:icu' })))
@@ -77,6 +80,7 @@ export async function learnKit(
       authorization: 'none',
       packs: report.packs,
       help,
+      ...(units ? { units: units.report } : {}),
       ...(icu ? { icu: icu.report } : {}),
       ...(lsp ? { lsp: lsp.report } : {}),
       ...(office ? { office: office.report } : {}),

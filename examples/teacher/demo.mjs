@@ -19,12 +19,14 @@ export async function prepare(folder, { installed = false, full = false } = {}) 
       'learn-kit',
       '--out',
       'tools',
+      '--with-units',
       '--with-icu',
       '--with-lsp',
       '--with-office',
     )
     other = [
       ...testGrants(true),
+      '--allow-units',
       '--allow-icu',
       ...['json', 'css', 'html'].flatMap((lang) => ['--allow-lsp', lang]),
     ]
@@ -112,7 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const opts = new Command()
     .requiredOption('--out <directory>', 'fresh private directory')
     .option('--installed', 'use the trusted local installation under node_modules')
-    .option('--full', 'also discover the full local kit including LSP, ICU and LibreOffice')
+    .option('--full', 'also discover the full local kit including Units, LSP, ICU and LibreOffice')
     .parse()
     .opts()
   console.log(JSON.stringify(await teachShipping(opts.out, opts), null, 2))

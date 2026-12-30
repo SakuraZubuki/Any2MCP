@@ -100,7 +100,10 @@ export async function teacher(directory: string, workspace: string, policy: Gran
   )
   register(
     'a2m_publish',
-    'After preview and user review, replay all steps and verify with an independently known new answer. Write a new scoped bundle in the approved directory. Never replaces an existing task.',
+    'After preview and user review, replay all steps and verify with an independently known new answer. Write a new scoped bundle in the approved directory. Never replaces an existing task.' +
+      (policy.keepExamples
+        ? ' This session also saves the task inputs and expected outputs in a separate local review file.'
+        : ''),
     z.strictObject({ name: task, holdout: z.strictObject({ input: row, output: row }) }),
     (a) => app.create(a.name, a.holdout),
   )

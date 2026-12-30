@@ -12,7 +12,11 @@ async function columns(source: DatasetSource) {
 
 // Both snapshots must be approved and available. Never infer a new path from
 // a task, a project label, local filenames or old configuration.
-export async function rebind({ tasks, grants }: Inspection, pairs: string[]) {
+export async function rebind(
+  { tasks, grants }: Inspection,
+  pairs: string[],
+  allowColumnReorder = false,
+) {
   const updates = new Map<string, Capability>()
   if (!pairs.length) return updates
   const tools = tasks.flatMap((t) => t.original.tools)
@@ -37,8 +41,18 @@ export async function rebind({ tasks, grants }: Inspection, pairs: string[]) {
     seen.add(before.sourceDigest)
     seen.add(after.sourceDigest)
     const headers = await columns(before)
-    if (before.format !== after.format || !same(headers, await columns(after)))
+    const freshHeaders = await columns(after)
+    if (
+      before.format !== after.format ||
+      (!same(headers, freshHeaders) &&
+        (!allowColumnReorder ||
+          !same([...headers].sort(), [...freshHeaders].sort()) ||
+          new Set(headers).size !== headers.length))
+    )
       throw new Error('REFRESH_SNAPSHOT_COLUMNS')
+    // Keep column aliases in their original public order. Moving a key cannot
+    // make a different, coincidentally unique column the lookup criterion.
+    const position = (n: number) => freshHeaders.indexOf(headers[n - 1]!) + 1
     for (const t of tools) {
       const old = t.contract
       if (
@@ -53,7 +67,13 @@ export async function rebind({ tasks, grants }: Inspection, pairs: string[]) {
       })
       if (
         contract.sourceDigest !== after.sourceDigest ||
-        !same(contract, { ...old, sourceDigest: after.sourceDigest, rows: contract.rows })
+        !same(contract, {
+          ...old,
+          sourceDigest: after.sourceDigest,
+          rows: contract.rows,
+          keyColumn: position(old.keyColumn),
+          selected: old.selected.map(position),
+        })
       )
         throw new Error('REFRESH_SNAPSHOT_INTERFACE')
       updates.set(t.evidence.fingerprint, learned({ ...t, contract }))

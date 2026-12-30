@@ -7,6 +7,7 @@ import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
 import { resolveGrants } from './grants.js'
+import { runUnits, describeUnits } from './units/index.js'
 import { runIcu, describeIcu } from './icu/index.js'
 import { runLsp, describeLsp } from './lsp/index.js'
 import { runPeer, describePeer, type PeerSource } from './peer/index.js'
@@ -55,6 +56,13 @@ function bind(
 ) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'units':
+      return {
+        description: describeUnits(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runUnits(spec, input),
+        failure: 'UNITS_FAILED: check the installed unit definitions and amount.',
+      }
     case 'icu':
       return {
         description: describeIcu(spec),

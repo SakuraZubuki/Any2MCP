@@ -11,20 +11,19 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
 export function commands(root, installed = false) {
   const cli = installed ? resolve('node_modules/any2mcp/dist/cli.js') : local('../../dist/cli.js')
-  const run = async (...args) =>
-    JSON.parse(
-      (
-        await promisify(execFile)(process.execPath, [cli, ...args], {
-          cwd: root,
-          timeout: 300000,
-          maxBuffer: 8388608,
-        })
-      ).stdout,
-    )
+  const text = async (...args) =>
+    (
+      await promisify(execFile)(process.execPath, [cli, ...args], {
+        cwd: root,
+        timeout: 300000,
+        maxBuffer: 8388608,
+      })
+    ).stdout
+  const run = async (...args) => JSON.parse(await text(...args))
   const read = async (name) => JSON.parse(await readFile(join(root, name), 'utf8'))
   const save = async (name, data) =>
     writeFile(join(root, name), JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
-  return { run, read, save }
+  return { run, read, save, text }
 }
 export async function verifyPlugin(root, run) {
   await copyFile(local('../peer/service.mjs'), join(root, 'delivery.mjs'))

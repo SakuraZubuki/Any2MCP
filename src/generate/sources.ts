@@ -11,6 +11,8 @@ import { maxCandidates, type Project } from './project.js'
 export type Grants = Policy & {
   discover?: boolean
   confirmSamples?: boolean
+  keepExamples?: boolean
+  recorded?: boolean
   confirmWidget?: boolean
   confirmRead?: boolean
   confirmRpcRebind?: boolean

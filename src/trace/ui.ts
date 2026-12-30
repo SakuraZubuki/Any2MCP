@@ -59,7 +59,7 @@ export async function withDesk<T>(
           return response.structuredContent
         },
       )
-      await page.setContent(teachingPage())
+      await page.setContent(teachingPage(config.args.includes('--keep-examples')))
       return await action(page)
     } finally {
       await browser.close().catch(() => {})
