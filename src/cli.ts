@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { exportProfiles } from './profiles.js'
+import { serveTeacher, teacherConfig } from './trace/index.js'
+import { teacherUI } from './trace/ui.js'
+import { showWidget } from './show/index.js'
 import { serveStudio, studioConfig } from './studio/index.js'
 import { challenge } from './generate/challenge.js'
 import { serveBatch } from './generate/gateway.js'
@@ -557,6 +560,21 @@ cmd('learn-editor')
       ),
     )
   })
+cmd('show-widget <url>')
+  .description(
+    'Demonstrate one calculator action three times, then verify each example on a fresh isolated page.',
+  )
+  .requiredOption('--name <name>')
+  .requiredOption('--confirm-widget', 'demonstrate approved local controls with non-sensitive data')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const spec = await showWidget(url)
+    const file = await saveTool(o.tools, learned({ name: o.name, ...spec }))
+    const { inputs, route, training, heldOut } = spec.contract
+    console.log(
+      JSON.stringify({ file, inputs, route, training, heldOut, authorization: 'none' }, null, 2),
+    )
+  })
 cmd('learn-widget <url>')
   .description('Infer a control route on a self-contained read-only local test page.')
   .requiredOption('--name <name>')
@@ -738,6 +756,26 @@ runtime('export-profiles')
   .requiredOption('--out <directory>', 'new directory for the individual configurations')
   .action(async (o) =>
     console.log(JSON.stringify(await exportProfiles(o.tools, o.out, o), null, 2)),
+  )
+const teaching = (name: string) =>
+  runtime(name)
+    .requiredOption('--workspace <directory>', 'private output directory for new task bundles')
+    .requiredOption(
+      '--confirm-samples',
+      'allow direct read-only calls and independent replay of non-sensitive examples',
+    )
+teaching('teacher-config')
+  .description('Print a pinned MCP configuration for recording live read-only demonstrations.')
+  .action(async (o) =>
+    console.log(JSON.stringify(await teacherConfig(o.tools, o.workspace, o), null, 2)),
+  )
+teaching('teacher')
+  .description('Serve a pinned MCP recording session on stdio. Use teacher-config first.')
+  .action(async (o) => serveTeacher(o.tools, o.workspace, o))
+teaching('teacher-ui')
+  .description('Open the local teaching desk with a fresh browser and a private stdio session.')
+  .action(async (o) =>
+    teacherUI((await teacherConfig(o.tools, o.workspace, o)).mcpServers.any2mcp_teacher),
   )
 runtime('studio-config')
   .description(

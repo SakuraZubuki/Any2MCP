@@ -10,7 +10,7 @@ import type { Policy } from './server.js'
 export function transportOptions(
   directory: string,
   policy: Policy,
-  tasks?: string[] | { studio: string },
+  tasks?: string[] | { studio: string } | { teacher: string },
 ) {
   if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
     throw new Error('Expected a journal directory')
@@ -25,7 +25,9 @@ export function transportOptions(
       ...(tasks
         ? Array.isArray(tasks)
           ? ['serve-batch', ...tasks]
-          : ['studio', '--workspace', tasks.studio, '--confirm-samples']
+          : 'teacher' in tasks
+            ? ['teacher', '--workspace', tasks.teacher, '--confirm-samples']
+            : ['studio', '--workspace', tasks.studio, '--confirm-samples']
         : ['serve']),
       '--tools',
       directory,

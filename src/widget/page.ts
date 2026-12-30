@@ -113,6 +113,7 @@ export async function withPage<T>(
   browser: Browser,
   doc: DocumentSnapshot,
   work: (page: Page) => Promise<T>,
+  timeoutMs = 6000,
 ) {
   const context = await browser.newContext({
     offline: true,
@@ -122,10 +123,13 @@ export async function withPage<T>(
   })
   let denied = false
   let served = false
-  const watchdog = setTimeout(() => {
-    denied = true
-    void context.close().catch(() => {})
-  }, 6000)
+  const watchdog = setTimeout(
+    () => {
+      denied = true
+      void context.close().catch(() => {})
+    },
+    Math.min(timeoutMs, 180000),
+  )
   try {
     context.setDefaultTimeout(2000)
     await context.addInitScript(guard)

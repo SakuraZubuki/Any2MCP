@@ -42,6 +42,21 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 直接录制一次任务的多轮示范
+
+本机准备好 Chrome 或 Playwright Chromium 后，可用 `teacher-ui` 打开一个独立的中文教学窗口。以下命令只授权已经审阅的去重排序。工作区的父目录须存在，并与基础工具目录分开。
+
+```sh
+"$CLI" teacher-ui --tools .any2mcp/kit --workspace .any2mcp/recorded \
+  --confirm-samples --only sort_unique --allow-pack sort
+```
+
+可把下文示例的前两组分别作为新一轮输入，在工具中选择 `sort_unique`，将 `text` 对应到 `records`。每轮执行后选择返回的 `text` 并取名 `result`。预览字段连接，输入任务名 `taught_sort` 和第三组独立验收样例。多行值应输入实际换行，注意结果末尾的换行符。通过后，用新输入试运行。生成的消费者配置在 `.any2mcp/recorded/taught_sort/mcp.json`，只开放组合后的单项工具。
+
+将命令名换成 `teacher-config` 可打印同范围的教学服务配置。`mcpServers.any2mcp_teacher` 允许受信任的 MCP 客户端逐步调用已授权操作、读取每一步的输出、保存通过复验的任务。只使用可交给这些程序处理的非敏感数据。关闭会话会丢弃内存中的未发布示例。外部程序和客户端可能自行记录输入。下面的 `studio-config` 另有仅提交输入输出示例、自动搜索组合的模式。
+
+对已审阅的本机数字计算页面，还可以先运行 `show-widget http://127.0.0.1:端口/路径 --name available --confirm-widget --tools .any2mcp/calculators`。依次填写所有可见的空数字框、点击一个计算按钮、选中对应结果，共做三轮。命令会重新打开页面复验，不会自动授予执行权。使用时另行提供精确的 `--allow-origin` 和 `--only available`。暂限无登录、无副作用、自包含且有明确标签的计算器。
+
 ## 让 MCP 客户端教会系统新任务
 
 沿用上面的 CLI 与工具目录。确认本机的 `sort_unique` 可用后，运行以下命令查看配置。工作区的父目录须已存在，工作区与工具目录应彼此独立。

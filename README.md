@@ -4,7 +4,22 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.12 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.13 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 直接演示，让系统学会步骤之间怎样传值
+
+先看[库存演示](docs/teacher.md)。在授权的本机计算页填写库存和预留数量，点击所需按钮并选中结果。系统生成一个可以重复调用的网页工具。再在[中文教学工作台](docs/teacher-ui.md)演示两轮从 CSV 查询库存、把两列数值交给计算页的过程，即可预览生成的字段连接。用另一件商品独立验收后，客户端只需调用 `free_stock(sku)`。
+
+需要 Node.js 20.19+、npm 和已安装的 Chrome 或 Playwright Chromium。以下命令使用合成数据和无头浏览器，实际启动本机 MCP 服务。最后一步变更页面，检查旧工具会停止运行。
+
+```sh
+npm ci --ignore-scripts
+npm run inventory
+```
+
+- 想自己录制网页操作，请看[三次点击示范](docs/show.md)。当前支持自包含、无副作用且有标签的本机数字计算页。
+- 想接入已授权的其他工具，请看[录制服务与多工具工作流](docs/teacher.md)。`npm run teacher -- --out .any2mcp/shipping` 可生成新的独立运费服务和三项操作的教学配置。
+- 只知道输入和正确答案时，可用下方的自动搜索。遇到多个可行解释，系统会要求补充能区分结果的示范。
 
 ## 从大工具库生成一个可用的任务
 
@@ -204,7 +219,7 @@ npm run lifecycle
 ## 从两个网页学会按编号保存书名
 
 ```sh
-npm run library
+npm run books
 ```
 
 客户端调用一次 `save_book(code, requestId)`。Any2MCP 根据[馆藏表格](docs/table.md)的表头确定输入与返回字段，按编号读取书名，再将书名填入另一个网页的笔记表单。演示会重启 MCP 服务并发送相同的请求，服务返回上次的确认记录。最后两本不同的书只产生两条新笔记。详见[请求日志](docs/journal.md)。

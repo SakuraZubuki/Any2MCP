@@ -29,7 +29,7 @@ export async function destination(root: string, out: string) {
 }
 
 type Identity = Pick<Project, 'name' | 'sources'>
-export async function snapshot(root: string, project: Identity) {
+export async function snapshot(root: string, project: Identity, recorded = false) {
   if (!(await lstat(root)).isDirectory()) throw new Error('REFRESH_BUNDLE')
   const file = join(root, project.name + '.json')
   if (!(await lstat(file)).isFile() || !(await lstat(join(root, 'tools'))).isDirectory())
@@ -52,9 +52,12 @@ export async function snapshot(root: string, project: Identity) {
   const tools = await loadTools(join(root, 'tools'))
   const steps = graph.steps
   if (
-    steps.length > 4 ||
-    steps.length !== tools.length ||
-    steps.some((s) => s.write || s.id !== s.tool) ||
+    (recorded
+      ? project.sources.length !== 0 ||
+        steps.length > 8 ||
+        steps.some((s) => !tools.some((t) => t.name === s.tool))
+      : steps.length > 4 || steps.length !== tools.length || steps.some((s) => s.id !== s.tool)) ||
+    steps.some((s) => s.write) ||
     tools.some(isWrite)
   )
     throw new Error('REFRESH_READ_ONLY')
@@ -127,6 +130,7 @@ export async function bindProjects<T extends Identity>(
   projects: T[],
   root: string,
   policy: Grants,
+  recorded = false,
 ) {
   const base = { ...policy, pin: undefined }
   requireReadOnly(base, false)
@@ -147,7 +151,7 @@ export async function bindProjects<T extends Identity>(
   for (const project of projects) {
     const folder = batch ? project.name : ''
     const directory = join(root, folder)
-    const original = await snapshot(directory, project)
+    const original = await snapshot(directory, project, recorded)
     const { tools, team, raw } = original
     const names = tools.map((t) => t.name)
     for (const name of names) required.add(name)

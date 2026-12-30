@@ -32,7 +32,7 @@ node dist/cli.js call find_book '{"column_1":"BK-013"}' --tools "$dir" --allow-o
 }
 ```
 
-可运行 `npm run library` 体验[跨应用示例](../examples/library.mjs)。该示例在临时服务中学习查书工具和笔记表单，将查到的书名交给单独授权的写入工具，并核对重复提交的结果。单独使用 `find_book` 不需要写权限。
+可运行 `npm run books` 体验[跨应用示例](../examples/library.mjs)。该示例在临时服务中学习查书工具和笔记表单，将查到的书名交给单独授权的写入工具，并核对重复提交的结果。单独使用 `find_book` 不需要写权限。
 
 ## 接入自己的页面
 

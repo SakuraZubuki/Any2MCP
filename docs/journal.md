@@ -5,7 +5,7 @@
 ## 运行一次含重试的工作流
 
 ```sh
-npm run library
+npm run books
 ```
 
 [演示程序](../examples/library.mjs)用真实浏览器学习[图书表格](table.md)和笔记表单，通过 MCP 校验一组已知数据，再依据[编排请求](../examples/suggestions/book.json)完成工作流。客户端输入图书编号和 `requestId`。流程读取书名后调用笔记保存。每次调用都会重启 MCP 服务。

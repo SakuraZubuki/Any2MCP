@@ -27,7 +27,7 @@ const contains = (parent: string, child: string) => {
   return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
 }
 
-async function openCatalog(directory: string, workspace: string, policy: Grants) {
+export async function openCatalog(directory: string, workspace: string, policy: Grants) {
   const base = { ...policy, pin: undefined }
   requireReadOnly(base)
   const source = await realpath(directory)
@@ -161,13 +161,23 @@ export async function openStudio(directory: string, workspace: string, policy: G
 
   // Reconstruct a pinned runtime. Neither mcp.json nor report.json is an
   // instruction source, including when a second client starts a new session.
-  async function invoke(target: Target, input: Row | undefined, examples?: Project['examples']) {
+  async function invoke(
+    target: Target,
+    input: Row | undefined,
+    examples?: Project['examples'],
+    recorded = false,
+  ) {
     const folder = join(root, target.name)
-    const { tasks, grants } = await bindProjects([{ name: target.name, sources: [] }], folder, {
-      ...authorized,
-      only: undefined,
-      pin: target.pin,
-    })
+    const { tasks, grants } = await bindProjects(
+      [{ name: target.name, sources: [] }],
+      folder,
+      {
+        ...authorized,
+        only: undefined,
+        pin: target.pin,
+      },
+      recorded,
+    )
     const { original } = tasks[0]!
     if (original.tools.some((t) => approved.get(t.name) !== t.evidence.fingerprint))
       throw new Error('STUDIO_SCOPE')
@@ -198,5 +208,5 @@ export async function openStudio(directory: string, workspace: string, policy: G
       return { name: target.name, output: await call(c, target.name, input!) }
     })
   }
-  return { list, compare, learn, invoke, recheck }
+  return { list, compare, learn, invoke, recheck, root, source, tools, scope }
 }

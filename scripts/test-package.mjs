@@ -115,6 +115,36 @@ try {
   ).mcpServers.any2mcp_studio
   const installedReadme = await readFile(join(installed, 'README.md'), 'utf8')
   const lesson = JSON.parse(installedReadme.split('```json\n')[1].split('\n```')[0])
+  const desk = request('teacher-config', '--workspace', 'recorded', '--confirm-samples', ...flags)
+    .mcpServers.any2mcp_teacher
+  const recording = new Client({ name: 'installed-teacher', version: '1' })
+  try {
+    await recording.connect(new StdioClientTransport({ ...desk, cwd: tmpdir() }))
+    const method = async (name, args = {}) => {
+      const result = await recording.callTool({ name: 'a2m_' + name, arguments: args })
+      assert.ok(!result.isError, result.content[0]?.text)
+      return result.structuredContent
+    }
+    for (const { input } of lesson.examples.slice(0, 2)) {
+      await method('begin', { input })
+      const { output } = await method('step', {
+        tool: 'sort_unique',
+        input: { text: input.records },
+      })
+      await method('finish', { output: { result: output.text } })
+    }
+    assert.equal((await method('preview')).workflow.steps[0].args.text, 'input.records')
+    const { name, pin, verification } = await method('publish', {
+      name: 'taught_sort',
+      holdout: lesson.examples[2],
+    })
+    assert.equal(verification.passed, 3)
+    assert.deepEqual((await method('run', { name, pin, input: { records: 'v\na\nv' } })).output, {
+      result: 'a\nv\n',
+    })
+  } finally {
+    await recording.close()
+  }
   const studioClient = new Client({ name: 'installation-example', version: '1' })
   try {
     await studioClient.connect(new StdioClientTransport({ ...studioConfig, cwd: tmpdir() }))
@@ -402,6 +432,7 @@ try {
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,
+        liveTeaching: true,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,
         diagnosed: diagnosis.status,

@@ -10,6 +10,8 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [Ringer · Web Automation by Demonstration](https://www.microsoft.com/en-us/research/publication/ringer-web-automation-demonstration/) | 从用户层面的动作学习网页自动化 | [计算页录制](show.md)采集有明确意图的按钮和结果选择，每组另开页面复验。当前按文档和布局摘要拒绝变更，未测试跨页面版本迁移 |
+| [Playwright 的页面绑定](https://playwright.dev/docs/api/class-page#page-expose-binding) 与 [MCP 结构化结果](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content) | 通过页面调用本机函数，可从工具获得结构化结果 | [中文工作台](teacher-ui.md)只让新建的离线上下文主页面连接固定 stdio 会话，示范结果取自实际调用 |
 | [语言服务器协议](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) | 通过初始化协商能力并请求文档操作 | [VS Code 语言服务](lsp.md)在内存文档上试运行，按语言与安装版本固定绑定 |
 | [ICU Transforms](https://unicode-org.github.io/icu/userguide/transforms/general/) | 转换通过标识符指定，转写可能损失信息 | [文字处理](icu.md)分开报告已注册、已支持和实际验证的转换数量 |
 | [MCP 资源](https://modelcontextprotocol.io/specification/2025-11-25/server/resources) 和 [MCP 提示词](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts) | 客户端可按需读取上下文，用户可选择提示词 | [学习服务](studio.md)按来源分组，只保留五个固定工具和三个不执行操作的提示词 |

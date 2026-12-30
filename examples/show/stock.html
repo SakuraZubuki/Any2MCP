@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>纸箱盘点</title>
+  <style>
+    body {
+      margin: 0;
+      color: #163f39;
+      font: 17px/1.6 system-ui;
+      background: #f3f6ee;
+    }
+    main {
+      width: min(450px, 85vw);
+      margin: 42px auto;
+      padding: 24px;
+      background: white;
+      border-radius: 12px;
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: 24px;
+    }
+    label,
+    output {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 12px 0;
+    }
+    input {
+      width: 135px;
+      font: inherit;
+      padding: 5px;
+      border: 1px solid #8aa99a;
+      border-radius: 4px;
+    }
+    button {
+      margin: 6px 8px 8px 0;
+      padding: 6px 12px;
+      font: inherit;
+      color: white;
+      background: #176356;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    output {
+      padding: 8px 12px;
+      border: 1px solid #bfd6c5;
+      background: #edf8ed;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+  </style>
+  <main>
+    <h1>库存盘点</h1>
+    <label>库存数量<input type="number" step="1" min="0" max="9999" required /></label>
+    <label>已预留<input type="number" step="1" min="0" max="9999" required /></label>
+    <button type="button">计算总量</button>
+    <button type="button">计算可用数量</button>
+    <output>合计</output>
+    <output>可用数量</output>
+  </main>
+  <script>
+    const [stock, held] = document.querySelectorAll('input')
+    const [sum, difference] = document.querySelectorAll('button')
+    const [total, available] = document.querySelectorAll('output')
+    sum.onclick = () => {
+      total.textContent = Number(stock.value) + Number(held.value) + ' 件'
+    }
+    difference.onclick = () => {
+      available.textContent = Number(stock.value) - Number(held.value) + ' 件'
+    }
+  </script>
+</html>
