@@ -1,0 +1,33 @@
+{
+  "name": "any2mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "bin": {
+    "any2mcp": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
+    "demo": "npm run build && node examples/demo.mjs",
+    "start": "node dist/cli.js",
+    "lab": "npm run build && node examples/lab.mjs",
+    "check": "prettier --check src test examples",
+    "format": "prettier --write src test examples"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "commander": "14.0.3",
+    "playwright-core": "1.66.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}

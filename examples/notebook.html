@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fieldnotes · Any2MCP</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#17352e;background:#f6f5ee;font:16px/1.55 system-ui,sans-serif}
+main{max-width:44rem;margin:7vh auto;padding:0 24px}header,form{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+header{border-bottom:1px solid #d2d8cd;padding:1rem 0;font:600 .76rem monospace;letter-spacing:.09em}
+header span{color:#47675e} h1{font:500 3rem/1.1 Georgia,serif;letter-spacing:-.04em;margin:2.4rem 0 1rem}
+input,button{padding:.8rem 1rem;border-radius:.5rem;font:inherit;border:1px solid #cad1c6}input{flex:1;min-width:0}
+button{color:white;background:#175244;cursor:pointer}button:disabled{opacity:.6}
+label,h2{font-size:.85rem;font-weight:600}form{margin:.45rem 0}output:not(:empty){display:block;color:#245d48;margin:1rem 0}output:not(:empty):before{content:'Saved · '}
+h2{margin:2.5rem 0 .5rem}ol{list-style:none;padding:0;counter-reset:entry}li{border-top:1px solid #d2d8cd;padding:1rem 0;overflow-wrap:anywhere}
+li:before{counter-increment:entry;content:counter(entry,decimal-leading-zero);color:#60857a;font:13px monospace;margin-right:1.5rem}
+</style>
+<main>
+<header>FIELDNOTES <span>ANY2MCP / LOCAL DEMO</span></header>
+<h1>Reading list</h1>
+<label for="title">New note title</label>
+<form aria-label="Save note" method="post" action="/notes">
+<input id="title" name="title" type="text" required maxlength="100" autocomplete="off" placeholder="A topic to explore">
+<button type="submit">Save note</button>
+</form>
+<output aria-label="Saved title"></output>
+<h2>Notes in this session</h2>
+<ol></ol>
+</main>
+<script>
+const form = document.querySelector("form")
+const output = document.querySelector("output")
+const list = document.querySelector("ol")
+const button = document.querySelector("button")
+async function refresh(){
+  const notes=await fetch('/notes').then(r=>r.json())
+  list.replaceChildren(...notes.map(note=>{
+    const item=document.createElement('li')
+    item.textContent=note.title
+    return item
+  }))
+  return notes
+}
+form.addEventListener("submit",async e=>{
+  e.preventDefault()
+  if(button.disabled) return
+  button.disabled=true
+  try{
+    const r=await fetch('/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))})
+    if(!r.ok) throw new Error("Save failed")
+    const {id}=await r.json()
+    const notes=await refresh()
+    const saved=notes.find(note=>note.id===id)
+    if(saved) output.textContent=saved.title
+  }finally{button.disabled=false}
+})
+refresh()
+</script>
+</html>
