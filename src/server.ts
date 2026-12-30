@@ -7,6 +7,9 @@ import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
 import { resolveGrants } from './grants.js'
+import { runIcu, describeIcu } from './icu/index.js'
+import { runLsp, describeLsp } from './lsp/index.js'
+import { runPeer, describePeer, type PeerSource } from './peer/index.js'
 import { runWasm, describeWasm, type WasmSource } from './wasm/index.js'
 import { runRpc, describeRpc } from './rpc/index.js'
 import { describeDataset, runDataset, type DatasetSource } from './dataset/index.js'
@@ -48,9 +51,32 @@ function bind(
   native: ReadonlyMap<string, NativeSource>,
   datasets: ReadonlyMap<string, DatasetSource>,
   wasm: ReadonlyMap<string, WasmSource>,
+  peers: ReadonlyMap<string, PeerSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'icu':
+      return {
+        description: describeIcu(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runIcu(spec, input),
+        failure: 'ICU_FAILED: check the installed transforms and input.',
+      }
+    case 'lsp':
+      return {
+        description: describeLsp(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runLsp(spec, input),
+        failure:
+          'LSP_FAILED: check the language server, negotiated feature and supported document.',
+      }
+    case 'peer':
+      return {
+        description: describePeer(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runPeer(spec, input, peers),
+        failure: 'PEER_FAILED: check the approved local server, schema and result.',
+      }
     case 'rpc':
       return {
         description: describeRpc(spec),
@@ -235,9 +261,10 @@ export function createServer(
   native: ReadonlyMap<string, NativeSource> = new Map(),
   datasets: ReadonlyMap<string, DatasetSource> = new Map(),
   wasm: ReadonlyMap<string, WasmSource> = new Map(),
+  peers: ReadonlyMap<string, PeerSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy, filters, native, datasets, wasm)
+  const enabled = authorizedTools(tools, policy, filters, native, datasets, wasm, peers)
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
   let shared: Promise<Browser> | undefined
@@ -256,6 +283,7 @@ export function createServer(
       native,
       datasets,
       wasm,
+      peers,
     )
     const journal = read ? undefined : policy.writeJournal
     if (
@@ -344,7 +372,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
-  const { filters, native, datasets, wasm } = await resolveGrants(policy)
+  const { filters, native, datasets, wasm, peers } = await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
     policy.workflow?.length ? { ...policy, pin: undefined } : policy,
@@ -352,6 +380,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     native,
     datasets,
     wasm,
+    peers,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length

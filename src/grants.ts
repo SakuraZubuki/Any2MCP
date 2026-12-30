@@ -1,3 +1,4 @@
+import { loadPeerSources } from './peer/index.js'
 import { loadWasmSources } from './wasm/index.js'
 import { bindings } from './filter/profile.js'
 import { loadNativeSources } from './native/index.js'
@@ -13,15 +14,17 @@ export async function resolveGrants(policy: Policy) {
   const filters = await bindings(profiles)
   const native = await loadNativeSources(policy.allowNative ?? [])
   const datasets = await loadDatasets(policy.allowDataset ?? [])
+  const peers = await loadPeerSources(policy.allowPeer ?? [])
+  const peerPaths = new Map([...peers].map(([id, v]) => [id, v.file]))
   const wasm = await loadWasmSources(policy.allowWasm ?? [])
   const wasmPaths = new Map([...wasm].map(([id, v]) => [id, v.file]))
   const profilePaths = new Map([...filters.keys()].map((id, i) => [id, profiles[i]!]))
   const nativePaths = new Map([...native].map(([id, v]) => [id, v.file]))
   const datasetPaths = new Map([...datasets].map(([id, v]) => [id, v.file]))
   const authorize = (tools: Capability[], only = policy.only) =>
-    authorizedTools(tools, { ...policy, only }, filters, native, datasets, wasm)
+    authorizedTools(tools, { ...policy, only }, filters, native, datasets, wasm, peers)
   const scope = (tools: Capability[]) =>
-    restrict(tools, policy, profilePaths, nativePaths, datasetPaths, wasmPaths)
+    restrict(tools, policy, profilePaths, nativePaths, datasetPaths, wasmPaths, peerPaths)
   return {
     authorize,
     scope,
@@ -33,5 +36,7 @@ export async function resolveGrants(policy: Policy) {
     datasetPaths,
     wasm,
     wasmPaths,
+    peers,
+    peerPaths,
   }
 }

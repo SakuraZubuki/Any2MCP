@@ -1,0 +1,5 @@
+[
+  { "input": { "zone": "East", "grams": "500" }, "output": { "cents": "120" } },
+  { "input": { "zone": "West", "grams": "501" }, "output": { "cents": "360" } },
+  { "input": { "zone": "North", "grams": "1200" }, "output": { "cents": "720" } }
+]

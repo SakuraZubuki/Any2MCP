@@ -51,6 +51,7 @@ export function restrict(
   nativeFiles: Map<string, string>,
   datasetFiles = new Map<string, string>(),
   wasmFiles = new Map<string, string>(),
+  peerFiles = new Map<string, string>(),
 ): Policy {
   const names = tools.map((t) => t.name)
   const subset: Policy = {
@@ -69,6 +70,19 @@ export function restrict(
     }
     const grant = access(tool)
     switch (grant.flag) {
+      case '--allow-icu':
+        subset.allowIcu = true
+        break
+      case '--allow-lsp':
+        add((subset.allowLsp ??= []), grant.value)
+        break
+      case '--allow-peer-tool': {
+        const entry = tool.contract.provider === 'peer' && peerFiles.get(tool.contract.sourceDigest)
+        if (!entry) throw new Error('TEAM_MISSING_PEER')
+        add((subset.allowPeer ??= []), entry)
+        add((subset.allowPeerTool ??= []), grant.value)
+        break
+      }
       case '--allow-rpc':
         add(subset.allowOrigin, grant.origin)
         add((subset.allowRpc ??= []), grant.value)
@@ -179,11 +193,16 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[], 
     const effect = isWrite(tool) ? 'write' : 'read'
     const c = tool.contract
     const source =
-      c.provider === 'native' || c.provider === 'dataset' || c.provider === 'wasm'
+      c.provider === 'native' ||
+      c.provider === 'dataset' ||
+      c.provider === 'wasm' ||
+      c.provider === 'peer'
         ? c.sourceDigest
         : c.provider === 'filter'
           ? c.profileDigest
-          : tool.origin
+          : c.provider === 'lsp'
+            ? c.language
+            : tool.origin
     const key = JSON.stringify([effect, c.provider, source])
     let owner = groups.get(key)
     if (!owner) {
@@ -230,6 +249,7 @@ export async function assignTeam(
   proposed?: string,
   datasetFiles = new Map<string, string>(),
   wasmFiles = new Map<string, string>(),
+  peerFiles = new Map<string, string>(),
 ) {
   const raw = proposed ?? (await readFile(file, 'utf8'))
   let data: unknown
@@ -267,7 +287,7 @@ export async function assignTeam(
     members.set(owner, {
       tools,
       receives: role.receives,
-      policy: restrict(tools, policy, profiles, nativeFiles, datasetFiles, wasmFiles),
+      policy: restrict(tools, policy, profiles, nativeFiles, datasetFiles, wasmFiles, peerFiles),
     })
   }
   if (assignments.size !== used.size) throw new Error('TEAM_UNASSIGNED_TOOL')

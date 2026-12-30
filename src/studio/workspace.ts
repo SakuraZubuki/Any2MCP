@@ -10,7 +10,7 @@ import { bindProjects } from '../generate/inspect.js'
 import { requireReadOnly, type Grants } from '../generate/sources.js'
 import { challengeProject } from '../generate/challenge.js'
 import { generateProjects } from '../generate/index.js'
-import { parseProject, type Project } from '../generate/project.js'
+import { maxCandidates, parseProject, type Project } from '../generate/project.js'
 import { verifySuite } from '../verification/index.js'
 
 type Row = Record<string, string>
@@ -43,7 +43,7 @@ async function openCatalog(directory: string, workspace: string, policy: Grants)
   const names = new Set(tools.map((t) => t.name.toLowerCase()))
   if (
     !tools.length ||
-    tools.length > 64 ||
+    tools.length > maxCandidates ||
     tools.some(isWrite) ||
     names.size !== tools.length ||
     names.has('input')

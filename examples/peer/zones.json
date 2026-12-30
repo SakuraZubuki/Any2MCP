@@ -1,0 +1,5 @@
+[
+  { "input": { "hall": "H-10" }, "output": { "zone": "East", "days": "1" } },
+  { "input": { "hall": "H-20" }, "output": { "zone": "West", "days": "2" } },
+  { "input": { "hall": "H-30" }, "output": { "zone": "North", "days": "3" } }
+]

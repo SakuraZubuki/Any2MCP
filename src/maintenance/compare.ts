@@ -168,6 +168,26 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       d['target.key'] = c.key
       break
+    case 'peer':
+      d['binary.programDigest'] = c.sourceDigest
+      d['peer.serverDigest'] = digest(c.server)
+      d['peer.operationDigest'] = digest(c.operation)
+      d['peer.schemaDigest'] = c.schemaDigest
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
+    case 'lsp':
+      d['binary.programDigest'] = c.programDigest
+      d['binary.version'] = c.version
+      d['target.language'] = c.language
+      d['binary.operation'] = c.operation
+      d['check.witnessDigest'] = c.witnessDigest
+      break
+    case 'icu':
+      d['binary.operation'] = c.operation
+      d['binary.registryDigest'] = c.registryDigest
+      d['binary.version'] = c.version
+      d['evidence.demonstrations'] = c.samples + c.heldOut
+      break
     case 'wasm':
       d['binary.programDigest'] = c.sourceDigest
       d['binary.operation'] = c.exportName

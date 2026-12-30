@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'"
+    />
+    <title>Any2MCP · 本机工具库</title>
+    <style>
+      :root {
+        --a: #523cb6;
+        --dark: #192443;
+        --muted: #5e6981;
+        --rule: #dfe3ee;
+        color: var(--dark);
+        background: #f5f6fa;
+        font:
+          15px/1.65 system-ui,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      main,
+      header,
+      footer {
+        width: min(1160px, 93%);
+        margin: auto;
+      }
+      header,
+      footer,
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      header {
+        padding: 22px 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      header b {
+        font-size: 22px;
+        letter-spacing: -1px;
+      }
+      header i {
+        color: var(--a);
+        font-style: normal;
+        font-size: 23px;
+        padding-right: 9px;
+      }
+      small,
+      footer,
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      a {
+        color: var(--a);
+        text-underline-offset: 4px;
+        overflow-wrap: anywhere;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button,
+      select,
+      input {
+        background: white;
+        border: 1px solid var(--rule);
+        border-radius: 9px;
+        padding: 8px 12px;
+      }
+      button:hover {
+        border-color: var(--a);
+      }
+      :focus-visible {
+        outline: 3px solid #d77728;
+        outline-offset: 2px;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: 1fr 1.22fr;
+        gap: 36px;
+        align-items: center;
+        padding: 30px 0;
+      }
+      h1 {
+        font-size: clamp(27px, 3.1vw, 40px);
+        line-height: 1.2;
+        margin-bottom: 16px;
+        letter-spacing: -1px;
+      }
+      #count {
+        color: var(--a);
+      }
+      .hero p {
+        max-width: 34em;
+        color: var(--muted);
+      }
+      .flow {
+        border-radius: 16px;
+        padding: 21px 24px;
+        background: #20294b;
+        color: white;
+        min-width: 0;
+      }
+      .flow select {
+        background: #303e6b;
+        border-color: #5c6b95;
+        font:
+          14px ui-monospace,
+          monospace;
+        padding: 7px;
+      }
+      .flow a {
+        font-size: 13px;
+        color: #cbceff;
+      }
+      .flow h2 {
+        font-size: 17px;
+      }
+      .flow small {
+        color: #c8d2ed;
+      }
+      #route {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
+        margin: 17px 0 13px;
+      }
+      #route div {
+        padding-left: 14px;
+        border-left: 2px solid #9486ed;
+      }
+      #route b {
+        display: block;
+        font-size: 22px;
+        color: #d2cbff;
+        overflow-wrap: anywhere;
+      }
+      #route div:last-child b {
+        color: #83f6d8;
+      }
+      .flow code {
+        font-size: 12px;
+      }
+      .bar {
+        padding: 16px 0;
+        border-top: 1px solid var(--rule);
+      }
+      .bar h2 {
+        font-size: 21px;
+      }
+      .bar input {
+        width: min(100%, 410px);
+        flex: auto;
+      }
+      #filters {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        margin: 0 0 17px;
+      }
+      #filters button {
+        font-size: 14px;
+        padding: 7px 12px;
+      }
+      #filters button[aria-pressed='true'] {
+        background: var(--a);
+        color: white;
+        border-color: var(--a);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1.6fr 1fr;
+        gap: 18px;
+        align-items: start;
+      }
+      .shelf,
+      aside {
+        background: white;
+        border: 1px solid var(--rule);
+        border-radius: 14px;
+        overflow: hidden;
+        min-width: 0;
+      }
+      #tools {
+        display: flex;
+        flex-direction: column;
+        max-height: 492px;
+        overflow: auto;
+      }
+      #tools button {
+        border: 0;
+        border-radius: 0;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 17px;
+        border-bottom: 1px solid var(--rule);
+      }
+      #tools button[aria-pressed='true'] {
+        background: #efedff;
+        box-shadow: inset 4px 0 var(--a);
+      }
+      #tools button:hover {
+        background: #f3f4ff;
+      }
+      #tools button:focus-visible {
+        outline-offset: -3px;
+      }
+      #tools span {
+        min-width: 0;
+      }
+      #tools strong {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 550;
+      }
+      #tools small {
+        display: block;
+        font:
+          12px ui-monospace,
+          monospace;
+        overflow-wrap: anywhere;
+        margin-top: 3px;
+      }
+      #tools i {
+        font-size: 12px;
+        color: #564c8d;
+        background: #f0eef9;
+        border-radius: 6px;
+        font-style: normal;
+        padding: 4px 7px;
+        flex: none;
+        margin-left: auto;
+      }
+      #empty {
+        padding: 32px;
+      }
+      .cap {
+        background: #fafbfe;
+        padding: 10px 17px;
+        font-size: 13px;
+        border-bottom: 1px solid var(--rule);
+        color: var(--muted);
+      }
+      aside {
+        padding: 23px;
+        overflow-wrap: anywhere;
+      }
+      h3 {
+        font-size: 20px;
+        line-height: 1.35;
+        margin: 4px 0 8px;
+      }
+      code {
+        font:
+          13px/1.5 ui-monospace,
+          Menlo,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      aside p {
+        margin: 12px 0;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--rule);
+        margin: 15px 0;
+      }
+      #config {
+        display: block;
+        text-align: center;
+        background: var(--a);
+        color: white;
+        text-decoration: none;
+        border-radius: 8px;
+        padding: 10px;
+        margin-top: 17px;
+      }
+      pre {
+        white-space: pre-wrap;
+        margin: 4px 0 10px;
+        padding: 9px;
+        border-radius: 7px;
+        font:
+          12px/1.5 ui-monospace,
+          Menlo,
+          monospace;
+        background: #eef1f8;
+        max-height: 150px;
+        overflow: auto;
+        overflow-wrap: anywhere;
+      }
+      #digest {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      details {
+        margin-top: 16px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--a);
+        font-size: 14px;
+      }
+      footer {
+        padding: 22px 0 36px;
+      }
+      @media (max-width: 800px) {
+        .layout,
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        .hero {
+          padding: 20px 0;
+        }
+        .flow {
+          padding: 15px;
+        }
+        .flow .row {
+          gap: 8px;
+        }
+        #tools {
+          max-height: 260px;
+        }
+        #route div {
+          padding-left: 6px;
+        }
+        #route b {
+          font-size: 18px;
+        }
+        header {
+          padding: 14px 0;
+        }
+        .bar input {
+          width: 100%;
+        }
+        aside {
+          padding: 16px;
+        }
+        #filters button {
+          font-size: 13px;
+          padding: 6px 9px;
+        }
+        footer {
+          padding-top: 15px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b><i>◩</i>Any2MCP</b><span class="muted">本机工具库　/　离线浏览</span>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <h1><span id="count"></span> 项已验证操作</h1>
+          <p>
+            按来源和字段查找工具，查看它获准使用的输入，或打开独立 MCP
+            配置。运费查询任务从整份目录中选出三项操作，只保留所需权限。
+          </p>
+        </div>
+        <div class="flow">
+          <div class="row">
+            <h2>自动生成 · 运费查询</h2>
+            <select id="parcel" aria-label="选择新订单"></select>
+          </div>
+          <div id="route" aria-live="polite">
+            <div><small id="grams">查货单</small><b id="hall"></b></div>
+            <div><small>查配送区域</small><b id="zone"></b></div>
+            <div><small>算运费 · 分</small><b id="fee"></b></div>
+          </div>
+          <div class="row">
+            <small id="audit"></small><a href="tasks/shipping_fee/mcp.json">运费工具配置 ↗</a>
+          </div>
+        </div>
+      </section>
+      <div class="row bar">
+        <h2>选择操作</h2>
+        <input
+          type="search"
+          placeholder="搜索名称、功能或字段，如 拼音、JSON、grams"
+          aria-label="搜索工具"
+          id="query"
+        />
+      </div>
+      <nav id="filters" aria-label="选择工具来源"></nav>
+      <section class="layout">
+        <div class="shelf">
+          <div class="cap row">
+            <span id="found" aria-live="polite"></span><span>每项独立授权</span>
+          </div>
+          <div id="tools"></div>
+          <p id="empty" hidden>没有匹配项。请尝试其他关键词，或选择全部来源。</p>
+        </div>
+        <aside id="detail" aria-live="polite">
+          <small id="type"></small>
+          <h3 id="name"></h3>
+          <p id="label"></p>
+          <hr />
+          <small>输入字段</small>
+          <div id="input"></div>
+          <small>输出字段</small>
+          <div id="output"></div>
+          <details>
+            <summary>查看实测输入与返回值</summary>
+            <small>输入参数</small>
+            <pre id="args"></pre>
+            <small>实际返回</small>
+            <pre id="reply"></pre>
+          </details>
+          <details>
+            <summary>查看来源与固定摘要</summary>
+            <p id="origin"></p>
+            <code id="digest"></code>
+          </details>
+          <a id="config">打开单项配置 ↗</a>
+        </aside>
+      </section>
+    </main>
+    <footer>
+      <span>页面只展示合成数据和实际调用记录。配置引用本机路径，请在可信客户端中使用。</span>
+      <div class="row">
+        <a href="lesson.json">教学样例</a><a href="decision.json">选择依据</a
+        ><a href="results.json">12 笔回放</a><a href="studio.json">学习服务配置</a>
+      </div>
+    </footer>
+    <script id="data" type="application/json">
+      @@DATA@@
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const { records, providers, decision, results, parcels, trials } = JSON.parse(
+        $('data').textContent,
+      )
+      const write = (id, value) => {
+        $(id).textContent = value
+      }
+      const titles = {
+        all: '全部',
+        icu: '文字转换',
+        lsp: '语言服务',
+        help: '命令帮助',
+        peer: '本地插件',
+        pack: '系统命令',
+        pandoc: '文档转换',
+        office: '办公软件',
+        dataset: '数据表',
+      }
+      const field = (f) =>
+        f.name + ' · ' + (f.choices ? f.choices.join(' / ') : f.min + '–' + f.max + ' 字符')
+      let selected = 'all'
+      let active = 'parcels'
+      function draw() {
+        const terms = $('query').value.trim().toLowerCase().split(/\s+/)
+        const items = records.filter((e) => {
+          if (selected !== 'all' && selected !== e.provider) return false
+          const text = [
+            e.name,
+            e.label,
+            e.origin,
+            e.provider,
+            titles[e.provider],
+            ...e.inputs.map(field),
+            ...e.outputs.map(field),
+          ]
+            .join(' ')
+            .toLowerCase()
+          return terms.every((term) => text.includes(term))
+        })
+        $('tools').replaceChildren()
+        $('empty').hidden = items.length !== 0
+        $('detail').hidden = items.length === 0
+        write('found', items.length + ' 项匹配')
+        const show = (entry) => {
+          active = entry.name
+          write('type', titles[entry.provider])
+          write('name', entry.name)
+          write('label', entry.label)
+          for (const k of ['input', 'output'])
+            $(k).replaceChildren(
+              ...entry[k + 's'].map((f) => {
+                const line = document.createElement('div')
+                const text = document.createElement('code')
+                text.textContent = field(f)
+                line.append(text)
+                return line
+              }),
+            )
+          write('origin', entry.origin + ' · ' + entry.evidence)
+          write('digest', entry.pin)
+          const sample = trials.find((r) => r.name === entry.name)
+          write('args', JSON.stringify(sample.input, null, 2))
+          write('reply', JSON.stringify(sample.output, null, 2))
+          $('config').href = 'profiles/' + entry.file
+          for (const button of $('tools').children)
+            button.setAttribute('aria-pressed', String(button.dataset.name === active))
+        }
+        for (const entry of items) {
+          const btn = document.createElement('button')
+          const span = document.createElement('span')
+          const label = document.createElement('strong')
+          label.textContent = entry.label
+          const name = document.createElement('small')
+          name.textContent = entry.name
+          const type = document.createElement('i')
+          type.textContent = titles[entry.provider]
+          span.append(label, name)
+          btn.append(span, type)
+          btn.dataset.name = entry.name
+          btn.onclick = () => show(entry)
+          $('tools').append(btn)
+        }
+        if (items.length) show(items.find((e) => e.name === active) ?? items[0])
+        $('tools').scrollTop = 0
+        const button = $('tools').querySelector('button[aria-pressed=true]')
+        if (button) $('tools').scrollTop = button.offsetTop - $('tools').firstChild.offsetTop
+      }
+      for (const [id, n] of Object.entries({ all: records.length, ...providers })) {
+        const b = document.createElement('button')
+        b.textContent = titles[id] + ' ' + n
+        b.dataset.id = id
+        b.setAttribute('aria-pressed', String(selected === id))
+        b.onclick = () => {
+          selected = id
+          for (const other of $('filters').children)
+            other.setAttribute('aria-pressed', String(b === other))
+          draw()
+        }
+        $('filters').append(b)
+      }
+      $('query').oninput = draw
+      write('count', records.length)
+      write('audit', decision.verification.passed + ' 组样例 · ' + results.length + ' 笔新订单')
+      for (const [i, item] of results.entries()) $('parcel').add(new Option(item.input.parcel, i))
+      function showOrder() {
+        const i = Number($('parcel').value)
+        write('grams', '货单 · ' + parcels[i].grams + ' g')
+        write('hall', parcels[i].hall)
+        write('zone', parcels[i].zone)
+        write('fee', results[i].output.fee)
+      }
+      $('parcel').onchange = showOrder
+      showOrder()
+      draw()
+    </script>
+  </body>
+</html>

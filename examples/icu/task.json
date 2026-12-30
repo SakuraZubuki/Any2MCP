@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "catalog_pinyin",
+  "sources": [
+    { "kind": "catalog", "name": "icu_han_latin" },
+    { "kind": "catalog", "name": "icu_pinyin_numeric" }
+  ],
+  "examples": [
+    { "input": { "place": "北京" }, "output": { "romanized": "bei3 jing1" } },
+    { "input": { "place": "上海" }, "output": { "romanized": "shang4 hai3" } },
+    { "input": { "place": "中国" }, "output": { "romanized": "zhong1 guo2" } }
+  ],
+  "maxSteps": 2,
+  "maxCalls": 16
+}

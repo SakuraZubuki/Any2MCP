@@ -9,7 +9,7 @@ type Graph = z.infer<typeof workflowDefinition>
 type Step = Graph['steps'][number]
 type Wire = Step['args'][string]
 type Columns = Map<string, string[]>
-type State = { steps: Step[]; columns: Columns }
+type State = { steps: Step[]; columns: Columns; handoff?: string[] }
 type Operation = { name: string; inputs: Shape; outputs: Shape; from?: string[] }
 
 // Enumerate lazily. Distinct references with equal training values must stay
@@ -116,7 +116,16 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     if (page.nextCursor !== undefined || !same(page.tools, initial.tools)) throw changed()
   }
   const cache = new Map<string, Record<string, string> | null>()
-  const stats = { calls: 0, cacheHits: 0, proposals: 0, depth: 0 }
+  const traced = p.training.filter((e) => e.via)
+  const links = traced[0]?.via?.length ?? 0
+  const observations = links ? { links, demonstrations: traced.length, rejected: 0 } : undefined
+  const stats = {
+    ...(observations ? { observations } : {}),
+    calls: 0,
+    cacheHits: 0,
+    proposals: 0,
+    depth: 0,
+  }
   function tick() {
     if (++stats.proposals > 4096) throw new Error('GENERATE_SEARCH_LIMIT')
   }
@@ -125,7 +134,12 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     args: Step['args'],
     columns: Columns,
     size = p.training.length,
+    observedAt?: number,
+    finalTraceStep = false,
   ) {
+    // An observed transition has to be the same output field on all
+    // demonstrations. Abort before sending further samples when no field fits.
+    let matching = op.outputs.required
     const result: Columns = new Map(op.outputs.required.map((k) => [op.name + '.' + k, []]))
     for (let i = 0; i < size; i++) {
       const input = Object.fromEntries(
@@ -160,6 +174,25 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
         cache.set(key, output)
       } else stats.cacheHits++
       if (output === null) return
+      if (observedAt !== undefined) {
+        const seen = p.training[i]!.via?.[observedAt]
+        if (seen !== undefined) {
+          matching = matching.filter((k) => output![k] === seen)
+          if (!matching.length) {
+            observations!.rejected++
+            return
+          }
+        }
+      }
+      // The final operation is a leaf. At least one of its fields must
+      // supply a declared result. No continuation can repair a mismatch.
+      if (
+        finalTraceStep &&
+        !Object.values(p.training[i]!.output).some((v) => Object.values(output!).includes(v))
+      ) {
+        observations!.rejected++
+        return
+      }
       for (const field of op.outputs.required)
         result.get(op.name + '.' + field)!.push(output[field]!)
     }
@@ -187,7 +220,8 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     )
   }
   let level: State[] = [{ steps: [], columns: start }]
-  const limit = Math.min(p.maxSteps, ops.length)
+  const limit = links ? links + 1 : Math.min(p.maxSteps, ops.length)
+  if (limit > p.maxSteps || limit > ops.length) throw new Error('GENERATE_NO_MATCH')
   for (let depth = 1; depth <= limit; depth++) {
     stats.depth = depth
     const next: State[] = []
@@ -198,6 +232,11 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
         if (state.steps.some((s) => s.tool === op.name)) continue
         for (const args of assignments(op, state.columns)) {
           tick()
+          if (
+            state.handoff &&
+            !Object.values(args).some((v) => typeof v === 'string' && state.handoff!.includes(v))
+          )
+            continue
           const steps = [...state.steps, { id: op.name, tool: op.name, args }]
           const key = graphKey(steps)
           if (seen.has(key)) continue
@@ -209,8 +248,25 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
           const leaves = steps.filter((s) => !refs.some((ref) => ref.startsWith(s.id + '.')))
           const canFinish = coversInputs && leaves.length <= expected.size
           if (depth === limit && !canFinish) continue
-          const columns = await run(op, args, state.columns)
+          const traceStep = depth <= links ? depth - 1 : undefined
+          const columns = await run(
+            op,
+            args,
+            state.columns,
+            p.training.length,
+            traceStep,
+            links > 0 && depth === limit,
+          )
           if (!columns) continue
+          if (traceStep !== undefined) {
+            const handoff = op.outputs.required
+              .map((k) => op.name + '.' + k)
+              .filter((key) =>
+                p.training.every((r, i) => !r.via || columns.get(key)![i] === r.via[traceStep]),
+              )
+            if (handoff.length) next.push({ steps, columns, handoff })
+            continue
+          }
           if (depth < limit) next.push({ steps, columns })
           if (!canFinish) continue
           for (const outputs of results(columns, expected)) {

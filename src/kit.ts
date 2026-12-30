@@ -1,6 +1,8 @@
 import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fromLocalTool, loadTools, saveTool, type Capability } from './capability.js'
+import { discoverIcu } from './icu/index.js'
+import { discoverLsp } from './lsp/index.js'
+import { fromLocalTool, learned, loadTools, saveTool, type Capability } from './capability.js'
 import { discoverOffice } from './office/index.js'
 import { discoverPacks } from './toolpacks/index.js'
 import { discoverPandoc } from './pandoc.js'
@@ -28,7 +30,11 @@ async function fromLocalHelp(program: Program) {
 
 // No shells, program names or executable arguments are derived from help text.
 // Missing providers are reported, but a write error must never leave a partial kit.
-export async function learnKit(destination: string, withOffice = false) {
+export async function learnKit(
+  destination: string,
+  withOffice = false,
+  options: { withIcu?: boolean; withLsp?: boolean } = {},
+) {
   const target = resolve(destination)
   const parent = dirname(target)
   const existing = await lstat(target).catch((e) => {
@@ -48,6 +54,10 @@ export async function learnKit(destination: string, withOffice = false) {
   tools.push(...pandoc)
   const office = withOffice ? await discoverOffice() : undefined
   if (office) tools.push(...office.tools.map(fromLocalTool))
+  const icu = options.withIcu ? await discoverIcu() : undefined
+  const lsp = options.withLsp ? await discoverLsp() : undefined
+  if (icu) tools.push(...icu.tools.map((t) => learned({ ...t, origin: 'cli:icu' })))
+  if (lsp) tools.push(...lsp.tools.map((t) => learned({ ...t, origin: 'editor:lsp' })))
   if (!tools.length)
     throw new Error('NO_VERIFIED_TOOLS: check installed CLI programs and local samples.')
   await mkdir(parent, { recursive: true, mode: 0o700 })
@@ -67,6 +77,8 @@ export async function learnKit(destination: string, withOffice = false) {
       authorization: 'none',
       packs: report.packs,
       help,
+      ...(icu ? { icu: icu.report } : {}),
+      ...(lsp ? { lsp: lsp.report } : {}),
       ...(office ? { office: office.report } : {}),
       pandoc: {
         verified: pandoc.length,

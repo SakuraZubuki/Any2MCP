@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { exportProfiles } from './profiles.js'
 import { serveStudio, studioConfig } from './studio/index.js'
 import { challenge } from './generate/challenge.js'
 import { serveBatch } from './generate/gateway.js'
@@ -8,6 +9,10 @@ import { generate } from './generate/index.js'
 import { readProject, projectSuite } from './generate/project.js'
 import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
+import { discoverPeer, learnPeer } from './peer/index.js'
+import { discoverLsp } from './lsp/index.js'
+import { discoverIcu } from './icu/index.js'
+import { parseJson } from './strict-json.js'
 import { learnWasm } from './wasm/index.js'
 import { importRpc } from './rpc/index.js'
 import { learnDataset } from './dataset/index.js'
@@ -84,6 +89,25 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option('--allow-icu', 'enable reviewed ICU transforms with verified identifiers')
+    .option(
+      '--allow-lsp <language>',
+      'enable the verified local editor language server for this language (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--allow-peer <file>',
+      'approve a trusted self-contained local MCP service entry (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--allow-peer-tool <name>',
+      'approve one learned local peer tool name (requires its --allow-peer)',
+      add,
+      [],
+    )
     .option('--allow-wasm <file>', 'approve one reviewed pure numeric module (repeatable)', add, [])
     .option('--allow-dataset <file>', 'grant one reviewed data snapshot (repeatable)', add, [])
     .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
@@ -133,7 +157,64 @@ program
   )
   .requiredOption('--out <directory>', 'new manifest directory')
   .option('--with-office', 'also verify local Writer and Calc through temporary profiles')
-  .action(async (o) => console.log(JSON.stringify(await learnKit(o.out, o.withOffice), null, 2)))
+  .option('--with-icu', 'also discover and verify installed ICU transforms')
+  .option('--with-lsp', 'also run trusted built-in VS Code language servers on synthetic documents')
+  .action(async (o) => console.log(JSON.stringify(await learnKit(o.out, o.withOffice, o), null, 2)))
+cmd('discover-icu')
+  .description('Discover and verify installed ICU transliterations using built-in test cases.')
+  .action(async (o) => {
+    const { tools, report } = await discoverIcu()
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned({ ...t, origin: 'cli:icu' })),
+    )
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
+cmd('discover-lsp')
+  .description('Negotiate local editor language server capabilities and verify each feature.')
+  .requiredOption('--confirm-lsp', 'run trusted VS Code language services on synthetic documents')
+  .action(async (o) => {
+    const { tools, report } = await discoverLsp()
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned({ ...t, origin: 'editor:lsp' })),
+    )
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
+program
+  .command('discover-peer <file>')
+  .description('Inspect the typed tools of an approved local MCP service.')
+  .requiredOption('--confirm-peer', 'start the reviewed local MCP service')
+  .action(async (file) => console.log(JSON.stringify(await discoverPeer(file), null, 2)))
+cmd('learn-peer <file>')
+  .description('Verify a local peer operation against demonstrations and one independent example.')
+  .requiredOption('--confirm-peer', 'approve this trusted local service and read-only operation')
+  .requiredOption('--name <name>', 'local MCP tool name')
+  .requiredOption('--operation <operation>', 'reviewed operation on the local service')
+  .requiredOption('--examples <file>', 'input and output examples with a final held-out example')
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const info = await lstat(o.examples)
+    if (!info.isFile() || info.size > 1024 * 1024) throw new Error('PEER_EXAMPLES')
+    let examples: unknown
+    try {
+      examples = parseJson(await readFile(o.examples))
+    } catch {
+      throw new Error('PEER_EXAMPLES')
+    }
+    const spec = await learnPeer(file, o.operation, o.name, examples)
+    const stored = await saveTool(o.tools, learned({ ...spec, origin: 'plugin:mcp' }))
+    const { operation, sourceDigest, training, heldOut } = spec.contract
+    console.log(
+      JSON.stringify(
+        { name: spec.name, operation, sourceDigest, training, heldOut, file: stored },
+        null,
+        2,
+      ),
+    )
+  })
 cmd('teach-journey <url>')
   .description('Teach a local form with a GET review page, one POST and a visible receipt.')
   .requiredOption('--name <name>')
@@ -650,6 +731,14 @@ runtime('config')
       ),
     )
   })
+runtime('export-profiles')
+  .description(
+    'Test one pinned read-only MCP configuration per approved operation and publish a private directory.',
+  )
+  .requiredOption('--out <directory>', 'new directory for the individual configurations')
+  .action(async (o) =>
+    console.log(JSON.stringify(await exportProfiles(o.tools, o.out, o), null, 2)),
+  )
 runtime('studio-config')
   .description(
     'Review a read-only catalog and print a pinned MCP configuration for learning new tasks.',

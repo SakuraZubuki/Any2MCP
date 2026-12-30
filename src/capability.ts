@@ -6,6 +6,9 @@ import { z } from 'zod'
 // Manifests contain data only. Do not evaluate strings as templates or scripts.
 import { field, identifier, label, localOrigin, pathName } from './primitives.js'
 import { reference, pointer } from './rea/schema.js'
+import { icuContract, isIcuIdentity } from './icu/index.js'
+import { lspContract, isLspIdentity } from './lsp/index.js'
+import { peerContract, isPeerIdentity } from './peer/index.js'
 import { rpcContract, isRpcIdentity } from './rpc/index.js'
 import { wasmContract, isWasmIdentity } from './wasm/index.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
@@ -71,6 +74,9 @@ const pandoc = z.strictObject({
 export const contract = z.discriminatedUnion('provider', [
   form,
   tableContract,
+  icuContract,
+  lspContract,
+  peerContract,
   wasmContract,
   rpcContract,
   filterContract,
@@ -93,6 +99,9 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  icu: 'verified-icu',
+  lsp: 'verified-lsp',
+  peer: 'observed-peer',
   rpc: 'compiled-rpc',
   wasm: 'observed-wasm',
   vim: 'observed-vim',
@@ -117,6 +126,9 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  icu: 'Verified the registered transform with local examples. Transliterations may be ambiguous, lossy and sensitive to the installed ICU version.',
+  lsp: 'Negotiated a language-server feature with a reviewed local editor and checked synthetic documents. The server and supported document subset must match.',
+  peer: 'Observed a method on a trusted local MCP server and verified a held-out example. Read-only annotations cannot establish that code is safe. Approve the entry point and its dependencies separately.',
   rpc: 'Compiled an explicitly selected method from a trusted local OpenRPC document. The owner must verify read-only semantics independently.',
   wasm: 'Inferred a numerical function from a reviewed local module and checked a held-out example. Results depend on the same module bytes and supported numeric range.',
   vim: 'Selected a fixed sequence of built-in text edits using temporary in-memory Vim buffers. Availability depends on the approved system Vim build.',
@@ -160,13 +172,16 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:editor:vim|file:dataset|file:wasm|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:editor:lsp|plugin:mcp|editor:vim|file:dataset|file:wasm|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
   contract,
   evidence: z.strictObject({
     source: z.enum([
+      'verified-icu',
+      'verified-lsp',
+      'observed-peer',
       'observed-dataset',
       'compiled-rpc',
       'observed-wasm',
@@ -206,6 +221,12 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'icu':
+      return origin === 'cli:icu' && isIcuIdentity(name, path, c)
+    case 'lsp':
+      return origin === 'editor:lsp' && isLspIdentity(name, path, c)
+    case 'peer':
+      return origin === 'plugin:mcp' && isPeerIdentity(name, path, c)
     case 'wasm':
       return origin === 'file:wasm' && path === '/' + name && isWasmIdentity(name, c)
     case 'rpc':

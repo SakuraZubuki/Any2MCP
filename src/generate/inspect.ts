@@ -164,6 +164,7 @@ export async function bindProjects<T extends Identity>(
             raw,
             grants.datasetPaths,
             grants.wasmPaths,
+            grants.peerPaths,
           )
         ).pin
       : workflowPin(catalogPin(tools), new Map([[project.name, JSON.parse(raw)]]))

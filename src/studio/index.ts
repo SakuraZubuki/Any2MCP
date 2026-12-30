@@ -7,9 +7,10 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
-import { row } from '../generate/project.js'
+import { row, lessonExample, maxCandidates } from '../generate/project.js'
 import type { Grants } from '../generate/sources.js'
 import { VERSION } from '../version.js'
+import { registerDiscovery } from './discovery.js'
 import { openStudio } from './workspace.js'
 export { studioConfig } from './workspace.js'
 
@@ -21,14 +22,14 @@ const example = z.strictObject({ input: row, output: row })
 const lesson = {
   name: taskName,
   examples: z
-    .array(example)
+    .array(lessonExample)
     .min(3)
     .max(12)
     .describe('The final example is strictly held out. Use non-sensitive values only.'),
   candidates: z
     .array(identifier)
     .min(1)
-    .max(64)
+    .max(maxCandidates)
     .optional()
     .describe(
       'Optional subset of approved tool names. Otherwise search the entire approved catalog.',
@@ -114,8 +115,9 @@ export async function studio(directory: string, workspace: string, policy: Grant
 
   const server = new Server(
     { name: 'any2mcp-studio', version: VERSION },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {}, resources: {}, prompts: {} } },
   )
+  registerDiscovery(server, app)
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...tools.values()].map((r) => r.tool),
   }))

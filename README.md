@@ -4,7 +4,30 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.11 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.12 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 从大工具库生成一个可用的任务
+
+给出货单号和运费，两条路线都能算出同样的金额。补充示范时看见的仓区和配送区域，系统就能判断应该查询哪一列、怎样选取计费方法。它会把查货单、查区域和算运费三项操作生成一个独立的 `shipping_fee`，用未参与选择的第三笔订单验证，再通过新客户端核对十二笔订单。
+
+在可信的本机环境中运行。需要 Node.js 20.19+ 和 npm。可按安装情况省略 `--with-office` 和 `--with-lsp`。第二条命令会实际运行本机程序与仓库中的合成配送插件，完整实验需要几分钟。
+
+```sh
+npm ci --ignore-scripts
+npm run library -- --out .any2mcp/library --with-lsp --with-office
+```
+
+打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
+
+这台测试机得到 **8 类、120 项可调用操作**。其中 117 项来自本机工具包，另有两项自有 MCP 方法和一项 CSV 查询。每项都单独启动过客户端并验证了实际输出。同一程序可以提供多种操作，部分文字转换功能重叠。详见[工具库与复现实验](docs/library.md)。
+
+| 其他实验 | 能看到什么 |
+| --- | --- |
+| `npm run walkthrough` | 把 CSV 换成本机网页，先验证同价路线会被拒绝，再补充中间观察值完成学习 |
+| [纠正地名读音](docs/library.md) | 让 VS Code 格式化 JSON 并由 ICU 转写。在 14 条业务复验中发现“成都”“长沙”误读，再用独立词表和纠正示范重新生成 |
+| `npm run peer` | [接入已审核的本机 MCP 插件](docs/peer.md)，从公开工具说明筛选只读方法并用独立样例复验 |
+| `npm run lsp` | [通过语言服务器协议](docs/lsp.md)学习 VS Code 的 JSON、CSS、HTML 编辑能力，当前限已核实的 macOS 版本 |
+| `npm run icu` | 从 [ICU](docs/icu.md) 的转换列表发现和验证文字处理能力，组合汉字转拼音与调号转数字 |
 
 ## 让一个 MCP 客户端教出另一个 MCP 服务
 
@@ -269,6 +292,9 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | [示例 JSON 查询](docs/json.md) | 用户指定的 GET 地址、参数别名、嵌套字段、列表和数字分页 | 需要多组变化样例和独立复验，明确页长与行键，最多 100 条，序列化输出上限 4096 字符 |
+| [本机 MCP 服务](docs/peer.md) | 读取已审核服务的工具列表，从示范与留出样例验证单个操作 | 仅接受受信任的单文件 SDK 服务与受限导入。`--allow-peer`、`--allow-peer-tool` 分别绑定文件和别名 |
+| [语言服务器](docs/lsp.md) | 按语言协商格式化、文档符号与折叠范围 | 已核实的 VS Code 版本与文档子集，按语言 `--allow-lsp` |
+| [ICU](docs/icu.md) | 验证已注册的转换标识、固定样例和独立输入 | 已审阅子集，`--allow-icu` 授权，可用 `--only` 选择单项 |
 | [OpenRPC](docs/rpc.md) | 从本地文档选取 JSON-RPC 2.0 方法，按名称或位置传值 | 仅限核实过的本机只读方法，同时传 `--allow-origin` 和 `--allow-rpc` |
 | [WebAssembly](docs/wasm.md) | 从多组样例定位数值导出函数和实参次序 | 仅限已审阅的无导入整数算术子集，按文件 `--allow-wasm`，运行时复核 |
 | [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |

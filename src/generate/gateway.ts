@@ -39,6 +39,7 @@ export async function gateway(root: string, names: string[], policy: Policy) {
       grants.native,
       grants.datasets,
       grants.wasm,
+      grants.peers,
     )
     const c = new Client({ name: 'any2mcp-schema', version: VERSION })
     try {

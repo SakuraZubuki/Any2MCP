@@ -1,5 +1,26 @@
 # 验证记录
 
+## v0.12
+
+在 macOS arm64 与 Node 20.20.2 上运行 `npm run check`、`npm run test:package` 和以下全量回归。最终 331 项通过，0 项失败，0 项跳过，计数包含父测试。启用桌面部分会打开一次性测试窗口。安装实验包含 npm 提升 SDK 依赖时的本机插件启动验证。
+
+```sh
+npm run build
+ANY2MCP_EDITOR_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+```
+
+| 实验 | 实际观察 | 复现 |
+| --- | --- | --- |
+| [目录学习](library.md) | 核实本机 117 项操作，另接 2 个配送方法和 1 份 CSV。在 120 项候选中，通过 470 次实际调用找到三步流程，独立复验 3 笔，再检查 12 笔新订单 | `npm run library -- --out .any2mcp/library --with-lsp --with-office` |
+| [独立配置](../examples/library/validate.mjs) | 每项先单独启动并检查名称、授权与指纹，再分别传入合成数据逐项验证真实结果。核对 120 份配置、8 组筛选、12 笔回放和 120 组实测样例，在 1360、390、320 像素宽度下未发起网络请求 | 同上 |
+| [网页与插件](../examples/walkthrough/demo.mjs) | 出库与退货两条路线同价。只给价格时主动拒绝，增加中间值后选对列。更换插件字节后旧配置停止服务 | `npm run walkthrough` |
+| [地名转写](library.md) | 首次从 48 项中选择。14 条复验中识别出两个误读。增加一份 19 项读音表与一条纠正示范后，原 14 条及另两条均通过，表外地名被拒绝 | 依次执行 `npm run names -- --library .any2mcp/library` 和 `npm run glossary -- --library .any2mcp/library` |
+| [ICU](icu.md) | 758 个已注册标识符中审核 45 项，每项两组探针加一组留出。独立 SDK 验证另 45 组。两步合成将北京大学转换为 `bei3 jing1 da4 xue2` | `npm run icu` |
+| [LSP](lsp.md) | VS Code 1.151.0 的 JSON、CSS 和 HTML 服务分别协商且通过格式化、文档符号和折叠范围，共 9 项 | `npm run lsp` |
+| [本机 SDK 插件](peer.md) | 三项声明中两项通过筛选与独立留出，另一项缺少效果标注。双授权、调用前后定义变更、超时与结果校验均有回归 | `npm run peer` |
+
+上述软件版本、操作总数、试验次数及语言结果只代表本次安装。跨角色操作传递经过核准的字段。语义校验需独立参考，不能仅依据工具声明或返回成功。
+
 ## v0.11
 
 在 macOS arm64 与 Node 20.20.2 上运行 `ANY2MCP_EDITOR_TEST=1 npm test`，305 项通过，0 项跳过，计数含父测试。实机部分使用独立的 VS Code 测试实例。随后统一内嵌任务与独立 OpenRPC 文档的重复字段检查，重新构建并运行相关的 43 项测试，全部通过。`npm run check` 及 `npm run test:package` 通过。安装测试从包内 README 提取教学样例，经 SDK 调用安装后的 CLI。

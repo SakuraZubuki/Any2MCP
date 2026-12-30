@@ -6,7 +6,7 @@ import { importGraphql } from '../graphql/index.js'
 import { importSpec } from '../spec/index.js'
 import { learnJson } from '../json/index.js'
 import { discoverWidget } from '../widget/index.js'
-import type { Project } from './project.js'
+import { maxCandidates, type Project } from './project.js'
 
 export type Grants = Policy & {
   discover?: boolean
@@ -42,7 +42,8 @@ export async function prepareSources(
     if (!policy.discover) throw new Error('GENERATE_DISCOVERY_REQUIRES_CONSENT')
     const { authorize, scope } = await resolveGrants(policy)
     const approved = authorize(await loadTools(directory))
-    if (!approved.length || approved.length > 64) throw new Error('GENERATE_DISCOVERY_SIZE')
+    if (!approved.length || approved.length > maxCandidates)
+      throw new Error('GENERATE_DISCOVERY_SIZE')
     const names = [project.name, 'input', ...approved.map((t) => t.name)].map((n) =>
       n.toLowerCase(),
     )

@@ -61,15 +61,27 @@ const source = z.discriminatedUnion('kind', [
     operation: identifier,
   }),
 ])
+export const maxCandidates = 256
+const textValue = z
+  .string()
+  .max(4096)
+  .refine((s) => !s.includes('\0') && Buffer.from(s).toString() === s)
 export const row = z
-  .record(
-    parameter,
-    z
-      .string()
-      .max(4096)
-      .refine((s) => !s.includes('\0') && Buffer.from(s).toString() === s),
-  )
+  .record(parameter, textValue)
   .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 8)
+// Each string is an observed handoff. The tool name and field are deliberately absent.
+export const lessonExample = z.strictObject({
+  input: row,
+  output: row,
+  via: z
+    .array(textValue)
+    .min(1)
+    .max(3)
+    .optional()
+    .describe(
+      'One observed value passed to the next operation per transition. Training only. Never include on the last example.',
+    ),
+})
 const project = z.strictObject({
   version: z.literal(1),
   name: identifier.refine((v) => !['mcp', 'report', 'input'].includes(v.toLowerCase())),
@@ -77,10 +89,7 @@ const project = z.strictObject({
     z.array(source).min(1).max(8),
     z.literal('granted').transform((): z.infer<typeof source>[] => []),
   ]),
-  examples: z
-    .array(z.strictObject({ input: row, output: row }))
-    .min(3)
-    .max(12),
+  examples: z.array(lessonExample).min(3).max(12),
   maxSteps: z.int().min(1).max(4).default(3),
   maxCalls: z.int().min(1).max(512).default(128),
 })
@@ -91,6 +100,19 @@ export function parseProject(value: unknown): Project {
   const parsed = project.safeParse(value)
   if (!parsed.success) throw new Error('GENERATE_INVALID_PROJECT')
   const p = parsed.data
+  const traces = p.examples.flatMap((example) => (example.via ? [example.via] : []))
+  if (traces.length) {
+    const count = traces[0]!.length
+    if (
+      p.examples.at(-1)?.via ||
+      traces.length < 2 ||
+      traces.some((values) => values.length !== count) ||
+      count >= p.maxSteps ||
+      (p.sources.length && p.sources.length <= count) ||
+      traces[0]!.some((_, i) => new Set(traces.map((values) => values[i])).size < 2)
+    )
+      throw new Error('GENERATE_INVALID_HANDOFFS')
+  }
   const names = [p.name, ...p.sources.map((s) => s.name)]
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length)
     throw new Error('GENERATE_DUPLICATE_NAME')

@@ -118,6 +118,11 @@ try {
   const studioClient = new Client({ name: 'installation-example', version: '1' })
   try {
     await studioClient.connect(new StdioClientTransport({ ...studioConfig, cwd: tmpdir() }))
+    const { resources } = await studioClient.listResources()
+    assert.equal(resources.length, 2)
+    const index = await studioClient.readResource({ uri: 'any2mcp://catalog/index' })
+    assert.equal(JSON.parse(index.contents[0].text).total, 1)
+    assert.equal((await studioClient.listPrompts()).prompts.length, 3)
     const learned = await studioClient.callTool({ name: 'a2m_learn', arguments: lesson })
     assert.equal(learned.isError ?? false, false)
     const { name, pin, verification } = learned.structuredContent
@@ -131,6 +136,35 @@ try {
   } finally {
     await studioClient.close()
   }
+  const profiles = request('export-profiles', '--out', 'individual', ...flags)
+  assert.equal(profiles.total, 1)
+  const shipping = join(root, 'examples/peer/service.mjs')
+  const peerFlags = [
+    '--tools',
+    'plugin',
+    '--allow-peer',
+    shipping,
+    '--allow-peer-tool',
+    'delivery_zone',
+  ]
+  const checkedPeer = request(
+    'learn-peer',
+    shipping,
+    '--confirm-peer',
+    '--operation',
+    'deliveryZone',
+    '--name',
+    'delivery_zone',
+    '--examples',
+    join(root, 'examples/peer/zones.json'),
+    '--tools',
+    'plugin',
+  )
+  assert.equal(checkedPeer.heldOut, 1)
+  assert.deepEqual(
+    request('call', 'delivery_zone', JSON.stringify({ hall: 'H-40' }), ...peerFlags),
+    { zone: 'South', days: '4' },
+  )
   const config = request('config', ...flags).mcpServers.any2mcp
   assert.ok(config.args.includes('--only'))
   const result = request(

@@ -70,6 +70,25 @@ CLI=./node_modules/.bin/any2mcp
 
 在源码仓库中执行 `npm run studio -- --out .any2mcp/workshop` 可复现跨提供方实验。OpenRPC 仅支持经独立核实的本机只读方法，调用需要同时批准来源和工具。WebAssembly 仅接受受限的无导入整数运算模块，须提交样例并对指定文件授权。两者都需要你事先核实目标可信。
 
+## 大目录、插件与独立配置
+
+以下命令会实际运行受信任的本机程序并创建新目录。选择 `--with-icu` 会读取本机 ICU 的转换列表并按内置样例逐项验证。`--with-lsp` 会在临时目录中运行经版本核对的 VS Code 语言服务器，目前支持 macOS 稳定版 1.151.0。可按安装情况去掉对应选项。语言服务器只接收受限的合成文档。`--with-office` 额外运行本机 LibreOffice。
+
+```sh
+"$CLI" learn-kit --out .any2mcp/extended --with-icu --with-lsp
+"$CLI" catalog 'icu' --tools .any2mcp/extended
+"$CLI" export-profiles --tools .any2mcp/extended --out .any2mcp/profiles \
+  --allow-icu --allow-lsp json --allow-pack sort
+```
+
+`export-profiles` 为每项获准只读操作单独启动 stdio 客户端，检查只暴露当前操作和约定指纹，再把配置和 `index.json` 一起发布到新目录。单项配置使用固定路径和版本，运行时需保留原工具目录。不会修改客户端配置。
+
+对自己完全信任的自有单文件 MCP 服务，`discover-peer <file> --confirm-peer` 可以启动服务并列出受支持方法。`learn-peer <file> --confirm-peer --operation <远端方法> --name <本地别名> --examples <文件> --tools <目录>` 使用三到十二组样例核对结果。样例文件为 `input` 和 `output` 对象的数组，末条独立留出。运行时同时要求 `--allow-peer <file>` 和 `--allow-peer-tool <本地别名>`。只接受受限 SDK 导入和扁平字符串契约，模块限制不能提供系统级隔离。请勿运行未审阅代码。
+
+学习服务最多接受 256 项基础操作。支持 MCP 资源的客户端可以先读 `any2mcp://catalog/index`，再按需读取各组声明。支持提示词的客户端可使用 `teach_from_examples`、`compare_routes`、`verify_after_change`。若示范中有可见的中间交接值，可在至少两条训练记录中提供有序的 `via` 字符串数组，表示相邻步骤间传递的一个值。每个位置必须出现不同值，末条留出不带 `via`。默认搜索最多三步，可设 `maxSteps` 至四步。大目录的实际调用上限可用 `maxCalls` 调高至 512，示例和中间值都可能交给获准操作。
+
+在源码仓库运行 `npm run library -- --out .any2mcp/library --with-lsp --with-office`，可生成离线工具目录、每项独立配置和学习服务。实验使用内置合成数据与已审核的本地配送服务，目录数量随安装环境改变。浏览 `.any2mcp/library/index.html` 无需启动客户端。
+
 ## 从样例生成可复验的工具包
 
 安装包内的 `generate` 可以读入一个或多个任务文件。先将下面的示例保存为 `distinct.json`。输入的换行按 JSON 方式转义。

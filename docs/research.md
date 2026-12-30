@@ -10,6 +10,11 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [语言服务器协议](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) | 通过初始化协商能力并请求文档操作 | [VS Code 语言服务](lsp.md)在内存文档上试运行，按语言与安装版本固定绑定 |
+| [ICU Transforms](https://unicode-org.github.io/icu/userguide/transforms/general/) | 转换通过标识符指定，转写可能损失信息 | [文字处理](icu.md)分开报告已注册、已支持和实际验证的转换数量 |
+| [MCP 资源](https://modelcontextprotocol.io/specification/2025-11-25/server/resources) 和 [MCP 提示词](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts) | 客户端可按需读取上下文，用户可选择提示词 | [学习服务](studio.md)按来源分组，只保留五个固定工具和三个不执行操作的提示词 |
+| [MCP 工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) | 列举操作、输入输出 Schema、能力注解和结构化响应 | [插件接入](peer.md)将声明与独立验证分开，只使用本地授权的入口和方法 |
+| [Microsoft Research 对示例编程的介绍](https://www.microsoft.com/en-us/research/publication/shaping-the-future-with-sumit-gulwani/) | 输入输出实例可以表达编程意图 | [运费实验](library.md)增加相邻操作间实际传递的值作为约束，用最终留出行检测错误选择 |
 | [OpenRPC](https://spec.open-rpc.org/) 与 [JSON-RPC 参数](https://www.jsonrpc.org/specification#parameter_structures) | 调用可使用按名对象或按位置数组 | [本机 RPC](rpc.md)逐项绑定方法与参数结构。变更传参方式时要求重新确认 |
 | [WebAssembly 模块实例化](https://webassembly.github.io/spec/core/exec/modules.html) | 实例化涉及导入、初始化与启动 | [计算模块](wasm.md)仅保留小型无导入函数，重建实例并独立核对实参顺序 |
 | [MCP 工具枚举与调用](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) | 工具清单与调用结果分离 | [学习服务](studio.md)固定五项操作，生成结果各有独立配置，实际协议兼容性按本项目 SDK 验证 |
