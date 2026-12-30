@@ -12,12 +12,13 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { createServer } from '../server.js'
-import { runWorkflow, workflowTool } from './index.js'
+import { runWorkflow, workflowTool, type StepObserver } from './index.js'
 
 export async function compose(
   internal: ReturnType<typeof createServer>,
   files: string[],
   expected?: string,
+  observer?: StepObserver,
 ) {
   const [outside, inside] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'any2mcp-workflow-client', version: VERSION })
@@ -50,7 +51,12 @@ export async function compose(
       if (!documents.has(params.name))
         return { isError: true, content: [{ type: 'text', text: 'UNKNOWN_WORKFLOW' }] }
       try {
-        const result = await runWorkflow(client, documents.get(params.name), params.arguments ?? {})
+        const result = await runWorkflow(
+          client,
+          documents.get(params.name),
+          params.arguments ?? {},
+          observer,
+        )
         return {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,

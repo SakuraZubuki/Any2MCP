@@ -1,9 +1,12 @@
 #!/usr/bin/env node
+import { refresh } from './generate/refresh.js'
 import { generate } from './generate/index.js'
 import { readProject, projectSuite } from './generate/project.js'
 import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
-import { learnNative, loadNativeSources } from './native/index.js'
+import { learnDataset } from './dataset/index.js'
+import { learnNative } from './native/index.js'
+import { learnVim } from './vim/index.js'
 import { learnEditor } from './editor/index.js'
 import { importGraphql } from './graphql/index.js'
 import { discoverWidget } from './widget/index.js'
@@ -23,10 +26,11 @@ import { receipt } from './journal.js'
 import { learnKit } from './kit.js'
 import { synthesize } from './synthesis/index.js'
 import { discoverSearch } from './search/index.js'
-import { bindings } from './filter/profile.js'
-import { authorizedTools, catalog } from './catalog.js'
+import { resolveGrants } from './grants.js'
+import { catalog } from './catalog.js'
 import { draftFilter } from './filter/draft.js'
 import { learnFilter } from './filter/index.js'
+import { discoverSite } from './site/index.js'
 import { discoverTable } from './table/index.js'
 import { discoverHelp } from './help/index.js'
 import { compareTools, promoteTools } from './maintenance/index.js'
@@ -68,6 +72,7 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option('--allow-dataset <file>', 'grant one reviewed data snapshot (repeatable)', add, [])
     .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
     .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
     .option(
@@ -87,6 +92,7 @@ const runtime = (name: string) =>
     .option('--allow-desktop <app>', 'grant an exact desktop application ID (repeatable)', add, [])
     .option('--team <file>', 'publish only this role-separated workflow')
     .option('--pin <digest>', 'require this reviewed team, workflow or base catalog revision')
+    .option('--allow-vim', 'run a verified text operation with system Vim')
     .option('--allow-editor', 'run approved transformations in dedicated VS Code test instances')
     .option('--allow-office', 'enable verified local LibreOffice conversions and statistics')
     .option('--allow-pandoc', 'enable the local Pandoc text provider')
@@ -183,6 +189,57 @@ cmd('learn-filter <profile>')
     console.log(
       JSON.stringify({ file: saved, program, candidates, training, heldOut, selected }, null, 2),
     )
+  })
+cmd('learn-dataset <file>')
+  .description(
+    'Find a unique key in a reviewed CSV, TSV or JSON dataset and select output columns.',
+  )
+  .requiredOption('--name <name>')
+  .option('--key <name>', 'exact column header for lookup')
+  .option('--column <name>', 'include this output column (repeatable)', add, [])
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const { name, contract } = await learnDataset(file, o.name, { key: o.key, columns: o.column })
+    const path = await saveTool(
+      o.tools,
+      learned({ name, origin: 'file:dataset', path: '/' + name, contract }),
+    )
+    const { format, sourceDigest, rows, columns, keyColumn, automatic, selected } = contract
+    console.log(
+      JSON.stringify(
+        {
+          file: path,
+          format,
+          sourceDigest,
+          rows,
+          columns,
+          keyColumn,
+          automatic,
+          selected,
+          authorization: 'none',
+        },
+        null,
+        2,
+      ),
+    )
+  })
+cmd('learn-site <urls...>')
+  .description(
+    'Discover lookup tables and demonstration opportunities on explicitly selected local pages.',
+  )
+  .requiredOption(
+    '--confirm-read',
+    'read the listed public test pages without following links or interacting',
+  )
+  .option('--prefix <name>', 'tool name prefix', 'site')
+  .action(async (urls, o) => {
+    const { tools, report } = await discoverSite(urls, o.prefix)
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned(t)),
+    )
+    console.log(JSON.stringify({ report, files, authorization: 'none' }, null, 2))
+    if (!files.length) process.exitCode = 1
   })
 cmd('learn-table <url>')
   .description('Learn a read-only row lookup from a visible local HTML table.')
@@ -292,6 +349,30 @@ cmd('learn-native <source>')
     const { training, heldOut, candidates } = contract
     console.log(
       JSON.stringify({ file: path, training, heldOut, candidates, authorization: 'none' }, null, 2),
+    )
+  })
+cmd('learn-vim')
+  .description('Select a built-in system Vim text transformation using offline examples.')
+  .requiredOption('--confirm-vim', 'test the supported in-memory text operations')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .action(async (o) => {
+    await ensureVacant(o.tools, o.name)
+    const { name, contract } = await learnVim(
+      o.name,
+      JSON.parse(await readFile(o.examples, 'utf8')),
+    )
+    const file = await saveTool(
+      o.tools,
+      learned({ name, origin: 'editor:vim', path: '/' + name, contract }),
+    )
+    const { command, training, heldOut, candidates } = contract
+    console.log(
+      JSON.stringify(
+        { file, command, training, heldOut, candidates, authorization: 'none' },
+        null,
+        2,
+      ),
     )
   })
 cmd('learn-editor')
@@ -437,12 +518,7 @@ runtime('draft-team <file>')
     if (o.team !== undefined || o.pin !== undefined || o.readback.length > 1 || o.workflow.length)
       throw new Error('TEAM_REQUIRES_BASE_TOOLS')
     await checkDestination(o.out, o.tools)
-    const allowed = authorizedTools(
-      await loadTools(o.tools),
-      o,
-      await bindings(o.allowFilter),
-      await loadNativeSources(o.allowNative),
-    )
+    const allowed = (await resolveGrants(o)).authorize(await loadTools(o.tools))
     const definition = async (path: string) =>
       JSON.parse(await readFile(path, 'utf8'), (key, value) => {
         if (key === '__proto__') throw new Error('TEAM_INVALID')
@@ -523,7 +599,28 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
+runtime('refresh <project>')
+  .description(
+    'Diagnose a pinned read-only bundle. Use --out to relearn interrupted sources in a new directory.',
+  )
+  .requiredOption(
+    '--bundle <directory>',
+    'one generated task directory, with --pin from the reviewed configuration',
+  )
+  .requiredOption('--confirm-samples', 'replay all approved task examples')
+  .option('--confirm-widget', 'exercise reviewed controls when relearning a widget')
+  .option('--confirm-read', 'allow source demonstrations on the approved local read endpoint')
+  .option('--out <directory>', 'attempt selective relearning and publish a verified candidate')
+  .action(async (file, o) => {
+    const result = await refresh(file, o.bundle, o, o.out)
+    console.log(JSON.stringify(result, null, 2))
+    if (result.status === 'drift') process.exitCode = 1
+  })
 runtime('generate <project...>')
+  .option(
+    '--discover',
+    'allow a project with sources set to granted to search the approved read-only catalog',
+  )
   .description(
     'Infer read-only MCP workflows from examples and verify each before exporting the bundle.',
   )
@@ -572,12 +669,7 @@ runtime('synthesize <file>')
       throw new Error('SYNTHESIS_REQUIRES_BASE_TOOLS')
     await checkDestination(o.out, o.tools)
     const request = JSON.parse(await readFile(file, 'utf8'))
-    const allowed = authorizedTools(
-      await loadTools(o.tools),
-      o,
-      await bindings(o.allowFilter),
-      await loadNativeSources(o.allowNative),
-    )
+    const allowed = (await resolveGrants(o)).authorize(await loadTools(o.tools))
     const { workflow, ...review } = await withClient(o.tools, o, (c) =>
       synthesize(c, request, allowed),
     )

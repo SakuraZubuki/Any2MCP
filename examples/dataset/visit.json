@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "inputs": { "key": { "type": "string", "minLength": 1, "maxLength": 256 } },
+  "steps": [
+    { "id": "work", "tool": "hall_code", "args": { "key": "input.key" } },
+    { "id": "hall", "tool": "hall_name", "args": { "key": "work.value" } },
+    { "id": "hours", "tool": "visit_info", "args": { "key": "hall.value" } }
+  ],
+  "outputs": { "hall": "hall.value", "open": "hours.value_1", "price": "hours.value_2" }
+}

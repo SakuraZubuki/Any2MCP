@@ -104,7 +104,7 @@ export async function infer(client: WorkflowPeer, p: Training, tools: Capability
       name: t.name,
       inputs: shape(tool.inputSchema, t.name),
       outputs: shape(tool.outputSchema, t.name),
-      from: p.sources.find((s) => s.name === t.name)!.from,
+      from: p.sources.find((s) => s.name === t.name)?.from,
     }
   })
   const stable = async () => {

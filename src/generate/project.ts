@@ -65,7 +65,10 @@ const row = z
 const project = z.strictObject({
   version: z.literal(1),
   name: identifier.refine((v) => !['mcp', 'report', 'input'].includes(v.toLowerCase())),
-  sources: z.array(source).min(1).max(8),
+  sources: z.union([
+    z.array(source).min(1).max(8),
+    z.literal('granted').transform((): z.infer<typeof source>[] => []),
+  ]),
   examples: z
     .array(z.strictObject({ input: row, output: row }))
     .min(3)

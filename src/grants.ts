@@ -1,0 +1,23 @@
+import { bindings } from './filter/profile.js'
+import { loadNativeSources } from './native/index.js'
+import { loadDatasets } from './dataset/index.js'
+import type { Capability } from './capability.js'
+import { authorizedTools, type Policy } from './catalog.js'
+import { restrict } from './team/contract.js'
+
+// File-backed providers resolve the explicitly approved local paths once per
+// session. Role policies only retain paths needed by their assigned manifests.
+export async function resolveGrants(policy: Policy) {
+  const profiles = policy.allowFilter ?? []
+  const filters = await bindings(profiles)
+  const native = await loadNativeSources(policy.allowNative ?? [])
+  const datasets = await loadDatasets(policy.allowDataset ?? [])
+  const profilePaths = new Map([...filters.keys()].map((id, i) => [id, profiles[i]!]))
+  const nativePaths = new Map([...native].map(([id, v]) => [id, v.file]))
+  const datasetPaths = new Map([...datasets].map(([id, v]) => [id, v.file]))
+  const authorize = (tools: Capability[], only = policy.only) =>
+    authorizedTools(tools, { ...policy, only }, filters, native, datasets)
+  const scope = (tools: Capability[]) =>
+    restrict(tools, policy, profilePaths, nativePaths, datasetPaths)
+  return { authorize, scope, filters, native, datasets, profilePaths, nativePaths, datasetPaths }
+}

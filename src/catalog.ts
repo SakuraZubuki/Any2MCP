@@ -3,11 +3,13 @@ import { capability, identifier, localOrigin, type Capability } from './capabili
 export interface Policy {
   allowOrigin: string[]
   allowWrite: string[]
+  allowVim?: boolean
   allowEditor?: boolean
   allowOffice?: boolean
   allowPandoc?: boolean
   allowPack?: string[]
   allowHelp?: string[]
+  allowDataset?: string[]
   allowNative?: string[]
   allowFilter?: string[]
   allowDesktop?: string[]
@@ -22,6 +24,8 @@ export interface Policy {
 export function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'dataset':
+      return { flag: '--allow-dataset', value: 'REVIEWED_DATA_FILE' } as const
     case 'native':
       return { flag: '--allow-native', value: 'REVIEWED_SWIFT_FILE' } as const
     case 'filter':
@@ -32,6 +36,8 @@ export function access(tool: Capability) {
       return { flag: '--allow-pack', value: spec.pack } as const
     case 'desktop':
       return { flag: '--allow-desktop', value: spec.app } as const
+    case 'vim':
+      return { flag: '--allow-vim' } as const
     case 'editor':
       return { flag: '--allow-editor' } as const
     case 'office':
@@ -63,6 +69,7 @@ export function authorizedTools(
   policy: Policy,
   filters: ReadonlyMap<string, { programDigest: string }> = new Map(),
   native: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
+  datasets: ReadonlyMap<string, { sourceDigest: string; format: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -74,6 +81,11 @@ export function authorizedTools(
       switch (grant.flag) {
         case '--allow-pack':
           return policy.allowPack?.includes(grant.value)
+        case '--allow-dataset': {
+          if (t.contract.provider !== 'dataset') return false
+          const file = datasets.get(t.contract.sourceDigest)
+          return file?.sourceDigest === t.contract.sourceDigest && file.format === t.contract.format
+        }
         case '--allow-native':
           return (
             t.contract.provider === 'native' &&
@@ -88,6 +100,8 @@ export function authorizedTools(
           return policy.allowHelp?.includes(grant.value)
         case '--allow-desktop':
           return policy.allowDesktop?.includes(grant.value)
+        case '--allow-vim':
+          return policy.allowVim
         case '--allow-editor':
           return policy.allowEditor
         case '--allow-office':
@@ -137,7 +151,9 @@ export function catalog(tools: Capability[], query = '') {
         outputs,
         source: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
-        ...(c.provider === 'native' ? { sourceDigest: c.sourceDigest } : {}),
+        ...(c.provider === 'native' || c.provider === 'dataset'
+          ? { sourceDigest: c.sourceDigest }
+          : {}),
         ...(c.provider === 'spec' || c.provider === 'graphql'
           ? { documentDigest: c.source.documentDigest }
           : {}),

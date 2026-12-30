@@ -8,8 +8,10 @@ import { field, identifier, label, localOrigin, pathName } from './primitives.js
 import { reference, pointer } from './rea/schema.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
+import { datasetContract, isDatasetIdentity } from './dataset/index.js'
 import { nativeContract, isNativeIdentity } from './native/index.js'
 import { specContract, isSpecIdentity } from './spec/index.js'
+import { vimContract, isVimIdentity } from './vim/index.js'
 import { editorContract, isEditorIdentity } from './editor/index.js'
 import { graphqlContract, isGraphqlIdentity } from './graphql/index.js'
 import { widgetContract } from './widget/index.js'
@@ -71,7 +73,9 @@ export const contract = z.discriminatedUnion('provider', [
   searchContract,
   jsonContract,
   specContract,
+  datasetContract,
   nativeContract,
+  vimContract,
   editorContract,
   widgetContract,
   graphqlContract,
@@ -85,6 +89,8 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  vim: 'observed-vim',
+  dataset: 'observed-dataset',
   editor: 'observed-editor',
   graphql: 'compiled-query',
   widget: 'observed-widget',
@@ -105,6 +111,9 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  vim: 'Selected one fixed built-in text edit using temporary in-memory Vim buffers. Availability depends on the approved system Vim build.',
+  dataset:
+    'Exact lookup on one reviewed, content-bound local data file. Results are limited to the selected columns and the verified snapshot.',
   editor:
     'Selected a built-in transformation on temporary plaintext documents in a dedicated VS Code test instance. Availability depends on the installed build.',
   graphql:
@@ -143,13 +152,15 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:editor:vim|file:dataset|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
   contract,
   evidence: z.strictObject({
     source: z.enum([
+      'observed-dataset',
+      'observed-vim',
       'observed-editor',
       'compiled-query',
       'observed-widget',
@@ -185,6 +196,10 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'dataset':
+      return origin === 'file:dataset' && path === '/' + c.operation && isDatasetIdentity(name, c)
+    case 'vim':
+      return origin === 'editor:vim' && path === '/' + c.operation && isVimIdentity(name, c)
     case 'editor':
       return origin === 'editor:vscode' && path === '/' + c.operation && isEditorIdentity(name, c)
     case 'graphql':

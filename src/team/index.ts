@@ -9,12 +9,17 @@ import {
 import { resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { loadTools, type Capability } from '../capability.js'
-import { authorizedTools, isWrite, type Policy } from '../catalog.js'
-import { loadNativeSources } from '../native/index.js'
-import { bindings } from '../filter/profile.js'
+import { isWrite, type Policy } from '../catalog.js'
+import { resolveGrants } from '../grants.js'
 import { transportOptions } from '../client.js'
 import { VERSION } from '../version.js'
-import { planWorkflow, runWorkflow, workflowTool, type WorkflowPeer } from '../workflows/index.js'
+import {
+  planWorkflow,
+  runWorkflow,
+  workflowTool,
+  type WorkflowPeer,
+  type StepObserver,
+} from '../workflows/index.js'
 import { guardWrite } from './readback.js'
 import { assignTeam } from './contract.js'
 
@@ -48,18 +53,21 @@ export async function teamRuntime(
   policy: Policy,
   file: string,
   proposed?: string,
+  observer?: StepObserver,
 ) {
   if (policy.readback?.length || policy.workflow?.length)
     throw new Error('TEAM_REQUIRES_BASE_TOOLS')
-  const filterFiles = policy.allowFilter ?? []
-  const filters = await bindings(filterFiles)
-  const profiles = new Map([...filters.keys()].map((id, i) => [id, filterFiles[i]!]))
-  const nativeSources = await loadNativeSources(policy.allowNative ?? [])
-  const nativeFiles = new Map(
-    Array.from(nativeSources, ([digest, source]) => [digest, source.file]),
+  const grants = await resolveGrants(policy)
+  const allowed = grants.authorize(await loadTools(directory))
+  const team = await assignTeam(
+    file,
+    allowed,
+    policy,
+    grants.profilePaths,
+    grants.nativePaths,
+    proposed,
+    grants.datasetPaths,
   )
-  const allowed = authorizedTools(await loadTools(directory), policy, filters, nativeSources)
-  const team = await assignTeam(file, allowed, policy, profiles, nativeFiles, proposed)
   const server = new Server(
     { name: 'any2mcp-team', version: VERSION },
     { capabilities: { tools: {} } },
@@ -128,7 +136,7 @@ export async function teamRuntime(
       busy = true
       try {
         if (guard) return await guard.run(params.arguments ?? {})
-        const result = await runWorkflow(peer, team.workflow, params.arguments ?? {})
+        const result = await runWorkflow(peer, team.workflow, params.arguments ?? {}, observer)
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result) }],
           structuredContent: result,

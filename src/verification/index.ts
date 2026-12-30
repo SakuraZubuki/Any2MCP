@@ -104,7 +104,11 @@ function preflight(tool: Tool | undefined, item: z.infer<typeof sample>): CaseSt
 }
 
 /** Run only explicit fixtures, never infer a write grant from the transport policy. */
-export async function verifySuite(client: Client, suite: unknown) {
+export async function verifySuite(
+  client: Client,
+  suite: unknown,
+  onCase?: (index: number) => void,
+) {
   const parsed = definition.safeParse(suite)
   if (!parsed.success) return report('invalid-suite')
   const items = parsed.data.cases
@@ -134,6 +138,7 @@ export async function verifySuite(client: Client, suite: unknown) {
       return report('catalog-changed', rows)
     }
     try {
+      onCase?.(row.index)
       const actual = await call(client, item.tool, item.input)
       const output = outputs.get(item.tool)!
       if (!checkValues(output, actual)) {

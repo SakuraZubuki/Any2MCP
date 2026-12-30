@@ -6,9 +6,12 @@ import { z } from 'zod'
 import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
-import { bindings, type Binding } from './filter/profile.js'
+import { resolveGrants } from './grants.js'
+import { describeDataset, runDataset, type DatasetSource } from './dataset/index.js'
+import { type Binding } from './filter/profile.js'
 import { runFilter } from './filter/index.js'
-import { loadNativeSources, runNative, describeNative, type NativeSource } from './native/index.js'
+import { runNative, describeNative, type NativeSource } from './native/index.js'
+import { describeVim, runVim } from './vim/index.js'
 import { describeEditor, runEditor } from './editor/index.js'
 import { describeGraphql, runGraphql } from './graphql/index.js'
 import { describeWidget, runWidget } from './widget/index.js'
@@ -27,6 +30,7 @@ import { replayFlow } from './flow.js'
 import { describePack, runPack } from './toolpacks/index.js'
 import { describeDesktop, runDesktop } from './desktop/index.js'
 import { createReadbackRuntime } from './readback/index.js'
+import type { StepObserver } from './workflows/index.js'
 import { compose } from './workflows/serve.js'
 import { convert } from './pandoc.js'
 import { readApi } from './openapi.js'
@@ -40,9 +44,17 @@ function bind(
   write: Writer,
   filters: ReadonlyMap<string, Binding>,
   native: ReadonlyMap<string, NativeSource>,
+  datasets: ReadonlyMap<string, DatasetSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'dataset':
+      return {
+        description: describeDataset(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runDataset(spec, input, datasets),
+        failure: 'DATASET_FAILED: check the approved file, column contract and key.',
+      }
     case 'filter':
       return {
         description:
@@ -61,6 +73,13 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runNative(spec, input, native),
         failure: 'NATIVE_FAILED: check the approved Swift source and panel.',
+      }
+    case 'vim':
+      return {
+        description: describeVim(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runVim(spec, input),
+        failure: 'VIM_FAILED: check the approved installation and plaintext.',
       }
     case 'editor':
       return {
@@ -197,9 +216,10 @@ export function createServer(
   policy: Policy,
   filters: ReadonlyMap<string, Binding> = new Map(),
   native: ReadonlyMap<string, NativeSource> = new Map(),
+  datasets: ReadonlyMap<string, DatasetSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy, filters, native)
+  const enabled = authorizedTools(tools, policy, filters, native, datasets)
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
   let shared: Promise<Browser> | undefined
@@ -211,7 +231,13 @@ export function createServer(
   for (const tool of enabled) {
     const contract = tool.contract
     const read = !isWrite(tool)
-    const { description, outputSchema, execute, failure } = bind(tool, write, filters, native)
+    const { description, outputSchema, execute, failure } = bind(
+      tool,
+      write,
+      filters,
+      native,
+      datasets,
+    )
     const journal = read ? undefined : policy.writeJournal
     if (
       journal !== undefined &&
@@ -294,18 +320,23 @@ export function createServer(
   return { server, stop, revision }
 }
 
-export async function runtimeFor(directory: string, policy: Policy) {
-  if (policy.team !== undefined) return teamRuntime(directory, policy, policy.team)
+export async function runtimeFor(directory: string, policy: Policy, observer?: StepObserver) {
+  if (policy.team !== undefined)
+    return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
+  const { filters, native, datasets } = await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
     policy.workflow?.length ? { ...policy, pin: undefined } : policy,
-    await bindings(policy.allowFilter ?? []),
-    await loadNativeSources(policy.allowNative ?? []),
+    filters,
+    native,
+    datasets,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
-  return policy.workflow?.length ? compose(internal, policy.workflow, policy.pin) : internal
+  return policy.workflow?.length
+    ? compose(internal, policy.workflow, policy.pin, observer)
+    : internal
 }
 
 export async function serve(directory: string, policy: Policy) {

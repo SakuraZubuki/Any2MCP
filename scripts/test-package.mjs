@@ -224,6 +224,72 @@ try {
     { ascending: '0\n2\n11\n' },
   )
   assert.equal(request('verify', task, '--project', ...scoped).summary.passed, 3)
+  const diagnosis = request(
+    'refresh',
+    task,
+    '--bundle',
+    'ranked/rank_scores',
+    '--confirm-samples',
+    '--pin',
+    generated.pin,
+    '--allow-pack',
+    'cut',
+    '--allow-pack',
+    'sort',
+  )
+  assert.equal(diagnosis.status, 'healthy')
+  assert.deepEqual(diagnosis.diagnosis.cases[0].completed, ['cut_tsv_column', 'sort_numeric'])
+  const sheet = join(root, 'examples/dataset/works.csv')
+  const data = request(
+    'learn-dataset',
+    sheet,
+    '--name',
+    'get_hall',
+    '--column',
+    '展厅代码',
+    '--tools',
+    'sheet',
+  )
+  assert.equal(data.rows, 3)
+  assert.deepEqual(
+    request(
+      'call',
+      'get_hall',
+      JSON.stringify({ key: '002' }),
+      '--tools',
+      'sheet',
+      '--allow-dataset',
+      sheet,
+    ),
+    { value: 'H-20' },
+  )
+  const automatic = request(
+    'generate',
+    join(root, 'examples/generate/discover.json'),
+    '--confirm-samples',
+    '--discover',
+    '--tools',
+    'tools',
+    '--allow-pack',
+    'sort',
+    '--allow-pack',
+    'cut',
+    '--allow-pack',
+    'wc',
+    '--out',
+    'automatic',
+  )
+  assert.equal(
+    automatic.pool.length,
+    kit.packs
+      .filter((t) => ['cut', 'wc', 'sort'].includes(t.pack))
+      .reduce((n, t) => n + (t.checks ?? []).filter((c) => c.status === 'verified').length, 0),
+  )
+  assert.equal(automatic.verification.passed, 3)
+  assert.deepEqual(
+    automatic.plan.steps.map((s) => s.tool),
+    ['cut_tsv_column', 'sort_numeric'],
+  )
   const proposal = request(
     'synthesize',
     join(root, 'examples/synthesis/scores.json'),
@@ -253,6 +319,9 @@ try {
         readChecks: result.summary.passed,
         installed: true,
         learnedFilter: training.program,
+        automaticCandidates: automatic.pool.length,
+        diagnosed: diagnosis.status,
+        datasetRows: data.rows,
         generatedTasks: batch.tasks.map((t) => t.name),
         synthesizedSteps: proposal.search.depth,
       },

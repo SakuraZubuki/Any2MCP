@@ -68,6 +68,31 @@ CLI=./node_modules/.bin/any2mcp
 
 只使用非敏感测试样例。`--confirm-samples` 会允许多个候选尝试不同参数，默认可能传递所有任务输入和中间字段。请在授权前核对每个候选。工具包只能自动组合只读操作。指定多个任务文件会生成一个配置，每个任务一个独立的 MCP 服务。
 
+## 在授权目录中自动选工具
+
+`generate` 支持 `"sources":"granted"`。在前面的 `distinct.json` 中将 `sources` 数组替换为这个字符串后，增加 `"maxSteps":1` 与 `"maxCalls":512`。为这次搜索传入 `--discover` 和 `--confirm-samples`。下例授权三个程序参与尝试，最后只会保留确实使用的项。未通过授权的程序不会收到样例。
+
+```sh
+"$CLI" generate distinct.json --tools .any2mcp/kit --allow-pack sort --allow-pack cut --allow-pack wc \
+  --discover --confirm-samples --out .any2mcp/found
+```
+
+`refresh` 接受单任务目录和审核过的配置中的 `--pin`。它会复验先前的工作流，输出每个样例完成的步骤、中断位置与不匹配的字段。在 `.any2mcp/found` 内，找到 `mcp.json` 参数中的 `--pin` 后一项。将其与独立保存的摘要核对后，在下列提示处粘贴。
+
+```sh
+printf 'PIN > '
+read -r PIN
+"$CLI" refresh distinct.json --bundle .any2mcp/found --pin "$PIN" --allow-pack sort --confirm-samples
+```
+
+健康时不会生成副本。对明确内嵌的 JSON、网页计算器和已声明查询，`--out 新目录` 可按失败步骤尝试重新学习。只能修复与原接口和权限相容的变更。原工作流、清单及现有客户端保持不变，需核对新报告后再决定是否切换。
+
+## 更多来源
+
+- `learn-site <urls...> --confirm-read` 读取逐项指定的本机同源测试页面，从可见静态表格推断唯一查询键。发现阶段不执行站点脚本或访问其他链接。运行时按 `--allow-origin` 授权。
+- `learn-dataset 文件 --name 工具名` 从本地 CSV、TSV 或 JSON 对象数组生成按键查询。`--key` 指定键，重复 `--column` 限制输出。只在已审核的小型非敏感数据上使用，`--allow-dataset 文件` 按内容摘要和格式授权。文件更新后需要重新审核和学习。
+- `learn-vim --name 工具名 --examples 文件 --confirm-vim` 在系统 Vim 中试验固定文本动作，`--allow-vim` 授权调用。仅适用于满足本机探针要求的环境。示例为 3 至 8 对 `input` 和 `output` 字符串组成的数组。
+
 ## 从接口和原生控件学习
 
 `import-graphql schema.graphql --url 本机地址` 从 SDL 编译固定查询。执行前须确认目标服务确实只读。`learn-widget` 可从输入输出对学习纯计算网页的控件路径，`--confirm-widget` 允许实际试按按钮。这两类工具均需 `--allow-origin`。

@@ -49,6 +49,7 @@ export function restrict(
   policy: Policy,
   profiles: Map<string, string>,
   nativeFiles: Map<string, string>,
+  datasetFiles = new Map<string, string>(),
 ): Policy {
   const names = tools.map((t) => t.name)
   const subset: Policy = {
@@ -79,6 +80,9 @@ export function restrict(
       case '--allow-desktop':
         add((subset.allowDesktop ??= []), grant.value)
         break
+      case '--allow-vim':
+        subset.allowVim = true
+        break
       case '--allow-editor':
         subset.allowEditor = true
         break
@@ -88,6 +92,13 @@ export function restrict(
       case '--allow-pandoc':
         subset.allowPandoc = true
         break
+      case '--allow-dataset': {
+        const file =
+          tool.contract.provider === 'dataset' && datasetFiles.get(tool.contract.sourceDigest)
+        if (!file) throw new Error('TEAM_MISSING_DATASET')
+        add((subset.allowDataset ??= []), file)
+        break
+      }
       case '--allow-native': {
         const file =
           tool.contract.provider === 'native' && nativeFiles.get(tool.contract.sourceDigest)
@@ -157,7 +168,7 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[], 
     const effect = isWrite(tool) ? 'write' : 'read'
     const c = tool.contract
     const source =
-      c.provider === 'native'
+      c.provider === 'native' || c.provider === 'dataset'
         ? c.sourceDigest
         : c.provider === 'filter'
           ? c.profileDigest
@@ -206,6 +217,7 @@ export async function assignTeam(
   profiles: Map<string, string>,
   nativeFiles = new Map<string, string>(),
   proposed?: string,
+  datasetFiles = new Map<string, string>(),
 ) {
   const raw = proposed ?? (await readFile(file, 'utf8'))
   let data: unknown
@@ -243,7 +255,7 @@ export async function assignTeam(
     members.set(owner, {
       tools,
       receives: role.receives,
-      policy: restrict(tools, policy, profiles, nativeFiles),
+      policy: restrict(tools, policy, profiles, nativeFiles, datasetFiles),
     })
   }
   if (assignments.size !== used.size) throw new Error('TEAM_UNASSIGNED_TOOL')

@@ -1,15 +1,14 @@
 import { loadTools, learned, type Capability } from '../capability.js'
-import { authorizedTools, isWrite, type Policy } from '../catalog.js'
-import { bindings } from '../filter/profile.js'
-import { loadNativeSources } from '../native/index.js'
+import { isWrite, type Policy } from '../catalog.js'
+import { resolveGrants } from '../grants.js'
 import { importGraphql } from '../graphql/index.js'
 import { importSpec } from '../spec/index.js'
 import { learnJson } from '../json/index.js'
 import { discoverWidget } from '../widget/index.js'
-import { restrict } from '../team/contract.js'
 import type { Project } from './project.js'
 
 export type Grants = Policy & {
+  discover?: boolean
   confirmSamples?: boolean
   confirmWidget?: boolean
   confirmRead?: boolean
@@ -25,6 +24,18 @@ export async function prepareSources(directory: string, project: Project, policy
     policy.readback?.length
   )
     throw new Error('GENERATE_REQUIRES_READ_ONLY_BASE')
+  if (!project.sources.length) {
+    if (!policy.discover) throw new Error('GENERATE_DISCOVERY_REQUIRES_CONSENT')
+    const { authorize, scope } = await resolveGrants(policy)
+    const approved = authorize(await loadTools(directory))
+    if (!approved.length || approved.length > 64) throw new Error('GENERATE_DISCOVERY_SIZE')
+    const names = [project.name, 'input', ...approved.map((t) => t.name)].map((n) =>
+      n.toLowerCase(),
+    )
+    if (new Set(names).size !== names.length || approved.some(isWrite))
+      throw new Error('GENERATE_DISCOVERY_SCOPE')
+    return async () => ({ approved, scope })
+  }
   const names = project.sources.map((s) => s.name)
   if (
     policy.only?.length &&
@@ -32,16 +43,12 @@ export async function prepareSources(directory: string, project: Project, policy
   )
     throw new Error('GENERATE_SCOPE')
   const existing = project.sources.filter((s) => s.kind === 'catalog').map((s) => s.name)
-  const files = policy.allowFilter ?? []
-  const profiles = await bindings(files)
-  const native = await loadNativeSources(policy.allowNative ?? [])
-  const profilePaths = new Map([...profiles.keys()].map((id, i) => [id, files[i]!]))
-  const nativePaths = new Map([...native].map(([id, v]) => [id, v.file]))
+  const { authorize, scope } = await resolveGrants(policy)
   const tools: Capability[] = []
   if (existing.length) {
     const loaded = (await loadTools(directory)).filter((t) => existing.includes(t.name))
     if (loaded.some(isWrite)) throw new Error('GENERATE_WRITE_FORBIDDEN')
-    tools.push(...authorizedTools(loaded, { ...policy, only: existing }, profiles, native))
+    tools.push(...authorize(loaded, existing))
   }
   // Resolve *all* grants and offline documents before the first demonstration.
   for (const source of project.sources) {
@@ -75,7 +82,7 @@ export async function prepareSources(directory: string, project: Project, policy
           }),
         )
     }
-    const approved = authorizedTools(tools, { ...policy, only: names }, profiles, native)
+    const approved = authorize(tools, names)
     const fields = new Set(Object.keys(project.examples[0]!.input).map((k) => 'input.' + k))
     for (const { name, contract } of approved) {
       if (!('outputs' in contract)) throw new Error('GENERATE_UNSUPPORTED_SOURCE')
@@ -86,7 +93,7 @@ export async function prepareSources(directory: string, project: Project, policy
         throw new Error('GENERATE_INVALID_FLOW')
     return {
       approved,
-      scope: (tools: Capability[]) => restrict(tools, policy, profilePaths, nativePaths),
+      scope,
     }
   }
 }

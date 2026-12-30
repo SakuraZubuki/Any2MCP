@@ -1,18 +1,12 @@
-import { mkdir, mkdtemp, rm, writeFile, lstat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, lstat } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { saveTool } from '../capability.js'
-import { transportOptions, withClient } from '../client.js'
-import { runtimeFor } from '../server.js'
-import { draftTeam } from '../team/contract.js'
-import { verifySuite } from '../verification/index.js'
+import { withClient, type transportOptions } from '../client.js'
+import { deploy, save } from './deploy.js'
 import { publish } from '../publish.js'
 import { infer } from './infer.js'
-import { projectSuite, readProject, type Project } from './project.js'
+import { readProject, type Project } from './project.js'
 import { prepareSources, type Grants } from './sources.js'
-
-async function save(file: string, data: unknown) {
-  await writeFile(file, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
-}
 
 async function compileBundle(
   project: Project,
@@ -29,67 +23,12 @@ async function compileBundle(
     infer(c, { ...options, training }, approved),
   )
   const selected = approved.filter((t) => workflow.steps.some((s) => s.tool === t.name))
-  const tools = join(stage, 'tools')
-  for (const t of selected) await saveTool(tools, t)
-  const graph = project.name + '.json'
-  let team: ReturnType<typeof draftTeam> | undefined
-  try {
-    team = draftTeam(graph, workflow, selected)
-  } catch (e) {
-    if (!(e instanceof Error && e.message === 'TEAM_REQUIRES_2_TO_8_GROUPS')) throw e
-  }
-  await save(join(stage, graph), team ?? workflow)
-  const scoped = scope(selected)
-  const settings = (dir: string, pin?: string) => ({
-    ...scoped,
-    pin,
-    ...(team ? { team: join(dir, graph) } : { workflow: [join(dir, graph)] }),
-  })
-  const instance = await runtimeFor(tools, settings(stage))
-  await instance.server.close().finally(instance.stop)
-  if (!('pin' in instance) || typeof instance.pin !== 'string') throw new Error('GENERATE_PIN')
-  const pin = instance.pin
-  // A fresh real MCP server exposes just the inferred operation. The last
-  // task example reaches it here for the first time, never during search.
-  const verification = await withClient(tools, settings(stage, pin), async (c) => {
-    const { tools: publicTools, nextCursor } = await c.listTools()
-    if (
-      nextCursor !== undefined ||
-      publicTools.length !== 1 ||
-      publicTools[0]!.name !== project.name
-    )
-      throw new Error('GENERATE_SCOPE')
-    return verifySuite(c, projectSuite(project))
-  })
-  if (!verification.ok) {
-    if (
-      verification.cases.length === examples.length &&
-      verification.cases.slice(0, -1).every((c) => c.status === 'passed')
-    )
-      throw new Error('GENERATE_HOLDOUT_FAILED')
-    throw new Error('GENERATE_REPLAY_FAILED')
-  }
-  const report = {
-    version: 1,
-    name: project.name,
-    mode: team ? 'team' : 'workflow',
-    pin,
-    selected: selected.map((t) => ({
-      name: t.name,
-      provider: t.contract.provider,
-      fingerprint: t.evidence.fingerprint,
-    })),
-    discarded: approved.length - selected.length,
-    roles: team?.roles,
+  return deploy(project, workflow, selected, scope(selected), stage, dest, {
     plan,
+    pool: approved.map((t) => t.name),
+    discarded: approved.length - selected.length,
     search: { ...stats, training: training.length, heldOut: 1 },
-    verification: verification.summary,
-  }
-  await save(join(stage, 'report.json'), report)
-
-  const config = transportOptions(join(dest, 'tools'), settings(dest, pin))
-  await save(join(stage, 'mcp.json'), { mcpServers: { any2mcp: config } })
-  return { config, report }
+  })
 }
 
 export async function generate(

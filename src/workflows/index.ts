@@ -221,10 +221,14 @@ export async function planWorkflow(client: WorkflowPeer, document: unknown) {
   }
 }
 
+// Internal diagnostics emit step identifiers only. Neither arguments nor results
+// are passed to observers or exposed as MCP metadata.
+export type StepObserver = (id: string, event: 'started' | 'completed') => void
 export async function runWorkflow(
   client: WorkflowPeer,
   document: unknown,
   input: Record<string, unknown>,
+  observer?: StepObserver,
 ): Promise<Record<string, unknown>> {
   const plan = await compile(client, document)
   const values = new Map<string, unknown>()
@@ -241,6 +245,7 @@ export async function runWorkflow(
   publish('input', input)
   // Topological serial execution means a failed read cannot race a dependent write.
   for (const [position, { step, tool, inputs, outputs }] of plan.nodes.entries()) {
+    observer?.(step.id, 'started')
     const args = Object.fromEntries(
       Object.entries(step.args).map(([key, ref]) => [
         key,
@@ -263,6 +268,7 @@ export async function runWorkflow(
       throw new Error('READ_FAILED at ' + step.id)
     }
     publish(step.id, result)
+    observer?.(step.id, 'completed')
   }
   return Object.fromEntries(
     Object.entries(plan.outputs).map(([key, ref]) => [key, values.get(ref)]),

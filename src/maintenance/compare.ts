@@ -167,6 +167,15 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       d['target.key'] = c.key
       break
+    case 'dataset':
+      d['target.snapshotDigest'] = c.sourceDigest
+      d['target.format'] = c.format
+      d['target.keyColumn'] = c.keyColumn
+      d['check.selectionDigest'] = digest(c.selected)
+      d['evidence.rows'] = c.rows
+      d['evidence.columns'] = c.columns
+      d['evidence.automatic'] = c.automatic
+      break
     case 'native':
       d['binary.programDigest'] = c.sourceDigest
       d['binary.bridgeDigest'] = c.bridgeDigest
@@ -175,6 +184,7 @@ function details(tool: Capability | undefined): Detail {
       d['evidence.candidates'] = c.candidates
       d['evidence.demonstrations'] = c.training + c.heldOut
       break
+    case 'vim':
     case 'editor':
       d['binary.programDigest'] = c.programDigest
       d['binary.bridgeDigest'] = c.bridgeDigest

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "distinct_records",
+  "sources": "granted",
+  "maxSteps": 1,
+  "maxCalls": 512,
+  "examples": [
+    {
+      "input": { "records": "pear\napple\npear\norange" },
+      "output": { "result": "apple\norange\npear\n" }
+    },
+    { "input": { "records": "24\n8\n19\n24\n8\n" }, "output": { "result": "19\n24\n8\n" } },
+    {
+      "input": { "records": "西馆\n东馆\n南馆\n东馆" },
+      "output": { "result": "东馆\n南馆\n西馆\n" }
+    }
+  ]
+}

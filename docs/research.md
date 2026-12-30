@@ -10,6 +10,10 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [W3C 表格教程](https://www.w3.org/WAI/tutorials/tables/) | 表头和标题描述行列关系 | 在可见表格中优先查找标识列，再检查实际唯一性。多种键均可行时报告歧义 |
+| [W3C PROV 数据模型](https://www.w3.org/TR/prov-dm/) | 显式区分实体、活动与派生关系 | 保留原版本摘要、步骤依赖、重学轮次和核验结果。这里使用本项目自己的 JSON 格式 |
+| [CSV Parse 同步 API](https://csv.js.org/parse/api/sync/) 与 [EPA AQS 计量单位表](https://aqs.epa.gov/aqsweb/documents/codetables/units.html) | 字符串解析及可对照的公开代码表 | 保留编号前导零和带换行的字段。按文件摘要授予精确读权限，运行时重新核对 |
+| [Vim 启动参数](https://vimhelp.org/starting.txt.html) | 提供不读初始化文件、禁用插件和静默批处理等参数 | 组合固定参数、独立输入管道和运行后状态核验。只试验允许列表中的内置操作 |
 | [Microsoft Research · 从电子表格样例合成文本程序](https://www.microsoft.com/en-us/research/publication/automating-string-processing-spreadsheets-using-input-output-examples/) | 从输入输出示例约束搜索空间，多个程序可能一致 | 在有限工具集合中按步骤数尝试字段映射，保留可能的歧义，末条样例独立复验 |
 | [VS Code 扩展测试](https://code.visualstudio.com/api/working-with-extensions/testing-extension) | 在扩展开发宿主内运行集成测试，可指定扩展目录和测试入口 | 以临时目录启动正式版，限定内置编辑命令，对未保存的测试文本取实际结果 |
 | [GraphQL 查询和变量](https://graphql.org/learn/queries/) | 查询文档固定选择字段，变量另行传递 | 从受信任 SDL 静态编译查询和变量映射，逐项报告不支持的字段 |
