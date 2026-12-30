@@ -13,3 +13,6 @@ test-results/
 
 /releases/
 *.tgz
+
+__pycache__/
+.venv/

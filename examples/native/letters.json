@@ -1,0 +1,7 @@
+{
+  "training": [
+    { "input": { "heading": "a b" }, "expected": "A B" },
+    { "input": { "heading": "red bird" }, "expected": "RED BIRD" }
+  ],
+  "heldOut": [{ "input": { "heading": "River Walk" }, "expected": "RIVER WALK" }]
+}

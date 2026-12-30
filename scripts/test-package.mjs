@@ -1,4 +1,7 @@
-import { execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { warehouse } from '../examples/json/warehouse.mjs'
+import { catalogue } from '../examples/spec/catalogue.mjs'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -41,6 +44,59 @@ try {
   const cli = join(temp, 'node_modules', '.bin', 'any2mcp')
   assert.equal(run(temp, cli, '--version').trim(), pkg.version)
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
+  const runAsync = async (...args) =>
+    JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  const app = await warehouse()
+  try {
+    const generated = await runAsync(
+      'learn-json',
+      app.url,
+      '--name',
+      'inventory',
+      '--examples',
+      join(root, 'examples/json/examples.json'),
+      '--confirm-read',
+      '--tools',
+      'json',
+    )
+    assert.equal(generated.requests, 4)
+    const result = await runAsync(
+      'call',
+      'inventory',
+      JSON.stringify({ aisle: '北 & 南' }),
+      '--tools',
+      'json',
+      '--allow-origin',
+      app.origin,
+    )
+    assert.deepEqual(JSON.parse(result.rows), app.expected.get('北 & 南'))
+  } finally {
+    app.close()
+  }
+  const site = await catalogue()
+  try {
+    const spec = request(
+      'import-spec',
+      join(root, 'examples/spec/fastapi.json'),
+      '--origin',
+      site.origin,
+      '--tools',
+      'spec',
+    )
+    assert.equal(spec.report.summary.accepted, 2)
+    const exhibit = await runAsync(
+      'call',
+      'exhibit_info',
+      JSON.stringify({ number: '3', language: 'zh' }),
+      '--tools',
+      'spec',
+      '--allow-origin',
+      site.origin,
+    )
+    assert.equal(exhibit.gallery_name, '东馆')
+  } finally {
+    site.close()
+  }
   const kit = request('learn-kit', '--out', 'tools')
   const flags = ['--tools', 'tools', '--allow-pack', 'sort', '--only', 'sort_unique']
   assert.deepEqual(
@@ -148,6 +204,8 @@ try {
         version: pkg.version,
         sha256: pack.sha256,
         roles,
+        pagedJson: true,
+        openApiProjection: true,
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,

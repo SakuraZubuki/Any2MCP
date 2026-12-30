@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-import { draftTeam, catalogPin } from './team/contract.js'
+import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
+import { learnNative, loadNativeSources } from './native/index.js'
+import { importSpec } from './spec/index.js'
+import { learnJson } from './json/index.js'
 import { discoverJourney } from './journey/index.js'
 import { discoverOffice } from './office/index.js'
 import { repairTools } from './repair/index.js'
@@ -60,6 +63,7 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
     .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
     .option(
       '--allow-help <program>',
@@ -258,6 +262,66 @@ cmd('teach <url>')
       await browser.close()
     }
   })
+cmd('learn-native <source>')
+  .description(
+    'Find a unique AppKit control route by compiling and exercising a trusted Swift panel.',
+  )
+  .requiredOption(
+    '--confirm-native',
+    'run the reviewed source and try its buttons as the local user',
+  )
+  .requiredOption('--name <name>')
+  .requiredOption(
+    '--examples <file>',
+    'explicit training and held-out inputs with expected outputs',
+  )
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const examples = JSON.parse(await readFile(o.examples, 'utf8'))
+    const { name, contract } = await learnNative(file, o.name, examples)
+    const path = await saveTool(
+      o.tools,
+      learned({ name, origin: 'native:appkit', path: '/' + name, contract }),
+    )
+    const { training, heldOut, candidates } = contract
+    console.log(
+      JSON.stringify({ file: path, training, heldOut, candidates, authorization: 'none' }, null, 2),
+    )
+  })
+cmd('import-spec <file>')
+  .description(
+    'Compile supported nested GET operations from a local OpenAPI document, with a coverage report.',
+  )
+  .requiredOption('--origin <origin>')
+  .option('--operation <id>', 'consider only these operation IDs (repeatable)', add, [])
+  .action(async (file, o) => {
+    const { report, tools } = importSpec(
+      JSON.parse(await readFile(file, 'utf8')),
+      o.origin,
+      o.operation,
+    )
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned(t)),
+    )
+    console.log(JSON.stringify({ report, files, authorization: 'none' }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
+cmd('learn-json <url>')
+  .description('Learn GET parameters and nested JSON fields from training and held-out examples.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>', 'JSON examples including expected scalar fields or rows')
+  .requiredOption('--confirm-read', 'allow live GET requests to this known read-only test endpoint')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const raw = JSON.parse(await readFile(o.examples, 'utf8'), (key, value) => {
+      if (key === '__proto__') throw new Error('JSON_EXAMPLES')
+      return value
+    })
+    const { spec, report } = await learnJson(url, raw)
+    const file = await saveTool(o.tools, learned({ name: o.name, ...spec }))
+    console.log(JSON.stringify({ file, ...report }, null, 2))
+  })
 cmd('import <file>')
   .description('Learn documented GET operations from a local OpenAPI 3.1 JSON document.')
   .option(
@@ -309,18 +373,31 @@ runtime('draft-team <file>')
   )
   .requiredOption('--out <file>', 'new team file outside the manifest directory')
   .action(async (file, o) => {
-    if (o.team !== undefined || o.pin !== undefined || o.readback.length || o.workflow.length)
+    if (o.team !== undefined || o.pin !== undefined || o.readback.length > 1 || o.workflow.length)
       throw new Error('TEAM_REQUIRES_BASE_TOOLS')
     await checkDestination(o.out, o.tools)
-    const allowed = authorizedTools(await loadTools(o.tools), o, await bindings(o.allowFilter))
-    const team = draftTeam(o.out, JSON.parse(await readFile(file, 'utf8')), allowed)
-    const plan = await withClient(
-      o.tools,
-      { ...o, pin: catalogPin(allowed, o.writeJournal) },
-      (client) => planWorkflow(client, team.workflow),
+    const allowed = authorizedTools(
+      await loadTools(o.tools),
+      o,
+      await bindings(o.allowFilter),
+      await loadNativeSources(o.allowNative),
     )
-    await writeFile(o.out, JSON.stringify(team, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
-    console.log(JSON.stringify({ authorization: 'none', roles: team.roles, ...plan }, null, 2))
+    const definition = async (path: string) =>
+      JSON.parse(await readFile(path, 'utf8'), (key, value) => {
+        if (key === '__proto__') throw new Error('TEAM_INVALID')
+        return value
+      })
+    const check = o.readback.length ? await definition(o.readback[0]) : undefined
+    const team = draftTeam(o.out, await definition(file), allowed, check)
+    const proposed = JSON.stringify(team, null, 2) + '\n'
+    // Preflight the actual reduced worker catalogs and optional independent
+    // observer in memory. An invalid draft must never be written.
+    const instance = await teamRuntime(o.tools, { ...o, readback: [] }, o.out, proposed)
+    await instance.server.close().finally(instance.stop)
+    await writeFile(o.out, proposed, { flag: 'wx', mode: 0o600 })
+    console.log(
+      JSON.stringify({ authorization: 'none', ...instance.review, roles: team.roles }, null, 2),
+    )
   })
 runtime('team-plan <file>')
   .description('Review owners, field transfers and tool revisions without running the workflow.')
@@ -417,7 +494,12 @@ runtime('synthesize <file>')
       throw new Error('SYNTHESIS_REQUIRES_BASE_TOOLS')
     await checkDestination(o.out, o.tools)
     const request = JSON.parse(await readFile(file, 'utf8'))
-    const allowed = authorizedTools(await loadTools(o.tools), o, await bindings(o.allowFilter))
+    const allowed = authorizedTools(
+      await loadTools(o.tools),
+      o,
+      await bindings(o.allowFilter),
+      await loadNativeSources(o.allowNative),
+    )
     const { workflow, ...review } = await withClient(o.tools, o, (c) =>
       synthesize(c, request, allowed),
     )

@@ -1,5 +1,20 @@
 # 验证记录
 
+## v0.7
+
+本机使用 macOS arm64、Node 20.20.2、Chrome、Swift 和 LibreOfficeDev。`npm run check` 通过，`npm test` 报告 218 项通过，0 项失败、0 项跳过，计数含父测试。下面单独报告需要额外软件的实验。
+
+| 实验 | 实际观察 | 复现 |
+| --- | --- | --- |
+| [FastAPI 与 OpenAPI](spec.md) | 真实 FastAPI 0.115.12 的文档与样本相符。3 项操作中有 2 项从文档编译成功，6 种编号与语言组合和跨操作传递通过。根数组操作单独用 2 组训练、1 组留出学习并调用，3 项最终都经 MCP 执行。未授权启动被拒绝 | `npm run benchmark:api`，需要 uv 与 Python 3.12。另有 [5 组导入测试](../test/spec.test.mjs) |
+| [JSON Server 分页](json.md) | 使用 JSON Server 1.0.0-beta.3，从 4 个分页响应学习并核验。实测 3 页 5 条记录、单条记录和空结果。另有 20 个独立货位。重复主键、总量变化、异常响应和字段歧义均停止 | `npm run json` 与 [6 组测试](../test/json.test.mjs) |
+| [原生面板](native.md) | 2 种真实 AppKit 布局，分别从 2 和 8 条候选路径选择一个，独立输入返回 `APRIL DAYS` 与 `53`。源码、布局变化和训练歧义分别检查 | `npm run native` 与 [6 组测试](../test/native.test.mjs) |
+| [查询到桌面](../examples/stock.mjs) | 用表意字段匹配 API 与原生面板，自动生成双角色流程。只暴露 `available_stock`，20 个新货位通过独立核算，无匹配或多匹配的 2 个输入停止 | `npm run stock` |
+| [跨角色回读](teams.md) | 3 个 MCP 进程分别负责标题、日程和查询。两个新客户端复用请求，3 次观察、1 次新增。可从写入工作流和单项回读规则合成绑定，并在生成前阻止无效计划 | `npm run team-readback`、[读回测试](../test/team-readback.test.mjs)和[原生授权测试](../test/team-native.test.mjs) |
+| 私有安装包 | 独立项目安装后，用真实 CLI 调用分页 JSON 和嵌套 GET。额外测试在仓库外学习 Swift 库存面板，输入 108、11 返回 97。扩展工具包仍为本机 63 项 | `npm run test:package` 和[安装说明](installation.md) |
+
+FastAPI 应用与桌面测试源码均为本项目的小型样本。两个原生示例没有请求系统级辅助功能权限。测试面板的 Swift 源码以本机账户权限执行，必须先确认没有副作用。JSON 查询仅覆盖已授权本机地址，分页一致性检查无法保证并发更新时的事务快照。
+
 ## v0.6
 
 本机为 macOS arm64，使用 Node 20.20.2、Chrome 和 LibreOfficeDev 26.8.0.0.alpha0。`npm run check` 通过，`npm test` 报告 190 项通过、0 项失败和 0 项跳过，计数含父测试。

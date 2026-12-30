@@ -167,6 +167,28 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       d['target.key'] = c.key
       break
+    case 'native':
+      d['binary.programDigest'] = c.sourceDigest
+      d['binary.bridgeDigest'] = c.bridgeDigest
+      d['desktop.layoutDigest'] = c.layoutDigest
+      d['desktop.routeDigest'] = digest(c.route)
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
+    case 'spec':
+      d['target.method'] = 'GET'
+      d['target.routeDigest'] = digest(c.route)
+      d['target.parametersDigest'] = digest(c.parameters)
+      d['check.projectionDigest'] = digest(c.projection)
+      d['evidence.specDigest'] = digest(c.source)
+      break
+    case 'json':
+      d['target.method'] = 'GET'
+      d['target.parametersDigest'] = digest(c.query)
+      d['check.projectionDigest'] = digest([c.collection, c.columns])
+      d['check.paginationDigest'] = digest(c.pagination ?? null)
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
     case 'openapi':
       d['target.method'] = 'GET'
       if ('rea' in c && c.rea) d['evidence.reaDigest'] = digest(c.rea)
@@ -212,6 +234,7 @@ function compareOne(name: string, previous?: Capability, next?: Capability) {
       if (previous.contract.demonstrations > next.contract.demonstrations)
         risks.push('FEWER_DEMONSTRATIONS')
     }
+    if (changes.some((c) => c.field === 'evidence.specDigest')) risks.push('SPEC_SOURCE_CHANGED')
     if (changes.some((c) => c.field === 'evidence.reaDigest')) risks.push('REA_REFERENCE_CHANGED')
     if (changes.some((c) => c.field === 'evidence.helpDigest')) risks.push('HELP_SOURCE_CHANGED')
     if (changes.some((c) => c.field === 'evidence.limitationsDigest'))

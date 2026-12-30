@@ -8,6 +8,9 @@ import { field, identifier, label, localOrigin, pathName } from './primitives.js
 import { reference, pointer } from './rea/schema.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
+import { nativeContract, isNativeIdentity } from './native/index.js'
+import { specContract, isSpecIdentity } from './spec/index.js'
+import { jsonContract } from './json/contract.js'
 import { searchContract } from './search/index.js'
 import { filterContract } from './filter/profile.js'
 import { journeyContract } from './journey/index.js'
@@ -63,6 +66,9 @@ export const contract = z.discriminatedUnion('provider', [
   tableContract,
   filterContract,
   searchContract,
+  jsonContract,
+  specContract,
+  nativeContract,
   query,
   pandoc,
   flow,
@@ -73,6 +79,9 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  native: 'observed-appkit',
+  spec: 'compiled-get',
+  json: 'observed-json',
   journey: 'observed-journey',
   office: 'verified-office',
   search: 'observed-search',
@@ -87,6 +96,10 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  native:
+    'Replays controls of a trusted, user-supplied Swift test panel. Source code runs as the local user. No system sandbox or access to pre-existing app windows is required.',
+  spec: 'Compiled a documented read operation and response paths. Import makes no requests. A fresh input and independent checks are needed to verify the application.',
+  json: 'Field paths matched multiple approved GET samples and an independent example. Numbered pages cannot guarantee a consistent snapshot during concurrent changes.',
   journey:
     'Local preview and one POST per demonstration. The receipt confirms one visible field. Durable storage needs an independent check.',
   office:
@@ -115,7 +128,7 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
@@ -127,6 +140,9 @@ const model = z.strictObject({
       'observed-journey',
       'observed-table',
       'observed-search',
+      'observed-json',
+      'observed-appkit',
+      'compiled-get',
       'observed-filter',
       'documented-get',
       'verified-conversion',
@@ -151,6 +167,10 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'native':
+      return origin === 'native:appkit' && path === '/' + c.operation && isNativeIdentity(name, c)
+    case 'spec':
+      return localOrigin.safeParse(origin).success && isSpecIdentity(name, path, c)
     case 'openapi':
       return localOrigin.safeParse(origin).success && (!c.rea || c.rea.pointer === pointer(path))
     case 'office':

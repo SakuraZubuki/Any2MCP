@@ -10,10 +10,12 @@ import { resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { loadTools, type Capability } from '../capability.js'
 import { authorizedTools, isWrite, type Policy } from '../catalog.js'
+import { loadNativeSources } from '../native/index.js'
 import { bindings } from '../filter/profile.js'
 import { transportOptions } from '../client.js'
 import { VERSION } from '../version.js'
 import { planWorkflow, runWorkflow, workflowTool, type WorkflowPeer } from '../workflows/index.js'
+import { guardWrite } from './readback.js'
 import { assignTeam } from './contract.js'
 
 type Worker = { client: Client; expected: Capability[]; snapshot?: Tool[] }
@@ -41,14 +43,23 @@ async function inventory(worker: Worker) {
   worker.snapshot ??= structuredClone(tools)
   return tools
 }
-export async function teamRuntime(directory: string, policy: Policy, file: string) {
+export async function teamRuntime(
+  directory: string,
+  policy: Policy,
+  file: string,
+  proposed?: string,
+) {
   if (policy.readback?.length || policy.workflow?.length)
     throw new Error('TEAM_REQUIRES_BASE_TOOLS')
   const filterFiles = policy.allowFilter ?? []
   const filters = await bindings(filterFiles)
   const profiles = new Map([...filters.keys()].map((id, i) => [id, filterFiles[i]!]))
-  const allowed = authorizedTools(await loadTools(directory), policy, filters)
-  const team = await assignTeam(file, allowed, policy, profiles)
+  const nativeSources = await loadNativeSources(policy.allowNative ?? [])
+  const nativeFiles = new Map(
+    Array.from(nativeSources, ([digest, source]) => [digest, source.file]),
+  )
+  const allowed = authorizedTools(await loadTools(directory), policy, filters, nativeSources)
+  const team = await assignTeam(file, allowed, policy, profiles, nativeFiles, proposed)
   const server = new Server(
     { name: 'any2mcp-team', version: VERSION },
     { capabilities: { tools: {} } },
@@ -60,6 +71,7 @@ export async function teamRuntime(directory: string, policy: Policy, file: strin
   function roleConfig(name: string) {
     const member = team.members.get(name)
     if (!member) throw new Error('TEAM_UNKNOWN_ROLE')
+    if (team.readback && member.tools.some(isWrite)) throw new Error('TEAM_GUARDED_WRITER')
     return {
       mcpServers: { ['any2mcp_' + name]: transportOptions(resolve(directory), member.policy) },
     }
@@ -86,8 +98,14 @@ export async function teamRuntime(directory: string, policy: Policy, file: strin
         return worker.client.callTool({ name: params.name, arguments: params.arguments })
       },
     }
-    const published = await workflowTool(peer, team.name, team.workflow)
     const plan = await planWorkflow(peer, team.workflow)
+    const guard = await guardWrite(team, peer)
+    const published = guard
+      ? await workflowTool({ ...peer, listTools: guard.listTools }, team.name, guard.workflow)
+      : await workflowTool(peer, team.name, team.workflow)
+    if (guard)
+      published.description =
+        'Run the approved workflow, write only if absent and independently verify the final state. Do not repeat uncertain actions.'
     const review = {
       tool: team.name,
       revision: team.pin,
@@ -98,6 +116,7 @@ export async function teamRuntime(directory: string, policy: Policy, file: strin
         revision: member.policy.pin,
       })),
       ...plan,
+      ...(guard ? { readback: guard.review, outputs: guard.workflow.outputs } : {}),
       steps: plan.steps.map((s) => ({ ...s, role: team.assignments.get(s.tool) })),
     }
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [published] }))
@@ -108,6 +127,7 @@ export async function teamRuntime(directory: string, policy: Policy, file: strin
       if (busy) return error('TEAM_BUSY')
       busy = true
       try {
+        if (guard) return await guard.run(params.arguments ?? {})
         const result = await runWorkflow(peer, team.workflow, params.arguments ?? {})
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result) }],

@@ -15,6 +15,7 @@
 | [REA · Agent environments](https://github.com/morluto/rea/blob/main/docs/agent-environments.md) | 从录制生成 MCP 工具，本地状态或回放回答请求，记录不足时限制写入 | 将模拟验证和真实调用分别统计，拒绝把回放成功当成原应用执行成功 |
 | [REA · 环境评估](https://rea.tools/guides/rl-environments/) | 启动检查、任务得分和与原应用的一致性是不同问题 | 端到端测试由独立观察者读取真实目标状态 |
 | [LibreOffice 启动参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) 与 [过滤器表](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html) | 官方参数指定临时用户目录、输出目录和转换过滤器 | 结合安装目录的注册表和真实导出结果，按模块验证操作，运行时不接收可执行命令或文件路径 |
+| [Apple AppKit · NSControl.sendAction](https://developer.apple.com/documentation/appkit/nscontrol/sendaction%28_%3Ato%3A%29) | 通过控件和指定接收者执行目标动作 | 在独立进程对自有测试面板排列输入并逐个触发候选按钮，控件树也参与版本复查 |
 | [CLI-Anything · HARNESS](https://github.com/HKUDS/CLI-Anything/blob/main/cli-anything-plugin/HARNESS.md) | 分析软件、设计命令、包装实际后端、运行测试 | 保留真正的后端，把 MCP 与执行逻辑解耦 |
 | [Agent Process](https://github.com/InlineManual/agentprocess) | 参数化网页流程并交给支持 WebMCP 的助手复用 | 先做一个可解释的表单示范，用户明确选择成功信号 |
 | [Workflow Use](https://github.com/browser-use/workflow-use) | 录制、参数化、确定性执行与模型回退 | 学习与执行分离。写入失败后由人核对，不自动重放 |
@@ -30,6 +31,8 @@
 | [MCP Tools 当前版](https://modelcontextprotocol.io/specification/latest/server/tools) | 非幂等调用响应丢失后，重复调用可能再次产生副作用 | 运行时明确区分执行前拒绝、写入后结果未知与已确认 |
 | [WebMCP 草案](https://webmachinelearning.github.io/webmcp/) | 站点主动向浏览器代理提供业务动作 | 站点声明是未来的优先来源之一。首版使用通用 stdio MCP 接口 |
 | [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) | operationId、parameters 和响应 schema | 仅导入可完整解释的操作子集，拒绝静默忽略契约约束 |
+| [FastAPI 的响应模型](https://fastapi.tiangolo.com/tutorial/response-model/) | 通过响应类型生成接口文档并检查返回值 | 用同一软件的真实文档和实时结果检验编译器，区分文档可表达的内容与当前导入实现的支持范围 |
+| [JSON Server 1.0.0-beta.3](https://raw.githubusercontent.com/typicode/json-server/v1.0.0-beta.3/README.md) 与 [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) | 数字分页参数与 JSON 文档字段路径 | 从输入输出列对齐推断具名嵌套属性，分页参数由用户指定，页间检查主键和总量 |
 | [FastMCP · OpenAPI](https://gofastmcp.com/docs/integrations/openapi) | 从 OpenAPI 生成工具，支持选择和映射操作 | 完整的协议转换已有成熟路线。这里验证多来源统一表示及组合 |
 | [Playwright MCP](https://github.com/microsoft/playwright-mcp) 与 [BrowserMCP](https://github.com/jackwener/BrowserMCP) | 页面操作、可访问性结构和站点适配器 | 对外呈现命名任务，隐藏页面操作细节，避免把通用脚本执行暴露给客户端 |
 | [Playwright Locators](https://playwright.dev/docs/locators)、[Codegen](https://playwright.dev/docs/codegen) 和 [ARIA 快照](https://playwright.dev/docs/aria-snapshots) | 用户可见语义、生成动作、检查页面结构 | 名称与控件类型共同确定目标。控件重排可容忍，歧义或表单约束变化要停下 |

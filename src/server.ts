@@ -8,6 +8,9 @@ import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
 import { bindings, type Binding } from './filter/profile.js'
 import { runFilter } from './filter/index.js'
+import { loadNativeSources, runNative, describeNative, type NativeSource } from './native/index.js'
+import { describeSpec, runSpec } from './spec/index.js'
+import { describeJson, runJson } from './json/index.js'
 import { describeSearch, runSearch } from './search/index.js'
 import { describeTable, runTable } from './table/index.js'
 import { describeHelp, runHelp } from './help/index.js'
@@ -29,7 +32,12 @@ type Arguments = Record<string, string>
 type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string }>
 
 // Bind each reviewed declaration to a local implementation. The MCP layer is provider-agnostic.
-function bind(tool: Capability, write: Writer, filters: ReadonlyMap<string, Binding>) {
+function bind(
+  tool: Capability,
+  write: Writer,
+  filters: ReadonlyMap<string, Binding>,
+  native: ReadonlyMap<string, NativeSource>,
+) {
   const spec = tool.contract
   switch (spec.provider) {
     case 'filter':
@@ -43,6 +51,27 @@ function bind(tool: Capability, write: Writer, filters: ReadonlyMap<string, Bind
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runFilter(filters.get(spec.profileDigest), spec, input),
         failure: 'FILTER_FAILED: check the approved program, options, help and text input.',
+      }
+    case 'native':
+      return {
+        description: describeNative(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runNative(spec, input, native),
+        failure: 'NATIVE_FAILED: check the approved Swift source and panel.',
+      }
+    case 'spec':
+      return {
+        description: describeSpec(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runSpec(tool.origin, spec, input),
+        failure: 'SPEC_FAILED: check the declared GET arguments or response.',
+      }
+    case 'json':
+      return {
+        description: describeJson(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runJson(tool.origin + tool.path, spec, input),
+        failure: 'JSON_FAILED: check the local response and field mapping.',
       }
     case 'search':
       return {
@@ -143,9 +172,10 @@ export function createServer(
   tools: Capability[],
   policy: Policy,
   filters: ReadonlyMap<string, Binding> = new Map(),
+  native: ReadonlyMap<string, NativeSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy, filters)
+  const enabled = authorizedTools(tools, policy, filters, native)
   checkPin(policy.pin, catalogPin(enabled, policy.writeJournal))
   let shared: Promise<Browser> | undefined
   let busy = false
@@ -156,7 +186,7 @@ export function createServer(
   for (const tool of enabled) {
     const contract = tool.contract
     const read = !isWrite(tool)
-    const { description, outputSchema, execute, failure } = bind(tool, write, filters)
+    const { description, outputSchema, execute, failure } = bind(tool, write, filters, native)
     const journal = read ? undefined : policy.writeJournal
     if (
       journal !== undefined &&
@@ -247,6 +277,7 @@ export async function runtimeFor(directory: string, policy: Policy) {
     await loadTools(directory),
     policy,
     await bindings(policy.allowFilter ?? []),
+    await loadNativeSources(policy.allowNative ?? []),
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length ? compose(internal, policy.workflow) : internal

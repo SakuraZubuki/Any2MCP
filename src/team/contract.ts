@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Capability } from '../capability.js'
 import { identifier } from '../primitives.js'
 import { access, isWrite, type Policy } from '../catalog.js'
+import { observation } from '../readback/contract.js'
 import { workflowDefinition } from '../workflows/index.js'
 
 const key = z
@@ -27,6 +28,7 @@ const contract = z.strictObject({
     .record(identifier, role)
     .refine((r) => Object.keys(r).length >= 2 && Object.keys(r).length <= 8),
   workflow: workflowDefinition,
+  readback: observation.optional(),
 })
 const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex')
 export function catalogPin(tools: Capability[], journal?: string) {
@@ -42,7 +44,12 @@ export function checkPin(wanted: string | undefined, actual: string) {
     throw new Error('TEAM_REVISION_CHANGED: review the assigned tools and plan again.')
 }
 
-function restrict(tools: Capability[], policy: Policy, profiles: Map<string, string>): Policy {
+function restrict(
+  tools: Capability[],
+  policy: Policy,
+  profiles: Map<string, string>,
+  nativeFiles: Map<string, string>,
+): Policy {
   const names = tools.map((t) => t.name)
   const subset: Policy = {
     allowOrigin: [],
@@ -78,6 +85,13 @@ function restrict(tools: Capability[], policy: Policy, profiles: Map<string, str
       case '--allow-pandoc':
         subset.allowPandoc = true
         break
+      case '--allow-native': {
+        const file =
+          tool.contract.provider === 'native' && nativeFiles.get(tool.contract.sourceDigest)
+        if (!file) throw new Error('TEAM_MISSING_NATIVE_SOURCE')
+        add((subset.allowNative ??= []), file)
+        break
+      }
       case '--allow-filter': {
         const file =
           tool.contract.provider === 'filter' && profiles.get(tool.contract.profileDigest)
@@ -113,7 +127,16 @@ function transfers(workflow: Graph, assignments: Map<string, string>) {
   return incoming
 }
 
-export function draftTeam(file: string, raw: unknown, authorized: Capability[]) {
+function observerSources(rule: z.infer<typeof observation>, last: Graph['steps'][number]) {
+  const refs = Object.values(rule.lookup).map((arg) => {
+    const ref = last.args[arg]
+    if (typeof ref !== 'string') throw new Error('TEAM_READBACK_WIRING')
+    return ref
+  })
+  return new Set(refs)
+}
+
+export function draftTeam(file: string, raw: unknown, authorized: Capability[], check?: unknown) {
   const parsed = workflowDefinition.safeParse(raw)
   if (!parsed.success) throw new Error('TEAM_INVALID_WORKFLOW')
   const workflow = parsed.data
@@ -129,7 +152,14 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[]) 
     if (!tool) throw new Error('TEAM_MISSING_GRANT')
     if (tool.name === name) throw new Error('TEAM_UNUSED_OR_SHADOWED_TOOL')
     const effect = isWrite(tool) ? 'write' : 'read'
-    const key = JSON.stringify([effect, tool.contract.provider, tool.origin])
+    const c = tool.contract
+    const source =
+      c.provider === 'native'
+        ? c.sourceDigest
+        : c.provider === 'filter'
+          ? c.profileDigest
+          : tool.origin
+    const key = JSON.stringify([effect, c.provider, source])
     let owner = groups.get(key)
     if (!owner) {
       owner = effect + '_' + tool.contract.provider + '_' + (groups.size + 1)
@@ -142,7 +172,28 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[]) 
   if (groups.size < 2 || groups.size > 8) throw new Error('TEAM_REQUIRES_2_TO_8_GROUPS')
   for (const [owner, sources] of transfers(workflow, assignments))
     roles.get(owner)!.receives = [...sources]
-  return contract.parse({ version: 1, roles: Object.fromEntries(roles), workflow })
+  let readback
+  if (check !== undefined) {
+    const last = workflow.steps.at(-1)!
+    const rule = observation
+      .extend({ version: z.literal(1), action: z.literal(last.tool) })
+      .safeParse(check)
+    if (!rule.success || !last.write) throw new Error('TEAM_READBACK_WIRING')
+    const { version, action, ...observationRule } = rule.data
+    readback = observationRule
+    if (groups.size >= 8 || assignments.has(readback.observer))
+      throw new Error('TEAM_READBACK_SEPARATION')
+    roles.set('checker', {
+      tools: [readback.observer],
+      receives: [...observerSources(readback, last)],
+    })
+  }
+  return contract.parse({
+    version: 1,
+    roles: Object.fromEntries(roles),
+    workflow,
+    ...(readback ? { readback } : {}),
+  })
 }
 
 export async function assignTeam(
@@ -150,8 +201,10 @@ export async function assignTeam(
   authorized: Capability[],
   policy: Policy,
   profiles: Map<string, string>,
+  nativeFiles = new Map<string, string>(),
+  proposed?: string,
 ) {
-  const raw = await readFile(file, 'utf8')
+  const raw = proposed ?? (await readFile(file, 'utf8'))
   let data: unknown
   try {
     data = JSON.parse(raw, (key, value) => {
@@ -164,12 +217,17 @@ export async function assignTeam(
   const parsed = contract.safeParse(data)
   const name = basename(file, '.json').replaceAll('-', '_')
   if (!parsed.success || !identifier.safeParse(name).success) throw new Error('TEAM_INVALID')
-  const { workflow, roles } = parsed.data
+  const { workflow, roles, readback } = parsed.data
   const revision = hash([name, parsed.data])
   const allowed = new Map(authorized.map((t) => [t.name, t]))
   const assignments = new Map<string, string>()
   const members = new Map<string, { tools: Capability[]; receives: string[]; policy: Policy }>()
   const used = new Set(workflow.steps.map((s) => s.tool))
+  if (readback) {
+    if (!policy.writeJournal?.trim()) throw new Error('TEAM_READBACK_REQUIRES_JOURNAL')
+    if (used.has(readback.observer)) throw new Error('TEAM_READBACK_SEPARATION')
+    used.add(readback.observer)
+  }
   for (const [owner, role] of Object.entries(roles)) {
     const tools = role.tools.map((tool) => {
       if (assignments.has(tool)) throw new Error('TEAM_DUPLICATE_ASSIGNMENT')
@@ -182,11 +240,38 @@ export async function assignTeam(
     members.set(owner, {
       tools,
       receives: role.receives,
-      policy: restrict(tools, policy, profiles),
+      policy: restrict(tools, policy, profiles, nativeFiles),
     })
   }
   if (assignments.size !== used.size) throw new Error('TEAM_UNASSIGNED_TOOL')
   const incoming = transfers(workflow, assignments)
+  if (readback) {
+    const last = workflow.steps.at(-1)!
+    const observer = assignments.get(readback.observer)!
+    const writer = assignments.get(last.tool)!
+    if (
+      !last.write ||
+      !isWrite(allowed.get(last.tool)!) ||
+      isWrite(allowed.get(readback.observer)!) ||
+      members.size < 3 ||
+      members.get(observer)!.tools.length !== 1 ||
+      members.get(writer)!.tools.length !== 1
+    )
+      throw new Error('TEAM_READBACK_SEPARATION')
+    if (
+      last.args.requestId !== 'input.requestId' ||
+      workflow.outputs.delivery !== last.id + '.delivery' ||
+      Object.values(workflow.outputs).some((ref) => !ref.startsWith(last.id + '.'))
+    )
+      throw new Error('TEAM_READBACK_WIRING')
+    for (const step of workflow.steps)
+      for (const [arg, ref] of Object.entries(step.args))
+        if (ref === 'input.requestId' && (step !== last || arg !== 'requestId'))
+          throw new Error('TEAM_READBACK_WIRING')
+    // Only key fields cross into the observer. The coordinator compares all
+    // other expected fields locally against what the observer actually found.
+    incoming.set(observer, observerSources(readback, last))
+  }
   for (const [owner, { receives }] of members) {
     const actual = incoming.get(owner)
     if (!actual || actual.size !== receives.length || !receives.every((ref) => actual.has(ref)))
@@ -198,5 +283,7 @@ export async function assignTeam(
     policy.writeJournal !== undefined,
   ])
   checkPin(policy.pin, pin)
-  return { name, pin, members, workflow, assignments }
+  return { name, pin, members, workflow, assignments, readback }
 }
+
+export type Team = Awaited<ReturnType<typeof assignTeam>>

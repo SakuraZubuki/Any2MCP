@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "roles": {
+    "editor": { "tools": ["make_title"], "receives": ["input.topic"] },
+    "writer": {
+      "tools": ["schedule"],
+      "receives": ["lookup.title", "input.speaker", "input.track", "input.requestId"]
+    },
+    "checker": { "tools": ["find_session"], "receives": ["lookup.title"] }
+  },
+  "workflow": {
+    "version": 1,
+    "inputs": {
+      "topic": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "speaker": { "type": "string", "minLength": 1, "maxLength": 40 },
+      "track": { "type": "string", "enum": ["design", "systems", "research"] },
+      "requestId": { "type": "string", "minLength": 16, "maxLength": 128 }
+    },
+    "steps": [
+      { "id": "lookup", "tool": "make_title", "args": { "topic": "input.topic" } },
+      {
+        "id": "save",
+        "tool": "schedule",
+        "write": true,
+        "args": {
+          "title": "lookup.title",
+          "owner": "input.speaker",
+          "track": "input.track",
+          "requestId": "input.requestId"
+        }
+      }
+    ],
+    "outputs": { "confirmed": "save.confirmed", "delivery": "save.delivery" }
+  },
+  "readback": {
+    "observer": "find_session",
+    "lookup": { "session": "title" },
+    "presence": { "field": "state", "present": "found", "absent": "missing" },
+    "match": { "title": "title", "presenter": "owner", "track": "track" }
+  }
+}

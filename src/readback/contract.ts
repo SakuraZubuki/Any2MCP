@@ -1,9 +1,8 @@
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
 import { compatible, intersect, shape } from '../workflows/contracts.js'
-import { workflowTool } from '../workflows/index.js'
+import { workflowTool, type WorkflowPeer } from '../workflows/index.js'
 
 // An inline action goes through the full workflow compiler below. Inspect only
 // the wiring needed to keep the journal requestId out of other tools.
@@ -25,16 +24,18 @@ const mapping = z
     return keys.length > 0 && keys.length <= 64 && new Set(keys).size === keys.length
   })
 const marker = z.union([z.string().min(1).max(64), z.boolean()])
-const definition = z.strictObject({
-  version: z.literal(1),
-  action: z.union([identifier, graph]),
+export const observation = z.strictObject({
   observer: identifier,
   lookup: mapping,
   match: mapping,
   presence: z.strictObject({ field: identifier, present: marker, absent: marker }),
 })
-export async function snapshot(client: Client) {
-  // The private, in-process Any2MCP catalog is always one complete page.
+const definition = observation.extend({
+  version: z.literal(1),
+  action: z.union([identifier, graph]),
+})
+export async function snapshot(client: WorkflowPeer) {
+  // The private Any2MCP catalog is always one complete page.
   const page = await client.listTools()
   const tools = new Map(page.tools.map((tool) => [tool.name, tool]))
   if (page.nextCursor !== undefined || tools.size !== page.tools.length)
@@ -47,7 +48,7 @@ function requireContract(condition: unknown): asserts condition {
 }
 
 export async function compile(
-  client: Client,
+  client: WorkflowPeer,
   tools: Map<string, Tool>,
   name: string,
   raw: unknown,

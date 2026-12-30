@@ -7,6 +7,7 @@ export interface Policy {
   allowPandoc?: boolean
   allowPack?: string[]
   allowHelp?: string[]
+  allowNative?: string[]
   allowFilter?: string[]
   allowDesktop?: string[]
   writeJournal?: string
@@ -20,6 +21,8 @@ export interface Policy {
 export function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'native':
+      return { flag: '--allow-native', value: 'REVIEWED_SWIFT_FILE' } as const
     case 'filter':
       return { flag: '--allow-filter', value: 'REVIEWED_PROFILE_FILE' } as const
     case 'help':
@@ -35,6 +38,8 @@ export function access(tool: Capability) {
     case 'journey':
     case 'form':
     case 'flow':
+    case 'spec':
+    case 'json':
     case 'search':
     case 'table':
     case 'openapi':
@@ -52,6 +57,7 @@ export function authorizedTools(
   tools: Capability[],
   policy: Policy,
   filters: ReadonlyMap<string, { programDigest: string }> = new Map(),
+  native: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -63,6 +69,11 @@ export function authorizedTools(
       switch (grant.flag) {
         case '--allow-pack':
           return policy.allowPack?.includes(grant.value)
+        case '--allow-native':
+          return (
+            t.contract.provider === 'native' &&
+            native.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
+          )
         case '--allow-filter':
           return (
             t.contract.provider === 'filter' &&
@@ -119,6 +130,8 @@ export function catalog(tools: Capability[], query = '') {
         outputs,
         source: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
+        ...(c.provider === 'native' ? { sourceDigest: c.sourceDigest } : {}),
+        ...(c.provider === 'spec' ? { documentDigest: c.source.documentDigest } : {}),
         ...(c.provider === 'filter' ? { profileDigest: c.profileDigest } : {}),
         ...(c.provider === 'openapi' && c.rea ? { rea: c.rea } : {}),
         args,

@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.6 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.7 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -27,6 +27,23 @@ npm run demo
 ```
 
 若要在仓库之外使用 CLI，可运行 `npm run pack:local` 生成私有安装包，或用 `npm run test:package` 做一次隔离安装、调用与验证。安装包包含运行时及 macOS 示例助手，不包含个人清单、请求日志或本机程序。详见[安装指南](docs/installation.md)。
+
+## 把接口查询和原生应用合成一个工具
+
+例如只告诉系统目标是计算剩余库存，并提供货位 `aisle` 和预留量 `held`。生成的 MCP 工具 `available_stock` 能自己查库存，再把数量交给另一个角色操作原生计算面板。实际步骤见[库存实验](examples/stock.mjs)。
+
+1. 从两组查询及预期结果推断 JSON 查询参数和嵌套字段，留出一组复验。`npm run json` 单独验证分页、多条与空结果。[JSON 学习](docs/json.md)
+2. 在受信任的 AppKit 测试面板上尝试输入框顺序、按钮与输出框的 8 种组合，验证唯一匹配路径。[原生控件学习](docs/native.md)
+3. `suggest` 按字段和约束连线，`draft-team` 推导分工与交接，`config --team` 绑定版本。通过客户端用 20 个新货位逐一调用，对照独立计算结果。零匹配和多匹配都会停止。
+
+完整实验要求 macOS、图形会话、Swift 和 macOS SDK。先检查 [StockDesk.swift](examples/native/StockDesk.swift)，再执行 `npm run stock`。学习会在当前用户权限下编译源文件并触发候选按钮。只使用已审阅、仅做纯计算的测试面板。
+
+| 可选实验 | 实际操作 |
+| --- | --- |
+| `npm run spec` | 将 FastAPI 生成的 OpenAPI 文档导入，连接本地响应示例，按展品编号查询，再用其展馆字段调用另一个工具 |
+| `npm run benchmark:api` | 使用 uv 和 Python 3.12 临时启动真实 FastAPI 服务。按文档导入两项 GET，再对导入器未支持的第三项数组查询使用样例学习，逐项验证。[复现说明](docs/spec.md) |
+| `npm run native` | 在两种 AppKit 布局上学习大小写转换和库存计算。参见[源码与运行边界](docs/native.md) |
+| `npm run team-readback` | 标题生成、日程写入与独立查询由三个 MCP 进程负责。跨客户端重复请求只写入一次。[团队回读](docs/teams.md) |
 
 ## 从未专门适配的程序和网站学习
 
@@ -163,20 +180,23 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
-| OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
+| [示例 JSON 查询](docs/json.md) | 用户指定的 GET 地址、参数别名、嵌套字段、列表和数字分页 | 需要多组变化样例和独立复验，明确页长与行键，最多 100 条，序列化输出上限 4096 字符 |
+| [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |
+| 原生测试面板 | 学习 Swift AppKit 控件间的输入顺序、动作和读数 | 需提供并逐次批准测试源码，不访问其他应用或既有窗口 |
+| 原有 OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |
 | 多步网页 | 从 1 至 8 次示范对齐文本、下拉选择、按钮和回车 | 同一文档，最后一次动作最多一个 POST，结果是一个可唯一匹配的文本值 |
 | 本机工具包 | 以 20 个程序的 42 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
 | CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | `learn-help` 对未知程序只列候选，纯文本程序可进一步做样例学习 |
 | 文本程序 | 选项草案、样例学习和独立复验，无需为程序编写专用模块 | 只允许可信程序及人工审阅的有限选项组合，标准输入输出，不提供系统沙箱 |
-| 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | 外部应用只读元数据，真实按钮调用限 MeasureDesk 示例 |
+| 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | `learn-desktop` 只对 MeasureDesk 操作按钮，外部应用只读元数据。自有测试面板使用 `learn-native` |
 | 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
 
 网页和 API 仅接受自己拥有或明确获准操作的本地测试应用，地址限定为 `http://127.0.0.1:端口`，端口至少 1024。不要使用敏感数据。项目不会读取现有浏览器档案，也不支持任意网站登录、任意桌面软件控制或自动安装外部分析引擎。
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID，用 `--allow-office` 开放已验证的 LibreOffice 操作。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID，用 `--allow-native` 提供审核过的 Swift 源码，用 `--allow-office` 开放已验证的 LibreOffice 操作。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - `--readback` 将目标写入和另一个只读查询包装为一个工具。首次提交前先确认主键不存在，提交后再比对指定字段。存在冲突时不会覆盖已有记录。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。可在服务启用 `--write-journal`，为重试复用同一个 `requestId`。日志无法覆盖其他客户端独立发起的写入或撤销已经发生的操作。

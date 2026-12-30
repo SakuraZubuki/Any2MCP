@@ -21,6 +21,7 @@ export function transportOptions(directory: string, policy: Policy) {
       'serve',
       '--tools',
       directory,
+      ...(policy.allowNative ?? []).flatMap((file) => ['--allow-native', resolve(file)]),
       ...(policy.allowFilter ?? []).flatMap((file) => ['--allow-filter', resolve(file)]),
       ...(policy.team !== undefined ? ['--team', resolve(policy.team)] : []),
       ...(policy.pin !== undefined ? ['--pin', policy.pin] : []),

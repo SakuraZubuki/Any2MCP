@@ -10,7 +10,7 @@ import { requestField } from '../journal.js'
 import type { createServer } from '../server.js'
 import { VERSION } from '../version.js'
 import { checkValues, compatible } from '../workflows/contracts.js'
-import { runWorkflow } from '../workflows/index.js'
+import { runWorkflow, type WorkflowPeer } from '../workflows/index.js'
 import { compile, snapshot, type Plan } from './contract.js'
 
 type Data = Record<string, unknown>
@@ -26,7 +26,12 @@ function result(status: string, confirmation: string) {
   }
 }
 
-async function execute(client: Client, plan: Plan, input: Data, unchanged: () => Promise<boolean>) {
+export async function executeReadback(
+  client: WorkflowPeer,
+  plan: Plan,
+  input: Data,
+  unchanged: (phase: 'before' | 'write' | 'after') => Promise<boolean>,
+) {
   const { action, observer, presence, match, keys, record } = plan
   const pairs = Object.entries(match)
   if (!checkValues(plan.inputs, input)) return error('READBACK_INVALID_INPUT')
@@ -50,8 +55,8 @@ async function execute(client: Client, plan: Plan, input: Data, unchanged: () =>
   )
     return error('READBACK_INVALID_INPUT')
 
-  async function observe() {
-    if (!(await unchanged())) return 'unknown'
+  async function observe(phase: 'before' | 'after') {
+    if (!(await unchanged(phase))) return 'unknown'
     const row = await call(client, observer, args).catch(() => undefined)
     if (!row || !checkValues(record, row)) return 'unknown'
     if (pairs.some(([field, source]) => keys.has(source) && row[field] !== input[source]))
@@ -65,10 +70,10 @@ async function execute(client: Client, plan: Plan, input: Data, unchanged: () =>
       ? 'absent'
       : 'unknown'
   }
-  const before = await observe()
+  const before = await observe('before')
   if (before === 'match') return result('already_present', 'not_called')
   if (before === 'conflict') return error('READBACK_CONFLICT')
-  if (before !== 'absent' || !(await unchanged())) return error('READBACK_UNAVAILABLE')
+  if (before !== 'absent' || !(await unchanged('write'))) return error('READBACK_UNAVAILABLE')
 
   // Exactly one attempt. Loss of acknowledgement still requires a fresh,
   // independent observation. Never infer failure or absence from an exception.
@@ -86,7 +91,7 @@ async function execute(client: Client, plan: Plan, input: Data, unchanged: () =>
   } catch {
     // The action may have reached its destination. Do not forward private errors.
   }
-  if ((await observe()) !== 'match')
+  if ((await observe('after')) !== 'match')
     return error(
       'READBACK_UNCERTAIN: confirmation=' + confirmation + '. Inspect the target before retrying.',
     )
@@ -139,7 +144,7 @@ export async function createReadbackRuntime(
       if (busy) return error('READBACK_BUSY')
       busy = true
       try {
-        return await execute(client, plan, params.arguments ?? {}, unchanged)
+        return await executeReadback(client, plan, params.arguments ?? {}, unchanged)
       } catch {
         return error('READBACK_UNCERTAIN: inspect the target before retrying.')
       } finally {

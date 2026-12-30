@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "pagination": {
+    "page": "_page",
+    "perPage": "_per_page",
+    "size": 2,
+    "maxPages": 5,
+    "pages": "/pages",
+    "total": "/items",
+    "key": "/id"
+  },
+  "examples": [
+    {
+      "input": { "aisle": "East" },
+      "query": { "bin": "East" },
+      "output": [
+        { "label": "Pencil", "stock": 12 },
+        { "label": "Pen", "stock": 7 },
+        { "label": "Ruler", "stock": 0 }
+      ]
+    },
+    {
+      "input": { "aisle": "West" },
+      "query": { "bin": "West" },
+      "output": [
+        { "label": "Envelope", "stock": 4 },
+        { "label": "Paper", "stock": 19 }
+      ]
+    },
+    {
+      "input": { "aisle": "South" },
+      "query": { "bin": "South" },
+      "output": [{ "label": "Scissors", "stock": 3 }]
+    }
+  ]
+}
