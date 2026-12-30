@@ -13,6 +13,10 @@ import { describeTable, runTable } from './table/index.js'
 import { describeHelp, runHelp } from './help/index.js'
 import { ExecutionFailure, launch, submit } from './browser.js'
 import { journalWrite, requestField } from './journal.js'
+import { teamRuntime } from './team/index.js'
+import { checkPin, catalogPin } from './team/contract.js'
+import { describeJourney, runJourney } from './journey/index.js'
+import { describeOffice, runOffice } from './office/index.js'
 import { replayFlow } from './flow.js'
 import { describePack, runPack } from './toolpacks/index.js'
 import { describeDesktop, runDesktop } from './desktop/index.js'
@@ -104,6 +108,20 @@ function bind(tool: Capability, write: Writer, filters: ReadonlyMap<string, Bind
         execute: (input: Arguments) => write(tool, input),
         failure: 'PRECONDITION_FAILED: unable to prepare browser.',
       }
+    case 'office':
+      return {
+        description: describeOffice(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runOffice(spec, input),
+        failure: 'OFFICE_FAILED: check the local LibreOffice installation and input.',
+      }
+    case 'journey':
+      return {
+        description: describeJourney(spec),
+        outputSchema: z.strictObject({ confirmed: z.string() }),
+        execute: (input: Arguments) => write(tool, input),
+        failure: 'PRECONDITION_FAILED: unable to prepare browser.',
+      }
     case 'form':
       return {
         description:
@@ -128,6 +146,7 @@ export function createServer(
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
   const enabled = authorizedTools(tools, policy, filters)
+  checkPin(policy.pin, catalogPin(enabled, policy.writeJournal))
   let shared: Promise<Browser> | undefined
   let busy = false
   let count = 0
@@ -206,11 +225,13 @@ export function createServer(
         shared = undefined
         throw e
       })
-      return await (tool.contract.provider === 'flow' ? replayFlow : submit)(
-        await shared,
-        tool,
-        input,
-      )
+      return await (
+        tool.contract.provider === 'journey'
+          ? runJourney
+          : tool.contract.provider === 'flow'
+            ? replayFlow
+            : submit
+      )(await shared, tool, input)
     } finally {
       busy = false
     }
@@ -219,6 +240,7 @@ export function createServer(
 }
 
 export async function runtimeFor(directory: string, policy: Policy) {
+  if (policy.team !== undefined) return teamRuntime(directory, policy, policy.team)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
   const internal = createServer(

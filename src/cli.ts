@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+import { draftTeam, catalogPin } from './team/contract.js'
+import { teamRuntime } from './team/index.js'
+import { discoverJourney } from './journey/index.js'
+import { discoverOffice } from './office/index.js'
+import { repairTools } from './repair/index.js'
 import { VERSION } from './version.js'
 import { dirname, resolve } from 'node:path'
 import { Command } from 'commander'
@@ -71,6 +76,9 @@ const runtime = (name: string) =>
     .option('--workflow <file>', 'expose only these workflows as MCP tools (repeatable)', add, [])
     .option('--allow-pack <pack>', 'grant a verified local program (repeatable)', add, [])
     .option('--allow-desktop <app>', 'grant an exact desktop application ID (repeatable)', add, [])
+    .option('--team <file>', 'publish only this role-separated workflow')
+    .option('--pin <digest>', 'require this reviewed team or base catalog revision')
+    .option('--allow-office', 'enable verified local LibreOffice conversions and statistics')
     .option('--allow-pandoc', 'enable the local Pandoc text provider')
     .option('--allow-origin <origin>', 'allow one exact loopback origin (repeatable)', add, [])
     .option('--allow-write <name>', 'enable one learned write tool (repeatable)', add, [])
@@ -95,7 +103,27 @@ program
     'Verify installed CLI recipes, JSON help and Pandoc. Write a fresh catalog without grants.',
   )
   .requiredOption('--out <directory>', 'new manifest directory')
-  .action(async (o) => console.log(JSON.stringify(await learnKit(o.out), null, 2)))
+  .option('--with-office', 'also verify local Writer and Calc through temporary profiles')
+  .action(async (o) => console.log(JSON.stringify(await learnKit(o.out, o.withOffice), null, 2)))
+cmd('teach-journey <url>')
+  .description('Teach a local form with a GET review page, one POST and a visible receipt.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>', 'JSON array of 2 to 6 distinct examples')
+  .requiredOption('--confirm-write', 'allow one real submission per teaching example')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const examples = JSON.parse(await readFile(o.examples, 'utf8'))
+    const spec = await discoverJourney(url, { examples })
+    console.log(await saveTool(o.tools, learned({ name: o.name, ...spec })))
+  })
+cmd('learn-office')
+  .description('Verify local LibreOffice filters with disposable profiles and sample data.')
+  .action(async (o) => {
+    const { tools, report } = await discoverOffice()
+    const files = await install(o.tools, tools.map(fromLocalTool))
+    console.log(JSON.stringify({ report, files }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
 cmd('learn-search <url>')
   .description('Learn a cross-page local GET search from two queries and the visible result table.')
   .requiredOption('--name <name>')
@@ -264,13 +292,71 @@ cmd('promote <candidate>')
 cmd('inspect')
   .description('Validate declarations and show the evidence and contracts.')
   .action(async (o) => console.log(JSON.stringify(await loadTools(o.tools), null, 2)))
+runtime('repair <request>')
+  .description(
+    'Relearn visible lookup labels in a new catalog after matching independent examples.',
+  )
+  .requiredOption('--out <directory>', 'a fresh candidate directory')
+  .action(async (file, o) => {
+    if (o.team || o.pin || o.readback.length || o.workflow.length)
+      throw new Error('REPAIR_REQUIRES_BASE_TOOLS')
+    const request = JSON.parse(await readFile(file, 'utf8'))
+    console.log(JSON.stringify(await repairTools(o.tools, request, o.out, o), null, 2))
+  })
+runtime('draft-team <file>')
+  .description(
+    'Derive role assignments and handoffs from an approved workflow by provider, origin and effect.',
+  )
+  .requiredOption('--out <file>', 'new team file outside the manifest directory')
+  .action(async (file, o) => {
+    if (o.team !== undefined || o.pin !== undefined || o.readback.length || o.workflow.length)
+      throw new Error('TEAM_REQUIRES_BASE_TOOLS')
+    await checkDestination(o.out, o.tools)
+    const allowed = authorizedTools(await loadTools(o.tools), o, await bindings(o.allowFilter))
+    const team = draftTeam(o.out, JSON.parse(await readFile(file, 'utf8')), allowed)
+    const plan = await withClient(
+      o.tools,
+      { ...o, pin: catalogPin(allowed, o.writeJournal) },
+      (client) => planWorkflow(client, team.workflow),
+    )
+    await writeFile(o.out, JSON.stringify(team, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    console.log(JSON.stringify({ authorization: 'none', roles: team.roles, ...plan }, null, 2))
+  })
+runtime('team-plan <file>')
+  .description('Review owners, field transfers and tool revisions without running the workflow.')
+  .action(async (file, o) => {
+    if (o.team !== undefined) throw new Error('Specify a single team file')
+    const team = await teamRuntime(o.tools, o, file)
+    try {
+      console.log(JSON.stringify(team.review, null, 2))
+    } finally {
+      await team.server.close().finally(team.stop)
+    }
+  })
+runtime('agent-config <file>')
+  .description('Generate a direct MCP configuration for one reviewed role.')
+  .requiredOption('--role <name>')
+  .action(async (file, o) => {
+    if (o.team !== undefined) throw new Error('Specify a single team file')
+    const team = await teamRuntime(o.tools, o, file)
+    try {
+      console.log(JSON.stringify(team.roleConfig(o.role), null, 2))
+    } finally {
+      await team.server.close().finally(team.stop)
+    }
+  })
 runtime('config')
   .description('Generate a local MCP client configuration with absolute paths.')
   .action(async (o) => {
-    const { server, stop } = await runtimeFor(o.tools, o)
-    await server.close().finally(stop)
+    const instance = await runtimeFor(o.tools, o)
+    await instance.server.close().finally(instance.stop)
+    const options = 'pin' in instance ? { ...o, pin: instance.pin } : o
     console.log(
-      JSON.stringify({ mcpServers: { any2mcp: transportOptions(resolve(o.tools), o) } }, null, 2),
+      JSON.stringify(
+        { mcpServers: { any2mcp: transportOptions(resolve(o.tools), options) } },
+        null,
+        2,
+      ),
     )
   })
 runtime('serve')
@@ -327,7 +413,8 @@ runtime('synthesize <file>')
   .description('Infer a text pipeline from examples by testing authorized local operations.')
   .requiredOption('--out <file>', 'new workflow file outside the manifest directory')
   .action(async (file, o) => {
-    if (o.readback.length || o.workflow.length) throw new Error('SYNTHESIS_REQUIRES_BASE_TOOLS')
+    if (o.team !== undefined || o.readback.length || o.workflow.length)
+      throw new Error('SYNTHESIS_REQUIRES_BASE_TOOLS')
     await checkDestination(o.out, o.tools)
     const request = JSON.parse(await readFile(file, 'utf8'))
     const allowed = authorizedTools(await loadTools(o.tools), o, await bindings(o.allowFilter))

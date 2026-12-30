@@ -17,8 +17,9 @@ node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
 | [固定工具包](toolpacks.md) | 20 个程序，42 项 | `--allow-pack sort` 等 |
 | [帮助文本与样例](help.md) | jq 7 项，Python json.tool 6 项 | `--allow-help jq` 或 `--allow-help python_json` |
 | [Pandoc](../src/pandoc.ts) | 4 项文档转纯文本 | `--allow-pandoc` |
+| [可选 LibreOffice](office.md) | Writer 与 Calc 共 4 项 | `--allow-office` |
 
-这次在 macOS 上共得到 59 份清单，涉及 22 个不同程序。jq 同时参加两条发现路径，压缩和排序等功能有重叠。前缀 `help_` 代表有帮助文本行号和摘要的路径，便于比较学习结果。用同一个 MCP 进程换输入调用全部工具的测试见 [kit.test.mjs](../test/kit.test.mjs)。
+在 macOS 上默认得到 59 份清单，涉及 22 个不同程序。添加 `--with-office` 后验证了 23 个程序的 63 个操作条目。jq 同时参加两条发现路径，压缩和排序等功能有重叠。前缀 `help_` 代表有帮助文本行号和摘要的路径，便于比较学习结果。用同一个 MCP 进程换输入调用全部工具的测试见 [kit.test.mjs](../test/kit.test.mjs)。
 
 ## 只开放一个工具
 

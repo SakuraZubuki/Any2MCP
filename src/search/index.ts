@@ -45,11 +45,16 @@ export const searchContract = formShape
     provider: z.literal('search'),
     caption: title,
     columns: z.array(column).min(1).max(14),
+    headings: z.array(title).min(1).max(14).optional(),
     outputs: z.array(field).min(3).max(16),
   })
   .refine((c) => {
     const headers = c.columns.map((v) => v.header)
     return (
+      (!c.headings ||
+        (c.headings.length === headers.length &&
+          new Set(c.headings.map((v) => v.normalize('NFKC').toLowerCase())).size ===
+            headers.length)) &&
       new Set(headers.map((v) => v.normalize('NFKC').toLowerCase())).size === headers.length &&
       same(c.columns, aliases(headers)) &&
       same(c.outputs, outputs(c.columns))
@@ -106,7 +111,7 @@ async function observe(
     if (!parsed.success) throw new SearchFailure('SEARCH_FORM')
     const shape = parsed.data
     if (expected) {
-      const { provider, caption, columns, outputs, ...initial } = expected
+      const { provider, caption, columns, headings, outputs, ...initial } = expected
       if (!same(shape, initial)) throw new SearchFailure('SEARCH_FORM_DRIFT')
     }
     for (const item of examples ?? [input]) validate(item, shape.inputs)
@@ -128,11 +133,12 @@ async function observe(
     const result = await page.evaluate(observeSearch, { phase: 'results' as const })
     if (result.kind !== 'results')
       throw new SearchFailure(result.kind === 'error' ? result.code : 'SEARCH_RESULTS')
-    const columns = aliases(result.headings)
+    const columns = expected?.headings ? expected.columns : aliases(result.headings)
     const spec = searchContract.safeParse({
       provider: 'search',
       ...shape,
       caption: result.caption,
+      ...(expected?.headings ? { headings: result.headings } : {}),
       columns,
       outputs: outputs(columns),
     })

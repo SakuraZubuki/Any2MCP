@@ -1,6 +1,7 @@
 import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fromLocalTool, loadTools, saveTool, type Capability } from './capability.js'
+import { discoverOffice } from './office/index.js'
 import { discoverPacks } from './toolpacks/index.js'
 import { discoverPandoc } from './pandoc.js'
 import { discoverHelp } from './help/index.js'
@@ -27,7 +28,7 @@ async function fromLocalHelp(program: Program) {
 
 // No shells, program names or executable arguments are derived from help text.
 // Missing providers are reported, but a write error must never leave a partial kit.
-export async function learnKit(destination: string) {
+export async function learnKit(destination: string, withOffice = false) {
   const target = resolve(destination)
   const parent = dirname(target)
   const existing = await lstat(target).catch((e) => {
@@ -45,6 +46,8 @@ export async function learnKit(destination: string) {
   }
   const pandoc = await discoverPandoc().catch(() => [])
   tools.push(...pandoc)
+  const office = withOffice ? await discoverOffice() : undefined
+  if (office) tools.push(...office.tools.map(fromLocalTool))
   if (!tools.length)
     throw new Error('NO_VERIFIED_TOOLS: check installed CLI programs and local samples.')
   await mkdir(parent, { recursive: true, mode: 0o700 })
@@ -64,6 +67,7 @@ export async function learnKit(destination: string) {
       authorization: 'none',
       packs: report.packs,
       help,
+      ...(office ? { office: office.report } : {}),
       pandoc: {
         verified: pandoc.length,
         status: pandoc.length ? 'verified' : 'unavailable-or-failed',

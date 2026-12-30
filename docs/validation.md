@@ -1,5 +1,20 @@
 # 验证记录
 
+## v0.6
+
+本机为 macOS arm64，使用 Node 20.20.2、Chrome 和 LibreOfficeDev 26.8.0.0.alpha0。`npm run check` 通过，`npm test` 报告 190 项通过、0 项失败和 0 项跳过，计数含父测试。
+
+| 实验 | 实测结果 | 复现 |
+| --- | --- | --- |
+| [角色协作](teams.md) | 可从依赖图生成分工。检索角色只有标题工具，无法调用写入。组合工具跨进程写入两条新笔记，第三次请求复用历史确认。确认丢失、授权缺失、字段错配和版本变化分别测试 | `npm run team` 与[测试](../test/team.test.mjs) |
+| [跨页预约](journey.md) | 从两次真实提交学出回执对应的 `title`。两个客户端使用同一个新请求编号，预约系统仅新增一项。拒绝隐藏字段、预览错位、跨源及目标变化 | `npm run journey` 与[测试](../test/journey.test.mjs) |
+| [网页读取修复](repair.md) | 复查两个工具，每项用两组训练数据和一组保留样本重放。生成两项待审核改动，旧字段名保持不变，原工具目录不变。留出值不符时整批失败 | `npm run repair` 与[测试](../test/repair.test.mjs) |
+| [办公软件](office.md) | Writer 和 Calc 共 4 项通过。用新数据验证文本统计、HTML 片段和 TSV 转 CSV。单元格文本逐项核对，词数和页数仅检查合理范围 | `npm run office` 与[测试](../test/office.test.mjs) |
+| [整包生成](kit.md) | `learn-kit --with-office` 在本机生成 42 项固定工具、13 项帮助发现、4 项 Pandoc 和 4 项 LibreOffice，共 63 个可调用条目，换输入逐项通过同一 MCP 进程核验 | [整包测试](../test/kit.test.mjs) |
+| 独立安装 | 临时项目安装后默认发现 59 项，生成两个角色并执行去重统计，合成数值排序流程。另在本机独立安装后验证扩展目录、Calc、原生 MeasureDesk 和网页查表 | `npm run test:package` 与[安装指南](installation.md) |
+
+角色协作测试使用官方 SDK 客户端和确定性调度，各进程共享操作系统用户。跨页教学在专用示例站进行，写入会真实发生。LibreOffice 通过公开的命令行过滤器执行，本次未验证 Linux 和其他发行版。
+
 ## v0.5
 
 在 macOS arm64、Node 20.20.2 和本机 Chrome 上复测。`npm run check` 通过，`npm test` 报告 173 项通过、0 项失败和 0 项跳过，包含父测试。新增 31 项。CLI 转换与浏览器交互均在本机真实执行。

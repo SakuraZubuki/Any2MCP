@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "roles": {
+    "researcher": {
+      "tools": ["make_title"],
+      "receives": ["input.topic"]
+    },
+    "writer": {
+      "tools": ["save_note"],
+      "receives": ["lookup.title", "input.requestId"]
+    }
+  },
+  "workflow": {
+    "version": 1,
+    "inputs": {
+      "topic": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 16,
+        "maxLength": 128
+      }
+    },
+    "steps": [
+      {
+        "id": "lookup",
+        "tool": "make_title",
+        "args": {
+          "topic": "input.topic"
+        }
+      },
+      {
+        "id": "save",
+        "tool": "save_note",
+        "args": {
+          "title": "lookup.title",
+          "requestId": "input.requestId"
+        },
+        "write": true
+      }
+    ],
+    "outputs": {
+      "confirmed": "save.confirmed",
+      "delivery": "save.delivery"
+    }
+  }
+}

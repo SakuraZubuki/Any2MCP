@@ -10,6 +10,8 @@ import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
 import { searchContract } from './search/index.js'
 import { filterContract } from './filter/profile.js'
+import { journeyContract } from './journey/index.js'
+import { officeContract, isOfficeIdentity } from './office/index.js'
 import { flow } from './flow-contract.js'
 import { packContract, isPackIdentity } from './toolpacks/index.js'
 import { desktopContract, isDesktopIdentity } from './desktop/index.js'
@@ -67,8 +69,12 @@ export const contract = z.discriminatedUnion('provider', [
   packContract,
   helpContract,
   desktopContract,
+  journeyContract,
+  officeContract,
 ])
 const sources = {
+  journey: 'observed-journey',
+  office: 'verified-office',
   search: 'observed-search',
   filter: 'observed-filter',
   table: 'observed-table',
@@ -81,6 +87,10 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  journey:
+    'Local preview and one POST per demonstration. The receipt confirms one visible field. Durable storage needs an independent check.',
+  office:
+    'Verified fixed text conversions or statistics against local LibreOffice with a disposable profile. Output depends on installation and fonts.',
   search:
     'Observed two local GET searches and a stable result table. Only a unique match supplies individual field values.',
   filter:
@@ -113,6 +123,8 @@ const model = z.strictObject({
   evidence: z.strictObject({
     source: z.enum([
       'observed-submit',
+      'verified-office',
+      'observed-journey',
       'observed-table',
       'observed-search',
       'observed-filter',
@@ -141,6 +153,10 @@ function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
     case 'openapi':
       return localOrigin.safeParse(origin).success && (!c.rea || c.rea.pointer === pointer(path))
+    case 'office':
+      return origin === 'cli:soffice' && path === '/' + c.operation && isOfficeIdentity(name, c)
+    case 'journey':
+      return localOrigin.safeParse(origin).success && path !== c.preview && path !== c.action
     case 'search':
       return localOrigin.safeParse(origin).success && c.action !== path
     case 'filter':
@@ -176,7 +192,10 @@ export function fromLocalTool({
 }: {
   name: string
   contract:
-    z.infer<typeof helpContract> | z.infer<typeof packContract> | z.infer<typeof desktopContract>
+    | z.infer<typeof helpContract>
+    | z.infer<typeof packContract>
+    | z.infer<typeof desktopContract>
+    | z.infer<typeof officeContract>
 }) {
   return learned({
     name,
@@ -186,7 +205,9 @@ export function fromLocalTool({
         ? 'help:' + c.program
         : c.provider === 'pack'
           ? 'cli:' + c.pack
-          : 'desktop:' + c.app,
+          : c.provider === 'office'
+            ? 'cli:soffice'
+            : 'desktop:' + c.app,
     path: '/' + c.operation,
   })
 }

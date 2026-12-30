@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "roles": {
+    "editor": {
+      "tools": ["sort_unique"],
+      "receives": ["input.text"]
+    },
+    "analyst": {
+      "tools": ["wc_lines", "wc_bytes"],
+      "receives": ["unique.text"]
+    }
+  },
+  "workflow": {
+    "version": 1,
+    "inputs": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "steps": [
+      {
+        "id": "unique",
+        "tool": "sort_unique",
+        "args": {
+          "text": "input.text"
+        }
+      },
+      {
+        "id": "lines",
+        "tool": "wc_lines",
+        "args": {
+          "text": "unique.text"
+        }
+      },
+      {
+        "id": "bytes",
+        "tool": "wc_bytes",
+        "args": {
+          "text": "unique.text"
+        }
+      }
+    ],
+    "outputs": {
+      "uniqueLines": "lines.text",
+      "utf8Bytes": "bytes.text"
+    }
+  }
+}

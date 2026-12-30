@@ -83,10 +83,11 @@ export async function journalWrite(
   write: (args: Record<string, string>) => Promise<{ confirmed: string }>,
 ) {
   const c = tool.contract
-  if (c.provider !== 'form' && c.provider !== 'flow') throw unavailable()
+  if (c.provider !== 'form' && c.provider !== 'flow' && c.provider !== 'journey')
+    throw unavailable()
   const { requestId, ...args } = input
   const dir = slot(root, requestId!)
-  const expected = args[c.provider === 'form' ? c.match : c.result.match]
+  const expected = args[c.provider === 'flow' ? c.result.match : c.match]
   const binding = digest(
     JSON.stringify([
       1,

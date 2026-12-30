@@ -20,10 +20,14 @@ test(
     const tmp = await mkdtemp(join(tmpdir(), 'any2mcp-kit-'))
     t.after(() => rm(tmp, { recursive: true, force: true }))
     const dir = join(tmp, 'new', 'kit')
-    const result = await cli('learn-kit', '--out', dir)
+    const result = await cli('learn-kit', '--with-office', '--out', dir)
     const inventory = await cli('catalog', '--tools', dir)
     assert.deepEqual(result.providers, inventory.providers)
     assert.equal(result.total, inventory.total)
+    assert.equal(
+      result.office.checks.filter((c) => c.status === 'verified').length,
+      inventory.providers.office ?? 0,
+    )
     assert.equal(result.authorization, 'none')
     const tools = await loadTools(dir)
     assert.deepEqual(authorizedTools(tools, { allowOrigin: [], allowWrite: [] }), [])
@@ -33,6 +37,7 @@ test(
       allowOrigin: [],
       allowWrite: [],
       allowPandoc: true,
+      allowOffice: true,
       allowPack: packs.map((p) => p.pack),
       allowHelp: ['jq', 'python_json'],
     }
@@ -47,6 +52,28 @@ test(
           const { text } = await call(c, name, input)
           if (typeof expected === 'string') assert.equal(text, expected, name)
           else assert.match(text, expected, name)
+        } else if (contract.provider === 'office') {
+          const result = await call(c, name, {
+            text: contract.operation.startsWith('tsv_')
+              ? 'Stock\tUnit\n0007\tCrate'
+              : 'Stock report',
+          })
+          switch (contract.operation) {
+            case 'text_statistics':
+              assert.equal(result.characters, '12')
+              break
+            case 'text_to_html':
+              assert.match(result.text, /Stock report/)
+              break
+            case 'tsv_to_csv':
+              assert.equal(result.text, '"Stock","Unit"\n"0007","Crate"\n')
+              break
+            case 'tsv_to_html':
+              assert.match(result.text, /<td>0007<\/td><td>Crate<\/td>/)
+              break
+            default:
+              assert.fail(name)
+          }
         } else if (contract.provider === 'pandoc') {
           const { text } = await call(c, name, {
             text: contract.from === 'html' ? '<b>New document</b>' : '**New document**',

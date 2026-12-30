@@ -40,4 +40,12 @@ CLI=./node_modules/.bin/any2mcp
 
 `config` 只打印 MCP 配置。请核对绝对路径和权限，再把所需设置加入对应客户端。移动或移除该项目目录会使配置里的路径失效。已加载的工具仍需显式授权。
 
-网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach` 与 `teach-flow` 做示范会执行真实动作。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
+网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
+
+## 扩展工具和角色
+
+如需额外验证本机安装的 LibreOffice，将 `--with-office` 传给 `learn-kit`。它使用临时配置目录和合成数据测试 Writer 和 Calc。调用时仍需 `--allow-office`，建议再用 `--only` 选择具体操作。安装包不附带 LibreOffice。
+
+已有工作流时，用 `draft-team 文件 --out 团队文件` 生成角色分工，`team-plan 团队文件` 预检后，`config --team 团队文件` 给出只公开组合工具的启动配置。上述命令都需附带相应的 `--tools` 和授权。`agent-config 团队文件 --role 角色名` 会单独授予该角色的基础工具，可自主传参。角色进程共享本机账户。若需要由流程强制约束字段来源，只分发组合工具配置。
+
+查表和搜索工具发生文案变更时，`repair 请求文件 --out 新目录` 可结合原清单、来源和明确的 `--only` 范围生成经过样例复验的候选，须审核后再部署。完整格式和示例见私有源码仓库中的 `docs` 目录。

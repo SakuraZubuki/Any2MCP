@@ -37,6 +37,7 @@ export const tableContract = z
     caption: header.nullable(),
     key: identifier,
     columns: z.array(column).min(1).max(16),
+    headings: z.array(header).min(1).max(16).optional(),
     inputs: z.array(field).length(1),
     outputs: z.array(field).min(1).max(16),
   })
@@ -45,6 +46,10 @@ export const tableContract = z
     const expected = shapes(c.columns, c.key)
     return (
       c.columns.some((i) => i.alias === c.key) &&
+      (!c.headings ||
+        (c.headings.length === headers.length &&
+          new Set(c.headings.map((v) => v.normalize('NFKC').toLowerCase())).size ===
+            headers.length)) &&
       new Set(headers.map((v) => v.normalize('NFKC').toLowerCase())).size === headers.length &&
       JSON.stringify(c.columns) === JSON.stringify(columnsFor(headers)) &&
       JSON.stringify(c.inputs) === JSON.stringify(expected.inputs) &&
@@ -173,11 +178,12 @@ export async function runTable(
   if (!parsed.success) throw new ExecutionFailure('TABLE_INPUT')
   const value = normalize(parsed.data[c.key]!)
   if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new ExecutionFailure('TABLE_INPUT')
-  const key = c.columns.find((i) => i.alias === c.key)!.header
+  const headings = c.headings ?? c.columns.map((i) => i.header)
+  const key = headings[c.columns.findIndex((i) => i.alias === c.key)]!
   const { match } = await read(origin, path, {
     key,
     caption: c.caption,
-    headings: c.columns.map((i) => i.header),
+    headings,
     value,
   })
   if (!match) throw new ExecutionFailure('TABLE_NOT_FOUND')

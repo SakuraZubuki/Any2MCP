@@ -14,6 +14,7 @@ import {
   type Shape,
 } from './contracts.js'
 
+export type WorkflowPeer = Pick<Client, 'listTools' | 'callTool'>
 const reference = z
   .string()
   .max(127)
@@ -32,7 +33,7 @@ const constant = z.strictObject({
 const argumentsMap = z
   .record(identifier, z.union([reference, constant]))
   .refine((x) => Object.keys(x).length <= 64)
-const definition = z.strictObject({
+export const workflowDefinition = z.strictObject({
   version: z.literal(1),
   inputs: fields,
   steps: z
@@ -48,10 +49,10 @@ const definition = z.strictObject({
     .max(64),
   outputs: links.refine((x) => Object.keys(x).length > 0),
 })
-type Step = z.infer<typeof definition>['steps'][number]
+type Step = z.infer<typeof workflowDefinition>['steps'][number]
 type Node = { step: Step; tool: Tool; inputs: Shape; outputs: Shape; dependencies: string[] }
 
-async function catalog(client: Client) {
+async function catalog(client: WorkflowPeer) {
   const tools = new Map<string, Tool>()
   const seen = new Set<string>()
   let cursor: string | undefined
@@ -90,8 +91,8 @@ function order(nodes: Map<string, Node>) {
   return sorted
 }
 
-async function compile(client: Client, document: unknown) {
-  const parsed = definition.safeParse(document)
+async function compile(client: WorkflowPeer, document: unknown) {
+  const parsed = workflowDefinition.safeParse(document)
   // Zod issues and tool/server messages may include input values. Never forward them.
   if (!parsed.success) throw new Error('INVALID_WORKFLOW: check version, inputs, steps and outputs')
   const doc = parsed.data
@@ -167,7 +168,11 @@ async function compile(client: Client, document: unknown) {
 }
 
 // Project a verified graph into one public tool. Internal tools stay behind the in-memory connection.
-export async function workflowTool(client: Client, name: string, document: unknown): Promise<Tool> {
+export async function workflowTool(
+  client: WorkflowPeer,
+  name: string,
+  document: unknown,
+): Promise<Tool> {
   const { nodes, inputs, outputs, sources } = await compile(client, document)
   const write = nodes.some((node) => node.step.write)
   const final = Object.fromEntries(
@@ -196,7 +201,7 @@ export async function workflowTool(client: Client, name: string, document: unkno
 }
 
 /** Read the authorized tool catalog only. Return identifiers, links and effects, never data. */
-export async function planWorkflow(client: Client, document: unknown) {
+export async function planWorkflow(client: WorkflowPeer, document: unknown) {
   const { nodes, inputs, outputs } = await compile(client, document)
   return {
     inputs: inputs.required,
@@ -217,7 +222,7 @@ export async function planWorkflow(client: Client, document: unknown) {
 }
 
 export async function runWorkflow(
-  client: Client,
+  client: WorkflowPeer,
   document: unknown,
   input: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {

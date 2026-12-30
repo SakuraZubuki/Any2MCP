@@ -1,3 +1,4 @@
+import type { WorkflowPeer } from './workflows/index.js'
 import { VERSION } from './version.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -9,6 +10,10 @@ import type { Policy } from './server.js'
 export function transportOptions(directory: string, policy: Policy) {
   if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
     throw new Error('Expected a journal directory')
+  const env: Record<string, string> = {}
+  if (process.env.ANY2MCP_BROWSER === 'chromium') env.ANY2MCP_BROWSER = 'chromium'
+  if (policy.allowOffice && process.env.ANY2MCP_SOFFICE)
+    env.ANY2MCP_SOFFICE = process.env.ANY2MCP_SOFFICE
   return {
     command: process.execPath,
     args: [
@@ -17,6 +22,8 @@ export function transportOptions(directory: string, policy: Policy) {
       '--tools',
       directory,
       ...(policy.allowFilter ?? []).flatMap((file) => ['--allow-filter', resolve(file)]),
+      ...(policy.team !== undefined ? ['--team', resolve(policy.team)] : []),
+      ...(policy.pin !== undefined ? ['--pin', policy.pin] : []),
       ...(policy.readback ?? []).flatMap((file) => ['--readback', resolve(file)]),
       ...(policy.workflow ?? []).flatMap((file) => ['--workflow', resolve(file)]),
       ...(policy.writeJournal !== undefined
@@ -26,11 +33,12 @@ export function transportOptions(directory: string, policy: Policy) {
       ...(policy.allowHelp ?? []).flatMap((v) => ['--allow-help', v]),
       ...(policy.allowPack ?? []).flatMap((v) => ['--allow-pack', v]),
       ...(policy.allowDesktop ?? []).flatMap((v) => ['--allow-desktop', v]),
+      ...(policy.allowOffice ? ['--allow-office'] : []),
       ...(policy.allowPandoc ? ['--allow-pandoc'] : []),
       ...policy.allowOrigin.flatMap((value) => ['--allow-origin', value]),
       ...policy.allowWrite.flatMap((value) => ['--allow-write', value]),
     ],
-    env: process.env.ANY2MCP_BROWSER === 'chromium' ? { ANY2MCP_BROWSER: 'chromium' } : undefined,
+    env: Object.keys(env).length ? env : undefined,
   }
 }
 export async function withClient<T>(
@@ -47,7 +55,7 @@ export async function withClient<T>(
     await client.close()
   }
 }
-export async function call(client: Client, name: string, input: Record<string, unknown>) {
+export async function call(client: WorkflowPeer, name: string, input: Record<string, unknown>) {
   const result = await client.callTool({ name, arguments: input })
   if (result.isError) {
     const first = Array.isArray(result.content) ? result.content[0] : null

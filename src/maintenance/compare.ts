@@ -78,6 +78,28 @@ function details(tool: Capability | undefined): Detail {
     if ('evidence' in c) d['evidence.helpDigest'] = digest(c.evidence)
   }
   switch (c.provider) {
+    case 'office':
+      d['binary.programDigest'] = c.programDigest
+      d['binary.registryDigest'] = c.registryDigest
+      d['binary.version'] = c.version
+      d['binary.operation'] = c.operation
+      d['binary.filtersDigest'] = digest([c.sourceFilter, c.targetFilter])
+      break
+    case 'journey':
+      d['target.previewDigest'] = digest(c.preview)
+      d['target.actionDigest'] = digest(c.action)
+      d['ui.workflowDigest'] = digest([
+        c.labels,
+        c.reviewButton,
+        c.confirmButton,
+        c.output,
+        c.entryHash,
+        c.reviewHash,
+        c.receiptHash,
+      ])
+      d['check.match'] = c.match
+      d['evidence.demonstrations'] = c.demonstrations
+      break
     case 'form':
       d['target.method'] = c.method
       d['target.actionDigest'] = digest(c.action)
@@ -136,10 +158,12 @@ function details(tool: Capability | undefined): Detail {
       d['target.actionDigest'] = digest(c.action)
       d['ui.formDigest'] = digest([c.form, c.button, c.labels, c.types, c.required])
       d['ui.columnsDigest'] = digest(c.columns)
+      d['ui.headingsDigest'] = digest(c.headings ?? c.columns.map((i) => i.header))
       d['ui.captionDigest'] = digest(c.caption)
       break
     case 'table':
       d['ui.columnsDigest'] = digest(c.columns)
+      d['ui.headingsDigest'] = digest(c.headings ?? c.columns.map((i) => i.header))
       d['ui.captionDigest'] = digest(c.caption)
       d['target.key'] = c.key
       break

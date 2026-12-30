@@ -3,6 +3,7 @@ import { capability, identifier, localOrigin, type Capability } from './capabili
 export interface Policy {
   allowOrigin: string[]
   allowWrite: string[]
+  allowOffice?: boolean
   allowPandoc?: boolean
   allowPack?: string[]
   allowHelp?: string[]
@@ -10,11 +11,13 @@ export interface Policy {
   allowDesktop?: string[]
   writeJournal?: string
   only?: string[]
+  team?: string
+  pin?: string
   workflow?: string[]
   readback?: string[]
 }
 
-function access(tool: Capability) {
+export function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
     case 'filter':
@@ -25,8 +28,11 @@ function access(tool: Capability) {
       return { flag: '--allow-pack', value: spec.pack } as const
     case 'desktop':
       return { flag: '--allow-desktop', value: spec.app } as const
+    case 'office':
+      return { flag: '--allow-office' } as const
     case 'pandoc':
       return { flag: '--allow-pandoc' } as const
+    case 'journey':
     case 'form':
     case 'flow':
     case 'search':
@@ -36,7 +42,11 @@ function access(tool: Capability) {
   }
 }
 export function isWrite(t: Capability) {
-  return t.contract.provider === 'form' || t.contract.provider === 'flow'
+  return (
+    t.contract.provider === 'journey' ||
+    t.contract.provider === 'form' ||
+    t.contract.provider === 'flow'
+  )
 }
 export function authorizedTools(
   tools: Capability[],
@@ -62,6 +72,8 @@ export function authorizedTools(
           return policy.allowHelp?.includes(grant.value)
         case '--allow-desktop':
           return policy.allowDesktop?.includes(grant.value)
+        case '--allow-office':
+          return policy.allowOffice
         case '--allow-pandoc':
           return policy.allowPandoc
         case '--allow-origin':

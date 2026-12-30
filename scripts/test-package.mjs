@@ -60,6 +60,36 @@ try {
     'wc',
   )
   assert.ok(result.ok)
+  const groups = ['--tools', 'tools', '--allow-pack', 'sort', '--allow-pack', 'wc']
+  const draft = request(
+    'draft-team',
+    join(root, 'examples/workflows/line-review.json'),
+    '--out',
+    'line-review.json',
+    ...groups,
+  )
+  assert.equal(draft.authorization, 'none')
+  const roles = Object.keys(draft.roles)
+  assert.equal(roles.length, 2)
+  const roleConfig = request(
+    'agent-config',
+    'line-review.json',
+    '--role',
+    roles[0],
+    ...groups,
+  ).mcpServers
+  assert.equal(Object.values(roleConfig)[0].args.includes('wc'), false)
+  assert.deepEqual(
+    request(
+      'call',
+      'line_review',
+      JSON.stringify({ text: 'z\na\nz\n' }),
+      '--team',
+      'line-review.json',
+      ...groups,
+    ),
+    { uniqueLines: '2', utf8Bytes: '4' },
+  )
   const profile = join(root, 'examples/filter/prettier.json')
   const training = request(
     'learn-filter',
@@ -117,6 +147,7 @@ try {
       {
         version: pkg.version,
         sha256: pack.sha256,
+        roles,
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,

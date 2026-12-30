@@ -14,6 +14,7 @@
 | [REA · API contracts](https://github.com/morluto/rea/blob/main/docs/api-contracts.md) | 离线读取操作声明、来源指针和覆盖情况 | [实测版本 7.2.0](rea.md)。核对文档字节、条目和支持范围，从原文产生工具 |
 | [REA · Agent environments](https://github.com/morluto/rea/blob/main/docs/agent-environments.md) | 从录制生成 MCP 工具，本地状态或回放回答请求，记录不足时限制写入 | 将模拟验证和真实调用分别统计，拒绝把回放成功当成原应用执行成功 |
 | [REA · 环境评估](https://rea.tools/guides/rl-environments/) | 启动检查、任务得分和与原应用的一致性是不同问题 | 端到端测试由独立观察者读取真实目标状态 |
+| [LibreOffice 启动参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) 与 [过滤器表](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html) | 官方参数指定临时用户目录、输出目录和转换过滤器 | 结合安装目录的注册表和真实导出结果，按模块验证操作，运行时不接收可执行命令或文件路径 |
 | [CLI-Anything · HARNESS](https://github.com/HKUDS/CLI-Anything/blob/main/cli-anything-plugin/HARNESS.md) | 分析软件、设计命令、包装实际后端、运行测试 | 保留真正的后端，把 MCP 与执行逻辑解耦 |
 | [Agent Process](https://github.com/InlineManual/agentprocess) | 参数化网页流程并交给支持 WebMCP 的助手复用 | 先做一个可解释的表单示范，用户明确选择成功信号 |
 | [Workflow Use](https://github.com/browser-use/workflow-use) | 录制、参数化、确定性执行与模型回退 | 学习与执行分离。写入失败后由人核对，不自动重放 |
@@ -24,6 +25,7 @@
 
 | 一手资料 | 可借鉴的机制 | 实施取舍 |
 | --- | --- | --- |
+| [MCP 架构](https://modelcontextprotocol.io/specification/2025-11-25/architecture/index) | 一个宿主管理多份客户端，每个客户端连接一个服务 | 协调器为每个角色建立单独连接，审核跨角色字段传递，并用角色配置限定工具范围 |
 | [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 与 [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) | 工具枚举、输入输出契约与结构化结果 | 使用 SDK 客户端跨进程调用，固定依赖版本，测试真实协商结果 |
 | [MCP Tools 当前版](https://modelcontextprotocol.io/specification/latest/server/tools) | 非幂等调用响应丢失后，重复调用可能再次产生副作用 | 运行时明确区分执行前拒绝、写入后结果未知与已确认 |
 | [WebMCP 草案](https://webmachinelearning.github.io/webmcp/) | 站点主动向浏览器代理提供业务动作 | 站点声明是未来的优先来源之一。首版使用通用 stdio MCP 接口 |

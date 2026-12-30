@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.5 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.6 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -53,7 +53,23 @@ node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
 node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_unique
 ```
 
-本机在 22 个程序上生成了 59 个可调用条目，包括部分功能重叠的 jq 转换。实际结果取决于安装情况。上例的最后一条命令在通过验证的 sort 上只开放去重排序。详见[批量发现与选择](docs/kit.md)。
+本机默认从 22 个程序生成了 59 个可调用条目。使用 `learn-kit --with-office --out .any2mcp/extended` 后，从 23 个程序生成并实测 63 个条目，包括部分功能重叠的 jq 转换。实际结果取决于安装情况。上例的最后一条命令在通过验证的 sort 上只开放去重排序。详见[批量发现与选择](docs/kit.md)。
+
+## 把工作交给多个 Agent
+
+```sh
+npm run team
+```
+
+[示例](examples/teams/reading-note.json)把标题生成和笔记写入分给两个角色。每个角色单独启动 MCP 进程，研究角色只拿到主题，写入角色接收标题与请求编号。客户端只看到 `reading_note`。示例在重启后重复请求，并从笔记服务核对结果。
+
+`draft-team` 可从工作流自动生成分工和字段交接草案，`team-plan` 检查授权与工具版本。`config --team` 发布组合工具。若希望各 Agent 自行调用基础工具，`agent-config` 能分别生成它们的客户端配置。详见[角色授权、交接与直接调用的差别](docs/teams.md)。
+
+| 其他演示 | 验证内容 |
+| --- | --- |
+| [`npm run office`](docs/office.md) | 使用本机 LibreOffice Writer 和 Calc 转换文本与盘点表，核对导出结果 |
+| [`npm run journey`](docs/journey.md) | 从两次真实预约学习填写、预览、确认和回执，在本地测试站验证重试 |
+| [`npm run repair`](docs/repair.md) | 让网页更换按钮和表头，核对训练和留出样例，在新目录生成兼容原字段的修复候选 |
 
 ## 从目标自动组合工具
 
@@ -142,6 +158,8 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
+| 跨页填写 | 从 2 至 6 组样例学习 GET 预览、POST 确认与回执 | 同源三页静态表单，预览参数进入 URL，每组示范会尝试真实写入 |
+| LibreOffice | 文本转 HTML、文档统计、TSV 转 CSV 和 HTML | 固定转换，临时独立配置，不接触已打开的文档 |
 | 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
@@ -158,7 +176,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID，用 `--allow-office` 开放已验证的 LibreOffice 操作。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - `--readback` 将目标写入和另一个只读查询包装为一个工具。首次提交前先确认主键不存在，提交后再比对指定字段。存在冲突时不会覆盖已有记录。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。可在服务启用 `--write-journal`，为重试复用同一个 `requestId`。日志无法覆盖其他客户端独立发起的写入或撤销已经发生的操作。
