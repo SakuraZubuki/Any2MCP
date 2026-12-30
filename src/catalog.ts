@@ -1,0 +1,115 @@
+import { capability, identifier, localOrigin, type Capability } from './capability.js'
+
+export interface Policy {
+  allowOrigin: string[]
+  allowWrite: string[]
+  allowPandoc?: boolean
+  allowPack?: string[]
+  allowHelp?: string[]
+  allowDesktop?: string[]
+  only?: string[]
+  workflow?: string[]
+}
+
+function access(tool: Capability) {
+  const spec = tool.contract
+  switch (spec.provider) {
+    case 'help':
+      return { flag: '--allow-help', value: spec.program } as const
+    case 'pack':
+      return { flag: '--allow-pack', value: spec.pack } as const
+    case 'desktop':
+      return { flag: '--allow-desktop', value: spec.app } as const
+    case 'pandoc':
+      return { flag: '--allow-pandoc' } as const
+    case 'form':
+    case 'flow':
+    case 'openapi':
+      return { flag: '--allow-origin', value: tool.origin } as const
+  }
+}
+export function isWrite(t: Capability) {
+  return t.contract.provider === 'form' || t.contract.provider === 'flow'
+}
+export function authorizedTools(tools: Capability[], policy: Policy) {
+  const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
+  const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
+  const only = new Set((policy.only ?? []).map((v) => identifier.parse(v)))
+  const enabled = tools
+    .map((t) => capability.parse(t))
+    .filter((t) => {
+      const grant = access(t)
+      switch (grant.flag) {
+        case '--allow-pack':
+          return policy.allowPack?.includes(grant.value)
+        case '--allow-help':
+          return policy.allowHelp?.includes(grant.value)
+        case '--allow-desktop':
+          return policy.allowDesktop?.includes(grant.value)
+        case '--allow-pandoc':
+          return policy.allowPandoc
+        case '--allow-origin':
+          return origins.has(grant.value)
+      }
+    })
+    .filter((t) => (!isWrite(t) || writes.has(t.name)) && (!only.size || only.has(t.name)))
+  const names = new Set(enabled.map((t) => t.name))
+  const actions = new Set(enabled.filter(isWrite).map((t) => t.name))
+  for (const name of writes)
+    if (!actions.has(name))
+      throw new Error(
+        'Write permission must refer to a web action on an allowed origin and within --only',
+      )
+  for (const name of only)
+    if (!names.has(name))
+      throw new Error('Each --only must refer to a learned tool with all required grants')
+  return enabled
+}
+
+// Offline inventory. Arguments are arrays for MCP clients, never shell fragments.
+export function catalog(tools: Capability[], query = '') {
+  const terms = query.toLowerCase().trim().split(/\s+/)
+  const entries = tools
+    .map((t) => {
+      const grant = access(t)
+      const c = t.contract
+      const effect = isWrite(t) ? 'write' : 'read'
+      const args = [
+        grant.flag,
+        ...('value' in grant ? [grant.value] : []),
+        ...(effect === 'write' ? ['--allow-write', t.name] : []),
+        '--only',
+        t.name,
+      ]
+      const outputs = 'outputs' in c ? c.outputs : [{ name: 'confirmed' }]
+      return {
+        name: t.name,
+        provider: c.provider,
+        origin: t.origin,
+        effect,
+        inputs: c.inputs,
+        outputs,
+        source: t.evidence.source,
+        fingerprint: t.evidence.fingerprint,
+        ...(c.provider === 'openapi' && c.rea ? { rea: c.rea } : {}),
+        args,
+      }
+    })
+    .filter((t) => {
+      const keys = [
+        t.name,
+        t.provider,
+        t.origin,
+        t.source,
+        t.effect,
+        ...t.inputs.map((f) => f.name),
+        ...t.outputs.map((f) => f.name),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return terms.every((term) => keys.includes(term))
+    })
+  const providers: Record<string, number> = {}
+  for (const e of entries) providers[e.provider] = (providers[e.provider] ?? 0) + 1
+  return { total: tools.length, matched: entries.length, providers, tools: entries }
+}

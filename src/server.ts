@@ -1,15 +1,12 @@
+import { VERSION } from './version.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { type Browser } from 'playwright-core'
 import { z } from 'zod'
-import {
-  capability,
-  identifier,
-  loadTools,
-  localOrigin,
-  strings,
-  type Capability,
-} from './capability.js'
+import { loadTools, strings, type Capability } from './capability.js'
+import { authorizedTools, isWrite, type Policy } from './catalog.js'
+export type { Policy } from './catalog.js'
+import { describeHelp, runHelp } from './help/index.js'
 import { ExecutionFailure, launch, submit } from './browser.js'
 import { replayFlow } from './flow.js'
 import { describePack, runPack } from './toolpacks/index.js'
@@ -18,14 +15,6 @@ import { compose } from './workflows/serve.js'
 import { convert } from './pandoc.js'
 import { readApi } from './openapi.js'
 
-export interface Policy {
-  allowOrigin: string[]
-  allowWrite: string[]
-  allowPandoc?: boolean
-  allowPack?: string[]
-  allowDesktop?: string[]
-  workflow?: string[]
-}
 type Arguments = Record<string, string>
 type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string }>
 
@@ -33,6 +22,13 @@ type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string
 function bind(tool: Capability, write: Writer) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'help':
+      return {
+        description: describeHelp(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runHelp(spec, input),
+        failure: 'HELP_FAILED: check JSON input, help recipe and installed program.',
+      }
     case 'pack':
       return {
         description: describePack(spec),
@@ -94,27 +90,8 @@ function bind(tool: Capability, write: Writer) {
 }
 
 export function createServer(tools: Capability[], policy: Policy) {
-  const server = new McpServer({ name: 'any2mcp', version: '0.2.0' })
-  const origins = new Set(policy.allowOrigin.map((value) => localOrigin.parse(value)))
-  const writes = new Set(policy.allowWrite.map((value) => identifier.parse(value)))
-  const enabled = tools
-    .map((t) => capability.parse(t))
-    .filter(({ contract: c, origin }) => {
-      switch (c.provider) {
-        case 'pandoc':
-          return policy.allowPandoc
-        case 'pack':
-          return policy.allowPack?.includes(c.pack)
-        case 'desktop':
-          return policy.allowDesktop?.includes(c.app)
-        default:
-          return origins.has(origin)
-      }
-    })
-  for (const name of writes) {
-    if (!enabled.some((t) => ['form', 'flow'].includes(t.contract.provider) && t.name === name))
-      throw new Error('Write permission must refer to a web action on an allowed origin')
-  }
+  const server = new McpServer({ name: 'any2mcp', version: VERSION })
+  const enabled = authorizedTools(tools, policy)
   let shared: Promise<Browser> | undefined
   let busy = false
   let count = 0
@@ -123,8 +100,7 @@ export function createServer(tools: Capability[], policy: Policy) {
   }
   for (const tool of enabled) {
     const contract = tool.contract
-    const read = !['form', 'flow'].includes(contract.provider)
-    if (!read && !writes.has(tool.name)) continue
+    const read = !isWrite(tool)
     const { description, outputSchema, execute, failure } = bind(tool, write)
     const inputSchema = strings(contract.inputs)
     server.registerTool(

@@ -1,3 +1,4 @@
+import { VERSION } from './version.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { resolve } from 'node:path'
@@ -14,6 +15,8 @@ export function transportOptions(directory: string, policy: Policy) {
       '--tools',
       directory,
       ...(policy.workflow ?? []).flatMap((file) => ['--workflow', resolve(file)]),
+      ...(policy.only ?? []).flatMap((v) => ['--only', v]),
+      ...(policy.allowHelp ?? []).flatMap((v) => ['--allow-help', v]),
       ...(policy.allowPack ?? []).flatMap((v) => ['--allow-pack', v]),
       ...(policy.allowDesktop ?? []).flatMap((v) => ['--allow-desktop', v]),
       ...(policy.allowPandoc ? ['--allow-pandoc'] : []),
@@ -28,7 +31,7 @@ export async function withClient<T>(
   policy: Policy,
   run: (client: Client) => Promise<T>,
 ) {
-  const client = new Client({ name: 'any2mcp-client', version: '0.2.0' })
+  const client = new Client({ name: 'any2mcp-client', version: VERSION })
   const transport = new StdioClientTransport(transportOptions(directory, policy))
   try {
     await client.connect(transport)

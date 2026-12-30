@@ -1,0 +1,9 @@
+{
+  "target": "schedule",
+  "allowWrite": true,
+  "inputs": { "markdown": "string", "speaker": "string", "track": "string" },
+  "via": [
+    { "tool": "pandoc_gfm_to_plain", "from": "markdown", "as": "title" },
+    { "intent": "squeeze blanks", "from": "speaker", "as": "owner" }
+  ]
+}

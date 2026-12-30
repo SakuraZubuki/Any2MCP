@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.2 私有原型**　[调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.3 私有原型**　[调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -25,6 +25,27 @@ npm run demo
 3. Tool result: { confirmed: 'Reading · 分布式系统' }
 4. Independently read back the demonstration and exactly one new note. PASS
 ```
+
+## 批量生成 MCP 工具
+
+如果希望先看看本机有哪些软件可以直接交给 Agent，运行以下命令。它们会用固定样本验证已支持的本机程序，并将清单写入新目录。请确认所用本地程序和 PATH 中的 Pandoc 来源可信。
+
+```sh
+npm run build
+node dist/cli.js learn-kit --out .any2mcp/kit
+node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
+node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_unique
+```
+
+本机在 13 个程序上生成了 39 个可调用条目，包括部分功能重叠的 jq 转换。实际结果取决于安装情况。上例的最后一条命令在通过验证的 sort 上只开放去重排序。详见[批量发现与选择](docs/kit.md)。
+
+## 从目标自动组合工具
+
+```sh
+npm run lifecycle
+```
+
+给定输入 `topic` 和目标动作 `save_note`，程序会找到能将 `topic` 转为 `title` 的 `make_title`，校验字段和依赖关系，再将两个工具封装为 `reading_note`。实验还会核对真实 REA 导出的[声明证据样本](docs/rea.md)、比较工具版本和检查回滚副本。最后客户端传入三个新主题，实验独立读回三条笔记。生成建议本身不会执行写入。
 
 ## 从多个软件生成一个工具
 
@@ -50,6 +71,10 @@ flowchart LR
 
 | 想做什么 | 命令或指南 |
 | --- | --- |
+| 审核接口声明 | [REA Evidence 与 OpenAPI](docs/rea.md) |
+| 解析未知命令的帮助或验证已支持的程序 | [帮助学习](docs/help.md) |
+| 从输入和目标生成流程 | [自动编排](docs/suggest.md) |
+| 软件升级后比较清单和回滚 | [版本维护](docs/maintenance.md) |
 | 示范多步任务 | `npm run planner` 后按终端提示操作，见[多步网页学习](docs/flows.md) |
 | 从本机程序批量生成工具 | `node dist/cli.js learn-packs --tools .any2mcp/cli`，见[11 个程序的候选工具](docs/toolpacks.md) |
 | 读取 macOS 应用声明、验证原生控件 | [桌面应用](docs/desktop.md) |
@@ -91,6 +116,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |
 | 多步网页 | 从 1 至 8 次示范对齐文本、下拉选择、按钮和回车 | 同一文档，最后一次动作最多一个 POST，结果是一个可唯一匹配的文本值 |
 | 本机工具包 | 以 11 个程序的 22 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
+| CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | 未知程序仅生成带来源行号的候选报告 |
 | 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | 外部应用只读元数据，真实按钮调用限 MeasureDesk 示例 |
 | 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
 
@@ -98,7 +124,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。用 `--allow-pack` 选择单个程序，用 `--allow-desktop` 指定完整应用 ID。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。
 - 检查表单回显只能证明页面给出了对应反馈。独立读回才能证明业务状态正确。本项目在测试应用中额外做了读回。

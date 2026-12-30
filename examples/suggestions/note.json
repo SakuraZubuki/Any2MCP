@@ -1,0 +1,5 @@
+{
+  "target": "save_note",
+  "allowWrite": true,
+  "inputs": { "topic": "string" }
+}

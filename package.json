@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -20,7 +20,8 @@
     "format": "prettier --write src test examples",
     "benchmark:web": "npm run build && node examples/todomvc.mjs",
     "planner": "npm run build && node examples/planner.mjs",
-    "showcase": "npm run build && node examples/showcase.mjs"
+    "showcase": "npm run build && node examples/showcase.mjs",
+    "lifecycle": "npm run build && node examples/lifecycle.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

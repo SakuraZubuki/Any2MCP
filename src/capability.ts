@@ -5,6 +5,8 @@ import { z } from 'zod'
 
 // Manifests contain data only. Do not evaluate strings as templates or scripts.
 import { field, identifier, label, localOrigin, pathName } from './primitives.js'
+import { reference, pointer } from './rea/schema.js'
+import { helpContract, isHelpIdentity } from './help/index.js'
 import { flow } from './flow-contract.js'
 import { packContract, isPackIdentity } from './toolpacks/index.js'
 import { desktopContract, isDesktopIdentity } from './desktop/index.js'
@@ -33,7 +35,12 @@ export const form = layout
     (v) => v.inputs.some((f) => f.name === v.match && f.min > 0),
     'Result must match a required non-empty field',
   )
-const query = z.strictObject({ provider: z.literal('openapi'), inputs: fields, outputs: fields })
+const query = z.strictObject({
+  provider: z.literal('openapi'),
+  inputs: fields,
+  outputs: fields,
+  rea: reference.optional(),
+})
 export const formats = ['commonmark', 'gfm', 'markdown', 'html'] as const
 const textField = z.tuple([
   z.strictObject({ name: z.literal('text'), min: z.literal(1), max: z.literal(4096) }),
@@ -52,17 +59,20 @@ export const contract = z.discriminatedUnion('provider', [
   pandoc,
   flow,
   packContract,
+  helpContract,
   desktopContract,
 ])
 const sources = {
   form: 'observed-submit',
   flow: 'observed-flow',
   pack: 'verified-recipe',
+  help: 'verified-help',
   desktop: 'desktop-interface',
   openapi: 'documented-get',
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  help: 'Verified fixed operations against local program help and sample data. Help text alone cannot authorize new commands.',
   pack: 'Verified a fixed text recipe against an installed executable. Availability depends on this program and version.',
   desktop:
     'Desktop controls are local read-only examples. Application metadata describes supported formats and terms, not permission to invoke them.',
@@ -79,7 +89,7 @@ const model = z.strictObject({
     z
       .string()
       .max(200)
-      .regex(/^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|desktop:[a-zA-Z0-9.-]+)$/),
+      .regex(/^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/),
   ),
   path: pathName,
   contract,
@@ -90,6 +100,7 @@ const model = z.strictObject({
       'verified-conversion',
       'observed-flow',
       'verified-recipe',
+      'verified-help',
       'desktop-interface',
     ]),
     recordedAt: z.iso.datetime(),
@@ -108,6 +119,10 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'openapi':
+      return localOrigin.safeParse(origin).success && (!c.rea || c.rea.pointer === pointer(path))
+    case 'help':
+      return origin === 'help:' + c.program && path === '/' + c.operation && isHelpIdentity(name, c)
     case 'pack':
       return origin === 'cli:' + c.pack && path === '/' + c.operation && isPackIdentity(name, c)
     case 'desktop':
@@ -136,12 +151,18 @@ export function fromLocalTool({
   contract: c,
 }: {
   name: string
-  contract: z.infer<typeof packContract> | z.infer<typeof desktopContract>
+  contract:
+    z.infer<typeof helpContract> | z.infer<typeof packContract> | z.infer<typeof desktopContract>
 }) {
   return learned({
     name,
     contract: c,
-    origin: c.provider === 'pack' ? 'cli:' + c.pack : 'desktop:' + c.app,
+    origin:
+      c.provider === 'help'
+        ? 'help:' + c.program
+        : c.provider === 'pack'
+          ? 'cli:' + c.pack
+          : 'desktop:' + c.app,
     path: '/' + c.operation,
   })
 }

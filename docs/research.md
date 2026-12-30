@@ -10,7 +10,8 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
-| [REA · Evidence](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md) | CLI 和 MCP 共用证据契约，支持保留来源、局限与覆盖范围 | 每项能力保留证据、未知项和版本。先使用自有小型格式，预留只读导入 |
+| [REA · Evidence](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md) | CLI 和 MCP 共用证据契约，支持保留来源、局限与覆盖范围 | 每项能力保留证据、未知项和版本。使用小型本地格式，按证据类型逐项接入 |
+| [REA · API contracts](https://github.com/morluto/rea/blob/main/docs/api-contracts.md) | 离线读取操作声明、来源指针和覆盖情况 | [实测版本 7.2.0](rea.md)。核对文档字节、条目和支持范围，从原文产生工具 |
 | [REA · Agent environments](https://github.com/morluto/rea/blob/main/docs/agent-environments.md) | 从录制生成 MCP 工具，本地状态或回放回答请求，记录不足时限制写入 | 将模拟验证和真实调用分别统计，拒绝把回放成功当成原应用执行成功 |
 | [REA · 环境评估](https://rea.tools/guides/rl-environments/) | 启动检查、任务得分和与原应用的一致性是不同问题 | 端到端测试由独立观察者读取真实目标状态 |
 | [CLI-Anything · HARNESS](https://github.com/HKUDS/CLI-Anything/blob/main/cli-anything-plugin/HARNESS.md) | 分析软件、设计命令、包装实际后端、运行测试 | 保留真正的后端，把 MCP 与执行逻辑解耦 |
@@ -47,5 +48,5 @@
 
 - 近期优先让用户看懂和复核生成物。只处理获授权的演示、测试软件和文档化接口。网页文本作为数据处理，不作为改变权限或运行任意代码的指令。
 - 能力清单直接供通用运行时读取。每个工具一个独立代码仓库会重复引入构建和更新成本。
-- REA 属于可选证据来源。首版不安装分析引擎。以后接入前需要对其版本、证据来源、导入字段与[第三方许可](https://github.com/morluto/rea/blob/main/THIRD_PARTY_NOTICES.md)单独核对。
+- REA 属于可选证据来源。首版不安装分析引擎。v0.3 可导入指定版本的离线声明证据，没有打包 REA。扩大集成前仍需对版本、证据来源、导入字段与[第三方许可](https://github.com/morluto/rea/blob/main/THIRD_PARTY_NOTICES.md)单独核对。
 - 仍需实测的核心假设包括普通用户首次学习耗时、真实软件升级后的失效率，以及插件共享能否做到不携带私人数据。

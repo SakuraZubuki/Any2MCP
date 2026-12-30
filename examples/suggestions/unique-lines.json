@@ -1,0 +1,5 @@
+{
+  "target": "wc_lines",
+  "inputs": { "text": "string" },
+  "via": [{ "intent": "sort unique" }]
+}

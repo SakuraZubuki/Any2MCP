@@ -1,8 +1,15 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path'
+import { VERSION } from './version.js'
+import { dirname, resolve } from 'node:path'
 import { Command } from 'commander'
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { suggestWorkflow } from './workflows/suggest.js'
+import { learnKit } from './kit.js'
+import { catalog } from './catalog.js'
+import { discoverHelp } from './help/index.js'
+import { compareTools, promoteTools } from './maintenance/index.js'
+import { fromRea } from './rea/index.js'
 import { planWorkflow, runWorkflow } from './workflows/index.js'
 import { discoverPacks } from './toolpacks/index.js'
 import { discoverDesktop } from './desktop/index.js'
@@ -16,13 +23,20 @@ import { call, pipe, withClient, transportOptions } from './client.js'
 
 const program = new Command()
   .name('any2mcp')
-  .version('0.2.0')
+  .version(VERSION)
   .description('Learn, inspect and operate local software capabilities over MCP.')
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]
 const runtime = (name: string) =>
   cmd(name)
+    .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
+    .option(
+      '--allow-help <program>',
+      'grant verified help actions for one program (repeatable)',
+      add,
+      [],
+    )
     .option('--workflow <file>', 'expose only these workflows as MCP tools (repeatable)', add, [])
     .option('--allow-pack <pack>', 'grant a verified local program (repeatable)', add, [])
     .option('--allow-desktop <app>', 'grant an exact desktop application ID (repeatable)', add, [])
@@ -35,6 +49,20 @@ async function install(dir: string, tools: Capability[]) {
   for (const tool of tools) files.push(await saveTool(dir, tool))
   return files
 }
+program
+  .command('learn-kit')
+  .description(
+    'Verify installed CLI recipes, JSON help and Pandoc. Write a fresh catalog without grants.',
+  )
+  .requiredOption('--out <directory>', 'new manifest directory')
+  .action(async (o) => console.log(JSON.stringify(await learnKit(o.out), null, 2)))
+cmd('learn-help <program> <file>')
+  .description('Analyze saved help text. Only verified local bindings become tools.')
+  .action(async (program, file, o) => {
+    const { tools, report } = await discoverHelp(program, await readFile(file, 'utf8'))
+    const files = await install(o.tools, tools.map(fromLocalTool))
+    console.log(JSON.stringify({ report, files }, null, 2))
+  })
 cmd('learn-packs')
   .description('Discover installed CLI packs and verify fixed actions with sample data.')
   .action(async (o) => {
@@ -100,11 +128,35 @@ cmd('teach <url>')
   })
 cmd('import <file>')
   .description('Learn documented GET operations from a local OpenAPI 3.1 JSON document.')
+  .option(
+    '--rea <evidence>',
+    'check a complete REA inspect_api_contract record against this document',
+  )
   .requiredOption('--origin <origin>')
   .action(async (file, o) => {
-    const tools = fromOpenAPI(JSON.parse(await readFile(file, 'utf8')), o.origin)
+    const source = await readFile(file)
+    const tools = o.rea
+      ? fromRea(JSON.parse(await readFile(o.rea, 'utf8')), source, o.origin)
+      : fromOpenAPI(JSON.parse(source.toString('utf8')), o.origin)
     for (const file of await install(o.tools, tools)) console.log(file)
   })
+cmd('catalog [query]')
+  .description('Search installed manifests offline and show minimal single-tool client arguments.')
+  .action(async (query, o) =>
+    console.log(JSON.stringify(catalog(await loadTools(o.tools), query), null, 2)),
+  )
+cmd('diff <candidate>')
+  .description('Compare two complete sets of learned tools offline.')
+  .action(async (candidate, o) =>
+    console.log(JSON.stringify(await compareTools(o.tools, candidate), null, 2)),
+  )
+cmd('promote <candidate>')
+  .description('Publish a reviewed set into a new directory and retain the old manifests.')
+  .requiredOption('--review <digest>')
+  .requiredOption('--out <directory>')
+  .action(async (candidate, o) =>
+    console.log(JSON.stringify(await promoteTools(o.tools, candidate, o.review, o.out), null, 2)),
+  )
 cmd('inspect')
   .description('Validate declarations and show the evidence and contracts.')
   .action(async (o) => console.log(JSON.stringify(await loadTools(o.tools), null, 2)))
@@ -143,6 +195,17 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
+runtime('suggest <requestFile>')
+  .description('Generate a candidate workflow from authorized tool schemas without invoking tools.')
+  .requiredOption('--out <file>', 'new workflow file outside the manifest directory')
+  .action(async (file, o) => {
+    if ((await realpath(dirname(resolve(o.out)))) === (await realpath(o.tools)))
+      throw new Error('Place the workflow outside the manifest directory.')
+    const request = JSON.parse(await readFile(file, 'utf8'))
+    const { workflow, ...review } = await withClient(o.tools, o, (c) => suggestWorkflow(c, request))
+    await writeFile(o.out, JSON.stringify(workflow, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    console.log(JSON.stringify({ file: o.out, ...review }, null, 2))
+  })
 runtime('plan <file>')
   .description('Check a workflow against the authorized MCP catalog without invoking tools.')
   .action(async (file, o) => {

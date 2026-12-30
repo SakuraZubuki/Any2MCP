@@ -8,31 +8,8 @@ import {
   packContract,
 } from '../dist/toolpacks/index.js'
 
-// These expectations use new inputs. Replaying only catalog probe outputs would fail this test.
-const examples = {
-  jq_pretty: [{ text: '{"z":"雪","a":2}' }, '{\n  "a": 2,\n  "z": "雪"\n}'],
-  jq_compact: [{ text: '{  "x": 4, "y": null  }' }, '{"x":4,"y":null}'],
-  jq_keys: [{ text: '{"x":{},"aa":false}' }, '["aa","x"]'],
-  jq_array_to_lines: [{ text: '[1,[2],null,"雪"]' }, '1\n[2]\nnull\n"雪"'],
-  wc_lines: [{ text: 'first\nsecond\nthird' }, '2'],
-  wc_words: [{ text: 'This   is\na\ttest.' }, '4'],
-  wc_bytes: [{ text: '☀️ 🎈' }, '11'],
-  tr_ascii_case: [{ text: 'Acme 咖啡', direction: 'lower' }, 'acme 咖啡'],
-  tr_squeeze_blanks: [{ text: 'one \t two\nthree' }, 'one two\nthree'],
-  sort_lines: [{ text: 'c\nz\nc\nb\n' }, 'b\nc\nc\nz\n'],
-  sort_reverse: [{ text: 'b\nc\nz\n' }, 'z\nc\nb\n'],
-  sort_unique: [{ text: 'b\nc\nb\n' }, 'b\nc\n'],
-  uniq_adjacent: [{ text: 'x\nx\ny\nx\n' }, 'x\ny\nx\n'],
-  uniq_singletons: [{ text: 'x\nx\ny\nz\nz\n' }, 'y\n'],
-  uniq_repeated: [{ text: 'x\nx\ny\nz\nz\n' }, 'x\nz\n'],
-  expand_tabs: [{ text: '\tQ\n', width: '4' }, '    Q\n'],
-  unexpand_leading: [{ text: '         Z\n' }, '\t Z\n'],
-  fmt_paragraphs: [{ text: 'More\nitems\n' }, 'More items\n'],
-  column_align_tsv: [{ text: 'x\t4\nxyz\t5\n' }, /^x +4\nxyz +5\n$/],
-  plutil_json_to_xml: [{ text: '{"title":"Study"}' }, /<string>Study<\/string>/],
-  textutil_plain_to_html: [{ text: 'A <B> 转换' }, /A &lt;B&gt; 转换/],
-  textutil_plain_to_rtf: [{ text: 'Cedar Hill' }, /Cedar Hill/],
-}
+import { examples } from './fixtures/pack-examples.mjs'
+
 const discovery = await discoverPacks()
 const byName = new Map(discovery.tools.map(({ name, contract }) => [name, contract]))
 

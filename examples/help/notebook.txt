@@ -1,0 +1,11 @@
+Usage: notebook [OPTIONS] COMMAND [ARGS]...
+
+Commands:
+  new         Create a local document
+  print       Format a preview
+
+Options:
+  -f, --format <FORMAT>  Output style [possible values: plain, markdown, html]
+  --paper {a4,letter}    Paper size
+  --title TITLE          Printed heading
+  -v, --verbose          Show additional details

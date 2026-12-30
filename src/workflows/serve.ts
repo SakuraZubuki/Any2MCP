@@ -1,3 +1,4 @@
+import { VERSION } from '../version.js'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -13,9 +14,9 @@ import { runWorkflow, workflowTool } from './index.js'
 
 export async function compose(internal: ReturnType<typeof createServer>, files: string[]) {
   const [outside, inside] = InMemoryTransport.createLinkedPair()
-  const client = new Client({ name: 'any2mcp-workflow-client', version: '0.2.0' })
+  const client = new Client({ name: 'any2mcp-workflow-client', version: VERSION })
   const server = new Server(
-    { name: 'any2mcp-workflows', version: '0.2.0' },
+    { name: 'any2mcp-workflows', version: VERSION },
     { capabilities: { tools: {} } },
   )
   const stop = async () => {

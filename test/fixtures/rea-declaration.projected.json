@@ -1,0 +1,62 @@
+{
+  "evidence_id": "ev_8d590f515f79b1e61eec6c8279338450a68b83b32b0347ef00f4654168ad9cf1",
+  "evidence_format": 2,
+  "provider": {
+    "id": "rea-api-contract",
+    "name": "REA offline API contract inventory",
+    "version": "1"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.api-contract-inventory",
+  "operation": "inspect_api_contract",
+  "confidence": "observed",
+  "authority": "shipped-artifact",
+  "subject": {
+    "identity": {
+      "kind": "file",
+      "sha256": "38a5037b866dcb8800584123d62c8794bd282680a8abf4943a4e2d90aaf20ac1",
+      "selection": null,
+      "format": "file",
+      "architecture": null
+    }
+  },
+  "normalized_result": {
+    "contract_id": "api_contract_38a5037b866dcb8800584123d62c8794bd282680a8abf4943a4e2d90aaf20ac1",
+    "format": "openapi-json",
+    "openapi": "3.1.0",
+    "operations": [
+      {
+        "operation_id": "api_operation_0eed61a15725919372c5f95a2c01ab323fa201c92d04a76aeaac601c3c2e3bfd",
+        "operation_key": "api_operation_key_2ac7bb1f21e6a9008c64d180c1d335949dbedb86fbfdd12734550c83bed3446f",
+        "method": "GET",
+        "path": "/title",
+        "declared_id": "make_title",
+        "source_pointer": "/paths/~1title/get",
+        "state": "declared",
+        "reason": null
+      }
+    ],
+    "source_coverage": {
+      "scope": "path-operations",
+      "status": "complete-within-scope",
+      "paths_state": "object",
+      "path_entries_examined": 1,
+      "reference_resolution": "same-document-path-items",
+      "schema_validation": "not-performed",
+      "duplicate_json_members": "last-value-wins"
+    },
+    "diagnostics": [],
+    "path_item_references": [],
+    "summary": {
+      "operation_slots": 1,
+      "declared": 1,
+      "unknown": 0,
+      "unresolved_path_items": 0,
+      "diagnostics": 0
+    },
+    "artifact": {
+      "bytes": 1061,
+      "sha256": "38a5037b866dcb8800584123d62c8794bd282680a8abf4943a4e2d90aaf20ac1"
+    }
+  }
+}
