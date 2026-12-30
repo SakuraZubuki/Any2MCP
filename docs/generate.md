@@ -18,6 +18,17 @@ node dist/cli.js generate examples/generate/discover.json --tools .any2mcp/auto-
 
 `npm run benchmark:discover` 在临时目录组装当前可用的工具。若已安装可信的 LibreOffice，可加 `-- --with-office`，同时试验办公转换工具。本机 63 项候选参与了[单步选择](../examples/generate/distinct.json)。[基准脚本](../examples/benchmark-discover.mjs)核对发布权限，只公开 `distinct_records`，再与独立计算的 UTF-8 字节排序结果比较 20 组新输入。多步组合需要更多尝试，不能据此推断任意深度的搜索都能在相同预算内完成。
 
+## 调用之前怎样排除不可能的参数
+
+搜索先根据 MCP 字段类型、长度、枚举和允许的数据来源生成连接。部分提供方在实际执行时有更严格的规则。搜索器复用[执行器自身的输入检查](../src/generate/domains.ts)，覆盖 Darwin units 正十进制数、WebAssembly 有符号 32 位整数、计算页文本与 OpenRPC 参数。检查全部训练行，只要其中一行必定被拒绝，就不会把这一组参数交给工具。
+
+- `search.poolSize` 表示参与搜索的获准操作数。`prunedByInput` 按尝试的参数连接计数。同一工具在不同步骤、不同参数来源下可能多次被排除。
+- `proposals` 仍包含这些尝试。`calls` 只计算真实调用，缓存命中另计。没有提高调用或组合上限。
+- 未识别的提供方仍走 MCP 字段检查和执行路径。不会按工具名称、说明文字或当前任务给操作打分。通过预检查的候选仍需实际执行、检查中间值和输出。最后一条验收样例不参与选择。
+- 提议的区分样例如果超出任一候选的输入范围，会报告 `unavailable`。这个结果不能用来淘汰候选。
+
+[完整实验](library.md)同时核对所有操作中的唯一结果与无法区分的同倍率换算。
+
 ## 来自网页、CSV 和编辑器的装箱单
 
 具备可用的系统 Vim 和浏览器时运行 `npm run dispatch`。[演示](../examples/dispatch.mjs)先用 `learn-site` 在本机出库页识别订单号，再用 `learn-dataset` 从 CSV 推断唯一键，用 `learn-vim` 从独立示例学到文本排序和去重。最后只给出订单号与期望的装箱单，允许在这三种能力中搜索。

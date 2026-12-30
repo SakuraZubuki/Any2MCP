@@ -10,6 +10,7 @@ const integer = z
   .max(11)
   .regex(/^(?:0|-?[1-9][0-9]{0,9})$/)
   .refine((s) => Number(s) >= -2147483648 && Number(s) <= 2147483647)
+export { integer as wasmInteger }
 // Check raw keys before record parsing, which can discard a reserved property.
 const fields = z.preprocess(
   (v) =>

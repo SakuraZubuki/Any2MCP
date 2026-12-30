@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.14 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.14.1 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 直接演示，让系统学会步骤之间怎样传值
 
@@ -46,7 +46,9 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
 
-这台测试机上，上述命令得到 **8 类、120 项可调用操作**。使用新目录，并在命令末尾追加 `--with-units`，可加入 32 项 macOS 单位换算，合计 **9 类、152 项操作**。每项都单独启动客户端并核对了实际输出。同一程序可以提供多项操作。扩展版在学习运费时只搜索 3 项相关操作，原版搜索全目录。详见[工具库与复现实验](docs/library.md)。
+这台测试机上，上述命令得到 **8 类、120 项可调用操作**。使用新目录，并在命令末尾追加 `--with-units`，可加入 32 项 macOS 单位换算，合计 **9 类、152 项操作**。每项都单独启动客户端并核对了实际输出。同一程序可以提供多项操作。两版默认都从全部授权项学习运费。扩展版只给出示范和中间观察值，搜索调用 470 次，通过 3 组验证，导出的业务工具只获得选中三项的权限。
+
+想试试只给数字能学到什么，可在带 `--with-units` 的命令后加 `--measure`。一组样例能定位到英寸换厘米，另一组乘 1000 的样例可能代表多种换算。即使结果都对，来源不确定时也会暂停发布。详见[工具库与复现实验](docs/library.md)。
 
 | 其他实验 | 能看到什么 |
 | --- | --- |

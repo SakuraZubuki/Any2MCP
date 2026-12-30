@@ -1,5 +1,25 @@
 # 验证记录
 
+## v0.14.1
+
+本次修改集中在搜索、工具库示例及输入验证器的复用。下列 14 个测试文件合计 79 项通过，无跳过。与上个版本的全量记录有重叠。
+
+```sh
+npm run build
+node --test --test-concurrency=2 test/{domains,challenge,generate,handoffs,library,rpc,studio,units,wasm,widget,teaching,synthesis,discovery,workflow-graph}.test.mjs
+npm run library -- --out .any2mcp/wide --with-lsp --with-office --with-units --measure
+```
+
+测试命令中的花括号适用于 zsh 与 bash。三个实验都在完整的 152 项授权目录运行，未指定候选名称。每项基础操作还通过自己的 MCP 配置独立核对。详见[样例、范围和复现条件](library.md)。
+
+| 教学任务 | 搜索实测 | 发布结果 |
+| --- | --- | --- |
+| 运费查询 | 2436 个方案，提前排除 96 个不符合输入要求的参数组合，470 次真实调用 | 只有查询、区域和计费三个底层操作获准。独立验收后核对 12 笔新增货单 |
+| 宽度换算 | 两条无中间值的数字示范，350 次真实调用 | 仅保留英寸换厘米。验收后用独立客户端核对另 6 组输入 |
+| 乘 1000 | 比较阶段训练调用 350 次，另 10 次检查两个区分样例。两次都得到 5 个相同答案 | 再尝试生成时收到 `GENERATE_AMBIGUOUS`，工作区未创建该任务 |
+
+安装版还复现了[配送与回退](recorded.md)，验证 32 项系统换算和 12 笔新货单。离线目录在 1360、390 和 320 像素宽度下核对了 9 组筛选、运费回放、歧义说明、版本和配置链接。
+
 ## v0.14
 
 本机使用 macOS arm64、Node.js 20.20.2 和 Chrome。全量回归 374 项通过，失败和跳过均为 0。安装包检查另行执行，验证私有 CLI 的独立安装及教学、复验和回退。编辑器实机测试会短暂开启隔离窗口。以下实验都使用合成数据。
@@ -18,7 +38,7 @@ npm run test:package
 | [插件升级](peer-upgrade.md) | 在两个受信任的自有插件版本上核对两个方法和组合任务。另给 J64 和 1501 克，两版均返回南区、4 天、1200 分 | `npm run peer-upgrade` |
 | [单位目录](units.md) | 在 751 个单位名和 62 个前缀的本机定义库中，32 组预选单位对通过验证。再用新输入逐一调用 | `npm run units` |
 | [配送与回退](recorded.md) | 先拒绝未批准的列换序。获得批准后，仅运费任务的查表步骤需更新。三版网关核对 4 + 15 + 4 次查询，包含旧版和回退版对新增订单的两次预期拒绝。回退摘要等于原版 | `npm run delivery -- --out .any2mcp/delivery` |
-| [152 项工具目录](library.md) | 9 类来源。每项独立启动 MCP 客户端并核对结果。教学限定 3 项候选，搜索调用 17 次，复验 3 组，再查 12 笔新订单 | `npm run library -- --out .any2mcp/library --with-units --with-lsp --with-office` |
+| [152 项工具目录](library.md) | 9 类来源。每项独立启动 MCP 客户端并核对结果。教学限定 3 项候选，搜索调用 17 次，复验 3 组，再查 12 笔新订单 | `npm run library -- --out .any2mcp/library --with-units --with-lsp --with-office --scoped`（当前复现指令） |
 
 通过本地安装包重新生成配送和工具目录。无头浏览器在 1360、390 和 320 像素宽度下验证离线筛选、样例切换、三版对照和报告链接。安装版工作台连接四个授权操作，使用 BOX-101、BOX-102 录制，留出 BOX-103 核对 1200 分，另查 BOX-104 得到 120 分。全部结果只描述本机已验证范围。示范文件默认不保存，`--keep-examples` 另有明文复验文件，需单独保管。
 

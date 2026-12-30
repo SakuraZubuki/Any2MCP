@@ -3,7 +3,7 @@ import { records as packages, zones } from '../walkthrough/support.mjs'
 import { join } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-export async function exportProfiles({ root, run, flags, read, decision, results }) {
+export async function exportProfiles({ root, run, flags, read, decision, results, measures }) {
   const status = await run('export-profiles', '--tools', 'tools', '--out', 'profiles', ...flags)
   const { total, records, providers, pin } = await read('profiles/index.json')
   assert.equal(total, status.total)
@@ -13,12 +13,28 @@ export async function exportProfiles({ root, run, flags, read, decision, results
     flag: 'wx',
     mode: 0o600,
   })
-  const html = await renderLibrary({ records, providers, decision, results, trials, read })
+  const html = await renderLibrary({
+    records,
+    providers,
+    decision,
+    results,
+    trials,
+    read,
+    measures,
+  })
   await writeFile(join(root, 'index.html'), html, { flag: 'wx', mode: 0o600 })
   return total
 }
 
-export async function renderLibrary({ records, providers, decision, results, trials, read }) {
+export async function renderLibrary({
+  records,
+  providers,
+  decision,
+  results,
+  trials,
+  read,
+  measures,
+}) {
   assert.equal(trials.length, records.length)
   const labels = JSON.parse(
     await readFile(new URL('../profiles/labels.json', import.meta.url), 'utf8'),
@@ -36,7 +52,7 @@ export async function renderLibrary({ records, providers, decision, results, tri
     entry.label = labels[entry.name] ?? entry.label
   }
   const parcels = packages.slice(3).map(([, hall, grams]) => ({ hall, zone: zones[hall], grams }))
-  const view = { records, providers, decision, results, parcels, trials }
+  const view = { records, providers, decision, results, parcels, trials, measures }
   const html = template.replace('@@DATA@@', () => JSON.stringify(view).replaceAll('<', '\\u003c'))
   return html
 }

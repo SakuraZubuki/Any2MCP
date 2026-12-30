@@ -1,0 +1,28 @@
+import type { Contract } from '../capability.js'
+import { accepts } from '../rpc/binding.js'
+import { decimal } from '../units/engine.js'
+import { wasmInteger } from '../wasm/index.js'
+import { widgetText } from '../widget/index.js'
+
+type Domain = (key: string, value: string) => boolean
+
+// Only reject values the pinned local executor itself rejects, using the
+// same pure validators. No pattern from an external manifest is evaluated.
+// Other providers still use their MCP schema and the live call.
+export function inputDomain(contract: Contract): Domain | undefined {
+  switch (contract.provider) {
+    case 'units':
+      return (_, v) => decimal.safeParse(v).success
+    case 'wasm':
+      return (_, v) => wasmInteger.safeParse(v).success
+    case 'widget':
+      return (_, v) => widgetText.safeParse(v).success
+    case 'rpc':
+      return (key, v) => {
+        const field = contract.inputs.find((f) => f.name === key)
+        return !!field && accepts(field, v, true)
+      }
+    default:
+      return undefined
+  }
+}

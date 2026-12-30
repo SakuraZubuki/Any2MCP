@@ -19,6 +19,7 @@ const text = z
   .min(1)
   .max(256)
   .refine((v) => v === v.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v))
+export { text as widgetText }
 const output = z
   .string()
   .min(1)

@@ -116,6 +116,24 @@
         max-width: 34em;
         color: var(--muted);
       }
+      #evidence {
+        margin-top: 12px;
+        display: inline-block;
+        font-size: 14px;
+      }
+      #numeric {
+        background: white;
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        margin: 0 0 18px;
+        padding: 13px 18px;
+      }
+      #numeric summary {
+        font-weight: 600;
+      }
+      #numeric p {
+        margin: 9px 0;
+      }
       .flow {
         border-radius: 16px;
         padding: 21px 24px;
@@ -386,6 +404,7 @@
             按来源和字段查找工具，查看它获准使用的输入，或打开独立 MCP
             配置。运费查询由三项操作组成，任务配置只保留这三项的权限。
           </p>
+          <a id="evidence" href="tasks/shipping_fee/report.json"></a>
         </div>
         <div class="flow">
           <div class="row">
@@ -402,6 +421,18 @@
           </div>
         </div>
       </section>
+      <details id="numeric" hidden>
+        <summary id="measure-title"></summary>
+        <p>第一组给出 2 → 5.08 和 3.5 → 8.89。系统选中英寸换厘米，另用 8.125 → 20.6375 验收。</p>
+        <p>
+          第二组给出 2 → 2000 和 3.5 →
+          3500。千克换克和升换毫升等操作都有相同比例。补充两个数值仍无法区分，系统没有发布该任务。确认业务单位后才能选定操作。
+        </p>
+        <div class="row">
+          <a id="width-config">宽度换算工具配置 ↗</a>
+          <a id="measure-report">查看样例与歧义报告 ↗</a>
+        </div>
+      </details>
       <div class="row bar">
         <h2>选择操作</h2>
         <input
@@ -457,7 +488,7 @@
     </script>
     <script>
       const $ = (id) => document.getElementById(id)
-      const { records, providers, decision, results, parcels, trials } = JSON.parse(
+      const { records, providers, decision, results, parcels, trials, measures } = JSON.parse(
         $('data').textContent,
       )
       const write = (id, value) => {
@@ -559,6 +590,26 @@
       }
       $('query').oninput = draw
       write('count', records.length)
+      write(
+        'evidence',
+        decision.search.poolSize +
+          ' 项候选 · ' +
+          decision.search.calls +
+          ' 次搜索调用 · 查看报告 ↗',
+      )
+      if (measures) {
+        $('numeric').hidden = false
+        write(
+          'measure-title',
+          '只给数字能学到什么？宽度换算通过 ' +
+            measures.trials +
+            ' 个新样例，另一组有 ' +
+            measures.explanations +
+            ' 种解释',
+        )
+        $('width-config').href = 'tasks/panel_width/mcp.json'
+        $('measure-report').href = 'measure.json'
+      } else $('numeric').remove()
       write('audit', decision.verification.passed + ' 组样例 · ' + results.length + ' 笔新订单')
       for (const [i, item] of results.entries()) $('parcel').add(new Option(item.input.parcel, i))
       function showOrder() {

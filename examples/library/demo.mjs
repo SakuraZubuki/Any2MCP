@@ -5,13 +5,16 @@ import { Command } from 'commander'
 import { testGrants } from '../studio/permissions.mjs'
 import { commands, consume, lesson, records, using, verifyPlugin } from '../walkthrough/support.mjs'
 import { exportProfiles } from './export.mjs'
+import { measure } from './measure.mjs'
 
 const opts = new Command()
   .description(
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
   )
   .requiredOption('--out <folder>', 'new private folder')
-  .option('--with-units', 'also verify system unit conversions and use a scoped delivery lesson')
+  .option('--with-units', 'also verify system unit conversions')
+  .option('--scoped', 'limit the shipping lesson to the table and plugin operations')
+  .option('--measure', 'use the full catalog to distinguish unique and ambiguous numeric examples')
   .option('--with-office', 'also test LibreOffice')
   .option('--with-lsp', 'also test bundled local VS Code language services')
   .option(
@@ -20,6 +23,7 @@ const opts = new Command()
   )
   .parse()
   .opts()
+if (opts.measure && !opts.withUnits) throw new Error('--measure requires --with-units')
 const folder = resolve(opts.out)
 await mkdir(dirname(folder), { recursive: true, mode: 0o700 })
 await mkdir(folder, { mode: 0o700 })
@@ -87,9 +91,8 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   const catalog = await call('a2m_catalog', {})
   assert.equal(catalog.approved, kit.total + 3)
   await save('catalog.json', catalog)
-  // Keep the large independent-profile experiment separate from blind search.
-  // The wider catalog contains numeric operations unrelated to these two sources.
-  const candidates = opts.withUnits
+  // The default lesson supplies no tool names. Use --scoped for the control.
+  const candidates = opts.scoped
     ? catalog.tools.filter((t) => ['dataset', 'peer'].includes(t.provider)).map((t) => t.name)
     : undefined
   console.log(
@@ -106,6 +109,8 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
     decision.plan.steps.map((s) => s.tool),
     ['parcels', 'delivery_zone', 'freight_cost'],
   )
+  assert.equal(decision.search.poolSize, candidates?.length ?? catalog.approved)
+  assert.ok(decision.search.calls <= lesson.maxCalls)
   assert.equal(decision.mode, 'team')
   assert.equal(decision.verification.passed, 3)
   return decision
@@ -114,7 +119,10 @@ await save('decision.json', decision)
 const results = await consume(await read('tasks/' + decision.config))
 await save('results.json', results)
 console.log('Verified isolated service against', results.length, 'new parcels.')
-const count = await exportProfiles({ root, run, flags, decision, results, read })
+const measures = opts.measure
+  ? await measure({ root, studio: cfg.mcpServers.any2mcp_studio, read, save })
+  : undefined
+const count = await exportProfiles({ root, run, flags, decision, results, read, measures })
 assert.equal(count, kit.total + 3)
 console.log(
   JSON.stringify(
@@ -124,6 +132,7 @@ console.log(
       kitProviders: kit.providers,
       independentProfiles: count,
       search: decision.search,
+      measures,
       verified: decision.verification.passed,
       newInputs: results.length,
     },

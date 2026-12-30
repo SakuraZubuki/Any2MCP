@@ -4,13 +4,20 @@ import type { Capability } from '../capability.js'
 import { planWorkflow, type workflowDefinition, type WorkflowPeer } from '../workflows/index.js'
 import { checkValues, compatible, shape, type Scalar, type Shape } from '../workflows/contracts.js'
 import type { Training } from './project.js'
+import { inputDomain } from './domains.js'
 
 type Graph = z.infer<typeof workflowDefinition>
 type Step = Graph['steps'][number]
 type Wire = Step['args'][string]
 type Columns = Map<string, string[]>
 type State = { steps: Step[]; columns: Columns; handoff?: string[] }
-type Operation = { name: string; inputs: Shape; outputs: Shape; from?: string[] }
+type Operation = {
+  name: string
+  inputs: Shape
+  outputs: Shape
+  domain: ReturnType<typeof inputDomain>
+  from?: string[]
+}
 
 // Enumerate lazily. Distinct references with equal training values must stay
 // distinct, including when their underlying calls are served by the same cache.
@@ -108,6 +115,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
       name: t.name,
       inputs: shape(tool.inputSchema, t.name),
       outputs: shape(tool.outputSchema, t.name),
+      domain: inputDomain(t.contract),
       from: p.sources.find((s) => s.name === t.name)?.from,
     }
   })
@@ -121,6 +129,8 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
   const observations = links ? { links, demonstrations: traced.length, rejected: 0 } : undefined
   const stats = {
     ...(observations ? { observations } : {}),
+    poolSize: ops.length,
+    prunedByInput: 0,
     calls: 0,
     cacheHits: 0,
     proposals: 0,
@@ -137,6 +147,17 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     observedAt?: number,
     finalTraceStep = false,
   ) {
+    // One impossible argument in any training row rules out this wiring.
+    // Check before the first call. This also applies to single-row probes.
+    if (op.domain) {
+      for (const [key, ref] of Object.entries(args)) {
+        const values = typeof ref === 'string' ? columns.get(ref)! : [ref.constant]
+        if (!values.every((value) => op.domain!(key, value))) {
+          stats.prunedByInput++
+          return
+        }
+      }
+    }
     // An observed transition has to be the same output field on all
     // demonstrations. Abort before sending further samples when no field fits.
     let matching = op.outputs.required
