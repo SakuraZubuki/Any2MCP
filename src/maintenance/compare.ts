@@ -124,6 +124,20 @@ function details(tool: Capability | undefined): Detail {
       d['target.interface'] = c.source
       d['target.operation'] = c.operation
       break
+    case 'filter':
+      d['binary.profileDigest'] = c.profileDigest
+      d['binary.programDigest'] = c.programDigest
+      d['binary.selectionDigest'] = digest(c.selected)
+      d['evidence.helpDigest'] = c.helpDigest
+      d['evidence.training'] = c.training
+      d['evidence.heldOut'] = c.heldOut
+      break
+    case 'search':
+      d['target.actionDigest'] = digest(c.action)
+      d['ui.formDigest'] = digest([c.form, c.button, c.labels, c.types, c.required])
+      d['ui.columnsDigest'] = digest(c.columns)
+      d['ui.captionDigest'] = digest(c.caption)
+      break
     case 'table':
       d['ui.columnsDigest'] = digest(c.columns)
       d['ui.captionDigest'] = digest(c.caption)

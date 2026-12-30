@@ -8,6 +8,8 @@ import { field, identifier, label, localOrigin, pathName } from './primitives.js
 import { reference, pointer } from './rea/schema.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
+import { searchContract } from './search/index.js'
+import { filterContract } from './filter/profile.js'
 import { flow } from './flow-contract.js'
 import { packContract, isPackIdentity } from './toolpacks/index.js'
 import { desktopContract, isDesktopIdentity } from './desktop/index.js'
@@ -57,6 +59,8 @@ const pandoc = z.strictObject({
 export const contract = z.discriminatedUnion('provider', [
   form,
   tableContract,
+  filterContract,
+  searchContract,
   query,
   pandoc,
   flow,
@@ -65,6 +69,8 @@ export const contract = z.discriminatedUnion('provider', [
   desktopContract,
 ])
 const sources = {
+  search: 'observed-search',
+  filter: 'observed-filter',
   table: 'observed-table',
   form: 'observed-submit',
   flow: 'observed-flow',
@@ -75,6 +81,10 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  search:
+    'Observed two local GET searches and a stable result table. Only a unique match supplies individual field values.',
+  filter:
+    'Selected a unique flag combination on training samples and verified a held-out input. Trust the approved filter and its dependencies. No system sandbox.',
   table:
     'Static local HTML only. A unique visible key is required. Rows and availability can change after learning.',
   help: 'Verified fixed operations against local program help and sample data. Help text alone cannot authorize new commands.',
@@ -94,7 +104,9 @@ const model = z.strictObject({
     z
       .string()
       .max(200)
-      .regex(/^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/),
+      .regex(
+        /^(?:cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+      ),
   ),
   path: pathName,
   contract,
@@ -102,6 +114,8 @@ const model = z.strictObject({
     source: z.enum([
       'observed-submit',
       'observed-table',
+      'observed-search',
+      'observed-filter',
       'documented-get',
       'verified-conversion',
       'observed-flow',
@@ -127,6 +141,10 @@ function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
     case 'openapi':
       return localOrigin.safeParse(origin).success && (!c.rea || c.rea.pointer === pointer(path))
+    case 'search':
+      return localOrigin.safeParse(origin).success && c.action !== path
+    case 'filter':
+      return origin === 'filter:' + c.program && name === c.operation && path === '/' + c.operation
     case 'help':
       return origin === 'help:' + c.program && path === '/' + c.operation && isHelpIdentity(name, c)
     case 'pack':

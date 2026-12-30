@@ -1,0 +1,39 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Session lookup", "version": "1" },
+  "paths": {
+    "/lookup": {
+      "get": {
+        "operationId": "find_session",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 90 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Missing rows echo the query key. Multiple matches are an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["state", "title", "presenter", "track"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": { "type": "string", "minLength": 1, "maxLength": 16 },
+                    "title": { "type": "string", "minLength": 1, "maxLength": 90 },
+                    "presenter": { "type": "string", "maxLength": 40 },
+                    "track": { "type": "string", "maxLength": 10 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

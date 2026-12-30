@@ -6,15 +6,19 @@ export interface Policy {
   allowPandoc?: boolean
   allowPack?: string[]
   allowHelp?: string[]
+  allowFilter?: string[]
   allowDesktop?: string[]
   writeJournal?: string
   only?: string[]
   workflow?: string[]
+  readback?: string[]
 }
 
 function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'filter':
+      return { flag: '--allow-filter', value: 'REVIEWED_PROFILE_FILE' } as const
     case 'help':
       return { flag: '--allow-help', value: spec.program } as const
     case 'pack':
@@ -25,6 +29,7 @@ function access(tool: Capability) {
       return { flag: '--allow-pandoc' } as const
     case 'form':
     case 'flow':
+    case 'search':
     case 'table':
     case 'openapi':
       return { flag: '--allow-origin', value: tool.origin } as const
@@ -33,7 +38,11 @@ function access(tool: Capability) {
 export function isWrite(t: Capability) {
   return t.contract.provider === 'form' || t.contract.provider === 'flow'
 }
-export function authorizedTools(tools: Capability[], policy: Policy) {
+export function authorizedTools(
+  tools: Capability[],
+  policy: Policy,
+  filters: ReadonlyMap<string, { programDigest: string }> = new Map(),
+) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
   const only = new Set((policy.only ?? []).map((v) => identifier.parse(v)))
@@ -44,6 +53,11 @@ export function authorizedTools(tools: Capability[], policy: Policy) {
       switch (grant.flag) {
         case '--allow-pack':
           return policy.allowPack?.includes(grant.value)
+        case '--allow-filter':
+          return (
+            t.contract.provider === 'filter' &&
+            filters.get(t.contract.profileDigest)?.programDigest === t.contract.programDigest
+          )
         case '--allow-help':
           return policy.allowHelp?.includes(grant.value)
         case '--allow-desktop':
@@ -93,6 +107,7 @@ export function catalog(tools: Capability[], query = '') {
         outputs,
         source: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
+        ...(c.provider === 'filter' ? { profileDigest: c.profileDigest } : {}),
         ...(c.provider === 'openapi' && c.rea ? { rea: c.rea } : {}),
         args,
       }

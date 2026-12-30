@@ -6,6 +6,9 @@ import { z } from 'zod'
 import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
+import { bindings, type Binding } from './filter/profile.js'
+import { runFilter } from './filter/index.js'
+import { describeSearch, runSearch } from './search/index.js'
 import { describeTable, runTable } from './table/index.js'
 import { describeHelp, runHelp } from './help/index.js'
 import { ExecutionFailure, launch, submit } from './browser.js'
@@ -13,6 +16,7 @@ import { journalWrite, requestField } from './journal.js'
 import { replayFlow } from './flow.js'
 import { describePack, runPack } from './toolpacks/index.js'
 import { describeDesktop, runDesktop } from './desktop/index.js'
+import { createReadbackRuntime } from './readback/index.js'
 import { compose } from './workflows/serve.js'
 import { convert } from './pandoc.js'
 import { readApi } from './openapi.js'
@@ -21,9 +25,28 @@ type Arguments = Record<string, string>
 type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string }>
 
 // Bind each reviewed declaration to a local implementation. The MCP layer is provider-agnostic.
-function bind(tool: Capability, write: Writer) {
+function bind(tool: Capability, write: Writer, filters: ReadonlyMap<string, Binding>) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'filter':
+      return {
+        description:
+          'Transform text with the demonstrated ' +
+          spec.program +
+          ' profile, verified on ' +
+          (spec.training + spec.heldOut) +
+          ' examples.',
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runFilter(filters.get(spec.profileDigest), spec, input),
+        failure: 'FILTER_FAILED: check the approved program, options, help and text input.',
+      }
+    case 'search':
+      return {
+        description: describeSearch(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runSearch(tool.origin, tool.path, spec, input),
+        failure: 'SEARCH_FAILED: unable to verify the GET form or results table.',
+      }
     case 'table':
       return {
         description: describeTable(spec),
@@ -98,9 +121,13 @@ function bind(tool: Capability, write: Writer) {
   }
 }
 
-export function createServer(tools: Capability[], policy: Policy) {
+export function createServer(
+  tools: Capability[],
+  policy: Policy,
+  filters: ReadonlyMap<string, Binding> = new Map(),
+) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy)
+  const enabled = authorizedTools(tools, policy, filters)
   let shared: Promise<Browser> | undefined
   let busy = false
   let count = 0
@@ -110,7 +137,7 @@ export function createServer(tools: Capability[], policy: Policy) {
   for (const tool of enabled) {
     const contract = tool.contract
     const read = !isWrite(tool)
-    const { description, outputSchema, execute, failure } = bind(tool, write)
+    const { description, outputSchema, execute, failure } = bind(tool, write, filters)
     const journal = read ? undefined : policy.writeJournal
     if (
       journal !== undefined &&
@@ -136,6 +163,10 @@ export function createServer(tools: Capability[], policy: Policy) {
                 confirmed: z.string(),
                 delivery: z.enum(['submitted', 'prior_confirmation']),
               }),
+        _meta: {
+          'any2mcp.dev/provider': contract.provider,
+          'any2mcp.dev/fingerprint': tool.evidence.fingerprint,
+        },
         annotations: {
           readOnlyHint: read,
           destructiveHint: !read,
@@ -188,7 +219,14 @@ export function createServer(tools: Capability[], policy: Policy) {
 }
 
 export async function runtimeFor(directory: string, policy: Policy) {
-  const internal = createServer(await loadTools(directory), policy)
+  if (policy.readback?.length && policy.workflow?.length)
+    throw new Error('Choose either --readback or --workflow for the exposed tools.')
+  const internal = createServer(
+    await loadTools(directory),
+    policy,
+    await bindings(policy.allowFilter ?? []),
+  )
+  if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length ? compose(internal, policy.workflow) : internal
 }
 

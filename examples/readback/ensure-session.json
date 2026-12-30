@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "action": "schedule",
+  "observer": "find_session",
+  "lookup": { "session": "title" },
+  "presence": { "field": "state", "present": "found", "absent": "missing" },
+  "match": { "title": "title", "presenter": "owner", "track": "track" }
+}

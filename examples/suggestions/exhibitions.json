@@ -1,0 +1,5 @@
+{
+  "target": "format_collection",
+  "inputs": { "keyword": "string" },
+  "via": [{ "tool": "find_exhibitions", "from": "keyword", "output": "rows", "as": "text" }]
+}

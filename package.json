@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -24,7 +24,9 @@
     "lifecycle": "npm run build && node examples/lifecycle.mjs",
     "library": "npm run build && node examples/library.mjs",
     "pack:local": "node scripts/pack-local.mjs",
-    "test:package": "node scripts/test-package.mjs"
+    "test:package": "node scripts/test-package.mjs",
+    "readback": "npm run build && node examples/readback/demo.mjs",
+    "discover": "npm run build && node examples/discover.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

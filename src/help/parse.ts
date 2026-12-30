@@ -59,10 +59,17 @@ function parseOption(text: string, line: number): Option | undefined {
   return { name, line, aliases: flags.filter((f) => f !== name), parameters, choices }
 }
 
+// Some native tools print argv[0] as an absolute path. Keep only a plain name
+// in the report. Never take an executable location from the supplied help.
+function synopsisName(value: string) {
+  if (value.startsWith('/') && !value.split('/').includes('..'))
+    return value.split('/').at(-1) ?? ''
+  return value
+}
 function inferUsage(source: string, line: number, report: HelpReport) {
   // Only the explicitly supported standard-library module gets a module identity.
   const python = /^python(?:3(?:\.\d+)?)?\s+-m\s+json\.tool(?:\s|$)/i.test(source)
-  const [exe = '', ...args] = source
+  const [raw = '', ...args] = source
     .trim()
     .replace(/\[--?[A-Za-z][^\[\]]*\]/g, '')
     .replace(
@@ -70,6 +77,7 @@ function inferUsage(source: string, line: number, report: HelpReport) {
       (_all, token: string) => '<' + token.trim().replace(/ +/g, '_') + '>',
     )
     .split(/\s+/)
+  const exe = synopsisName(raw)
   if (!python && (!word.test(exe) || privateOrRemote.test(exe))) return
   if (!python && exe === 'python_json')
     report.unknowns.push({ reason: 'usage-program-mismatch', line })
@@ -139,15 +147,22 @@ export function parseHelp(program: string, help: string): HelpReport {
     const usage = /^(?:usage|用法)\s*[:：]\s*(.*)$/i.exec(text)
     if (usage) {
       section = 'usage'
-      if (usage[1]) inferUsage(usage[1], line, report)
+      if (usage[1]) {
+        const count = report.usages.length
+        inferUsage(usage[1], line, report)
+        if (count === report.usages.length) {
+          section = 'other'
+          report.unknowns.push({ reason: 'usage-program-mismatch', line })
+        }
+      }
       continue
     }
     if (!text) {
-      if (section === 'usage' && report.command) section = 'other'
+      if (section === 'usage') section = 'other'
       continue
     }
     if (
-      /^(?:(?:command|optional|required|global|available|additional|other|output|input) )?(?:options?|flags?|optional arguments|选项|参数)[:：]$/i.test(
+      /^(?:(?:command|optional|required|global|available|additional|other|output|input|format|config) )?(?:options?|flags?|optional arguments|选项|参数)[:：]$/i.test(
         text,
       )
     ) {
@@ -168,8 +183,10 @@ export function parseHelp(program: string, help: string): HelpReport {
     }
     if (section === 'usage') {
       if (
-        !report.command ||
-        (/^\s/.test(raw) && /^[a-z]/i.test(text) && text.split(/\s/)[0] === report.command.name)
+        (!report.command && /^\s/.test(raw)) ||
+        (report.command &&
+          /^\s/.test(raw) &&
+          synopsisName(text.split(/\s/)[0]!) === report.command.name)
       )
         inferUsage(text, line, report)
       continue

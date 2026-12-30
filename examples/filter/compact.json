@@ -1,0 +1,14 @@
+[
+  {
+    "input": "{\"z\": 2, \"a\": 1}",
+    "output": "{\"a\":1,\"z\":2}\n"
+  },
+  {
+    "input": "[{\"b\":\"book\",\"a\":\"atlas\"}]",
+    "output": "[{\"a\":\"atlas\",\"b\":\"book\"}]\n"
+  },
+  {
+    "input": "{\"x\":[0],\"foo\":false}",
+    "output": "{\"foo\":false,\"x\":[0]}\n"
+  }
+]

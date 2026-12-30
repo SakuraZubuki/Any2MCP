@@ -16,6 +16,8 @@ export function transportOptions(directory: string, policy: Policy) {
       'serve',
       '--tools',
       directory,
+      ...(policy.allowFilter ?? []).flatMap((file) => ['--allow-filter', resolve(file)]),
+      ...(policy.readback ?? []).flatMap((file) => ['--readback', resolve(file)]),
       ...(policy.workflow ?? []).flatMap((file) => ['--workflow', resolve(file)]),
       ...(policy.writeJournal !== undefined
         ? ['--write-journal', resolve(policy.writeJournal)]

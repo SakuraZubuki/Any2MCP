@@ -6,8 +6,8 @@ const normalize = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' '
 const header = label.refine((s) => normalize(s) === s && !/[\p{Cc}\p{Cf}]/u.test(s))
 const column = z.strictObject({ header, alias: identifier })
 
-function columnsFor(headings: string[]) {
-  const used = new Set<string>()
+export function columnsFor(headings: string[], reserved: string[] = []) {
+  const used = new Set<string>(reserved)
   return headings.map((header, i) => {
     const stem = header
       .normalize('NFKD')

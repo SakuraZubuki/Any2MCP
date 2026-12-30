@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "program": "prettier",
+  "executable": "../../node_modules/.bin/prettier",
+  "options": [
+    { "flag": "--no-config", "values": [true] },
+    { "flag": "--no-editorconfig", "values": [true] },
+    { "flag": "--parser", "values": ["json", "json-stringify"] },
+    { "flag": "--tab-width", "values": ["2", "4"] }
+  ]
+}

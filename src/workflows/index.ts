@@ -22,6 +22,16 @@ const reference = z
     return parts.length === 2 && parts.every((key) => identifier.safeParse(key).success)
   })
 const links = z.record(identifier, reference).refine((x) => Object.keys(x).length <= 64)
+const constant = z.strictObject({
+  constant: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/),
+})
+const argumentsMap = z
+  .record(identifier, z.union([reference, constant]))
+  .refine((x) => Object.keys(x).length <= 64)
 const definition = z.strictObject({
   version: z.literal(1),
   inputs: fields,
@@ -30,7 +40,7 @@ const definition = z.strictObject({
       z.strictObject({
         id: identifier.refine((id) => id !== 'input'),
         tool: identifier,
-        args: links,
+        args: argumentsMap,
         write: z.literal(true).optional(),
       }),
     )
@@ -121,6 +131,16 @@ async function compile(client: Client, document: unknown) {
     for (const [key, ref] of Object.entries(step.args)) {
       const target = node.inputs.properties[key]
       if (!target) throw new Error('UNKNOWN_ARGUMENT at ' + step.id + '.' + key)
+      if (typeof ref !== 'string') {
+        if (
+          step.write ||
+          target.type !== 'string' ||
+          !target.enum ||
+          !compatible(target, ref.constant)
+        )
+          throw new Error('INVALID_CONSTANT at ' + step.id + '.' + key)
+        continue
+      }
       if (!sources.has(ref)) throw new Error('UNKNOWN_SOURCE at ' + step.id + '.' + key)
       const upstream = ref.split('.')[0]!
       if (graph.get(upstream)?.step.write) throw new Error('WRITE_MUST_BE_TERMINAL')
@@ -185,7 +205,12 @@ export async function planWorkflow(client: Client, document: unknown) {
       tool: step.tool,
       effect: step.write ? 'write' : 'read',
       dependsOn: dependencies,
-      args: step.args,
+      args: Object.fromEntries(
+        Object.entries(step.args).map(([key, value]) => [
+          key,
+          typeof value === 'string' ? value : { constant: true },
+        ]),
+      ),
     })),
     outputs,
   }
@@ -212,7 +237,10 @@ export async function runWorkflow(
   // Topological serial execution means a failed read cannot race a dependent write.
   for (const [position, { step, tool, inputs, outputs }] of plan.nodes.entries()) {
     const args = Object.fromEntries(
-      Object.entries(step.args).map(([key, ref]) => [key, values.get(ref)]),
+      Object.entries(step.args).map(([key, ref]) => [
+        key,
+        typeof ref === 'string' ? values.get(ref) : ref.constant,
+      ]),
     )
     if (!checkValues(inputs, args)) throw new Error('INVALID_ARGUMENT at ' + step.id)
     if (

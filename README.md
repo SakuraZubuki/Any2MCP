@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.4 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.5 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -27,6 +27,20 @@ npm run demo
 ```
 
 若要在仓库之外使用 CLI，可运行 `npm run pack:local` 生成私有安装包，或用 `npm run test:package` 做一次隔离安装、调用与验证。安装包包含运行时及 macOS 示例助手，不包含个人清单、请求日志或本机程序。详见[安装指南](docs/installation.md)。
+
+## 从未专门适配的程序和网站学习
+
+```sh
+npm run discover
+```
+
+这个演示在本机启动一个展览检索网站，再通过项目开发依赖 Prettier 排版检索结果。最终客户端只调用 `museum_export(keyword)`。过程可以按步骤检查。
+
+1. 浏览器用两个关键词提交同一查询表单，跳转到另一个页面，观察表格结构和返回内容的变化。[跨页检索](docs/search.md)
+2. 根据已保存的命令帮助和输入输出样例提议参数。示例程序对照事先审核的选项后，实测四个组合，用第三组样例验证唯一匹配的选项。[本机程序学习](docs/filter.md)
+3. 将网页结果的 `rows` 交给排版工具。验证单条、多条和没有命中时的完整输出。[组合请求](examples/suggestions/exhibitions.json)
+
+如果只知道输入和期望输出，也可以让 `synthesize` 在授权的内置工具中试出一条流程。例如[成绩表样例](examples/synthesis/scores.json)只给出原始数据和排好序的分数。程序推导出取第二列，再按数字排序，最后用未参与选择的数据复验。[从样例合成工作流](docs/synthesis.md)
 
 ## 批量生成 MCP 工具
 
@@ -81,6 +95,10 @@ flowchart LR
 
 | 想做什么 | 命令或指南 |
 | --- | --- |
+| 从命令帮助和输入输出推导程序参数 | [配置草案与试运行](docs/filter.md) |
+| 学习从查询表单到结果页的流程 | [多页面检索](docs/search.md) |
+| 从输入输出推导一条执行路径 | [流程合成](docs/synthesis.md) |
+| 独立核对应用中的实际记录 | `npm run readback`，见[写入前后核验](docs/readback.md) |
 | 按编号查找网页中的一行 | [表格学习](docs/table.md) |
 | 发布前检查同一输入是否仍返回预期值 | [只读回归检查](docs/verification.md) |
 | 防止断线重试造成重复写入 | [请求日志](docs/journal.md) |
@@ -124,13 +142,15 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
+| 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |
 | 多步网页 | 从 1 至 8 次示范对齐文本、下拉选择、按钮和回车 | 同一文档，最后一次动作最多一个 POST，结果是一个可唯一匹配的文本值 |
 | 本机工具包 | 以 20 个程序的 42 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
-| CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | 未知程序仅生成带来源行号的候选报告 |
+| CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | `learn-help` 对未知程序只列候选，纯文本程序可进一步做样例学习 |
+| 文本程序 | 选项草案、样例学习和独立复验，无需为程序编写专用模块 | 只允许可信程序及人工审阅的有限选项组合，标准输入输出，不提供系统沙箱 |
 | 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | 外部应用只读元数据，真实按钮调用限 MeasureDesk 示例 |
 | 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
 
@@ -138,7 +158,8 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- `--readback` 将目标写入和另一个只读查询包装为一个工具。首次提交前先确认主键不存在，提交后再比对指定字段。存在冲突时不会覆盖已有记录。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。可在服务启用 `--write-journal`，为重试复用同一个 `requestId`。日志无法覆盖其他客户端独立发起的写入或撤销已经发生的操作。
 - 检查表单回显只能证明页面给出了对应反馈。独立读回才能证明业务状态正确。本项目在测试应用中额外做了读回。

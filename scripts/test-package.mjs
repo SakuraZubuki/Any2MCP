@@ -60,6 +60,58 @@ try {
     'wc',
   )
   assert.ok(result.ok)
+  const profile = join(root, 'examples/filter/prettier.json')
+  const training = request(
+    'learn-filter',
+    profile,
+    '--name',
+    'pretty_json',
+    '--examples',
+    join(root, 'examples/filter/indent.json'),
+    '--confirm-filter',
+    '--tools',
+    'filters',
+  )
+  assert.equal(training.candidates, 4)
+  const fresh = request(
+    'call',
+    'pretty_json',
+    JSON.stringify({ text: '[true,42]' }),
+    '--tools',
+    'filters',
+    '--allow-filter',
+    profile,
+  )
+  assert.equal(fresh.text, JSON.stringify([true, 42], null, 4) + '\n')
+  const scores = [
+    '--tools',
+    'tools',
+    '--allow-pack',
+    'cut',
+    '--allow-pack',
+    'sort',
+    '--only',
+    'cut_tsv_column',
+    '--only',
+    'sort_numeric',
+  ]
+  const proposal = request(
+    'synthesize',
+    join(root, 'examples/synthesis/scores.json'),
+    '--out',
+    'scores.json',
+    ...scores,
+  )
+  assert.equal(proposal.search.depth, 2)
+  const scoreResult = request(
+    'call',
+    'scores',
+    JSON.stringify({ text: 'A\t10\nB\t-3' }),
+    '--workflow',
+    'scores.json',
+    ...scores,
+  )
+  assert.equal(scoreResult.text, '-3\n10\n')
   console.log(
     JSON.stringify(
       {
@@ -68,6 +120,8 @@ try {
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,
+        learnedFilter: training.program,
+        synthesizedSteps: proposal.search.depth,
       },
       null,
       2,

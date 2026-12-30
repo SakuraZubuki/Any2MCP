@@ -2,13 +2,18 @@
 import { VERSION } from './version.js'
 import { dirname, resolve } from 'node:path'
 import { Command } from 'commander'
-import { readFile, realpath, writeFile } from 'node:fs/promises'
+import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { suggestWorkflow } from './workflows/suggest.js'
 import { verifySuite } from './verification/index.js'
 import { receipt } from './journal.js'
 import { learnKit } from './kit.js'
-import { catalog } from './catalog.js'
+import { synthesize } from './synthesis/index.js'
+import { discoverSearch } from './search/index.js'
+import { bindings } from './filter/profile.js'
+import { authorizedTools, catalog } from './catalog.js'
+import { draftFilter } from './filter/draft.js'
+import { learnFilter } from './filter/index.js'
 import { discoverTable } from './table/index.js'
 import { discoverHelp } from './help/index.js'
 import { compareTools, promoteTools } from './maintenance/index.js'
@@ -44,10 +49,22 @@ const runtime = (name: string) =>
       '--write-journal <directory>',
       'require requestId on web writes and remember confirmed or uncertain attempts',
     )
+    .option(
+      '--allow-filter <profile>',
+      'grant a reviewed local text filter profile (repeatable)',
+      add,
+      [],
+    )
     .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
     .option(
       '--allow-help <program>',
       'grant verified help actions for one program (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--readback <file>',
+      'expose only operations checked by an independent reader (repeatable)',
       add,
       [],
     )
@@ -79,6 +96,56 @@ program
   )
   .requiredOption('--out <directory>', 'new manifest directory')
   .action(async (o) => console.log(JSON.stringify(await learnKit(o.out), null, 2)))
+cmd('learn-search <url>')
+  .description('Learn a cross-page local GET search from two queries and the visible result table.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>', 'JSON array of two distinct sets of form inputs')
+  .option('--form <label>', 'exact accessible label of the form')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const examples = JSON.parse(await readFile(o.examples, 'utf8'))
+    const spec = await discoverSearch(url, { examples, form: o.form })
+    const file = await saveTool(o.tools, learned({ name: o.name, ...spec }))
+    const { inputs, columns } = spec.contract
+    console.log(JSON.stringify({ file, inputs, columns }, null, 2))
+  })
+program
+  .command('draft-filter <helpFile>')
+  .description(
+    'Propose a local filter profile from saved help and examples, without running the program.',
+  )
+  .requiredOption('--examples <file>')
+  .requiredOption('--executable <path>', 'owner-selected executable for the draft')
+  .requiredOption('--out <file>', 'new private profile file')
+  .action(async (file, o) => {
+    const { draft, review } = draftFilter(
+      o.executable,
+      await readFile(file, 'utf8'),
+      JSON.parse(await readFile(o.examples, 'utf8')),
+    )
+    await writeFile(o.out, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    console.log(JSON.stringify({ file: o.out, ...review }, null, 2))
+  })
+cmd('learn-filter <profile>')
+  .description(
+    'Select a local text filter configuration from input/output pairs, validating a held-out input.',
+  )
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption(
+    '--confirm-filter',
+    'I trust the local executable and every listed option combination',
+  )
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const examples = JSON.parse(await readFile(o.examples, 'utf8'))
+    const spec = await learnFilter(file, o.name, examples)
+    const saved = await saveTool(o.tools, learned(spec))
+    const { program, candidates, training, heldOut, selected } = spec.contract
+    console.log(
+      JSON.stringify({ file: saved, program, candidates, training, heldOut, selected }, null, 2),
+    )
+  })
 cmd('learn-table <url>')
   .description('Learn a read-only row lookup from a visible local HTML table.')
   .requiredOption('--key <header>', 'unique key column by exact visible header')
@@ -245,12 +312,36 @@ runtime('verify <suite>')
     console.log(JSON.stringify(report, null, 2))
     if (!report.ok) process.exitCode = 1
   })
+async function checkDestination(file: string, directory: string) {
+  if ((await realpath(dirname(resolve(file)))) === (await realpath(directory)))
+    throw new Error('Place the workflow outside the manifest directory.')
+  try {
+    await lstat(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  throw new Error('EEXIST: choose a new workflow file.')
+}
+runtime('synthesize <file>')
+  .description('Infer a text pipeline from examples by testing authorized local operations.')
+  .requiredOption('--out <file>', 'new workflow file outside the manifest directory')
+  .action(async (file, o) => {
+    if (o.readback.length || o.workflow.length) throw new Error('SYNTHESIS_REQUIRES_BASE_TOOLS')
+    await checkDestination(o.out, o.tools)
+    const request = JSON.parse(await readFile(file, 'utf8'))
+    const allowed = authorizedTools(await loadTools(o.tools), o, await bindings(o.allowFilter))
+    const { workflow, ...review } = await withClient(o.tools, o, (c) =>
+      synthesize(c, request, allowed),
+    )
+    await writeFile(o.out, JSON.stringify(workflow, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    console.log(JSON.stringify({ file: o.out, ...review }, null, 2))
+  })
 runtime('suggest <requestFile>')
   .description('Generate a candidate workflow from authorized tool schemas without invoking tools.')
   .requiredOption('--out <file>', 'new workflow file outside the manifest directory')
   .action(async (file, o) => {
-    if ((await realpath(dirname(resolve(o.out)))) === (await realpath(o.tools)))
-      throw new Error('Place the workflow outside the manifest directory.')
+    await checkDestination(o.out, o.tools)
     const request = JSON.parse(await readFile(file, 'utf8'))
     const { workflow, ...review } = await withClient(o.tools, o, (c) => suggestWorkflow(c, request))
     await writeFile(o.out, JSON.stringify(workflow, null, 2) + '\n', { flag: 'wx', mode: 0o600 })

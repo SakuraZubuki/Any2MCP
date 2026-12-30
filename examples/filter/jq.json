@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "program": "jq",
+  "executable": "/usr/bin/jq",
+  "options": [
+    { "flag": "--compact-output", "values": [false, true] },
+    { "flag": "--sort-keys", "values": [false, true] }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "examples": [
+    { "input": "z\na\nz\nc", "output": "3" },
+    { "input": "what now\nwhat now\nyes\nyes", "output": "2" },
+    { "input": "雪\n茶\n雪\n雨\n茶\n霜", "output": "4" }
+  ]
+}
