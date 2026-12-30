@@ -175,6 +175,29 @@ function details(tool: Capability | undefined): Detail {
       d['evidence.candidates'] = c.candidates
       d['evidence.demonstrations'] = c.training + c.heldOut
       break
+    case 'editor':
+      d['binary.programDigest'] = c.programDigest
+      d['binary.bridgeDigest'] = c.bridgeDigest
+      d['binary.version'] = c.version
+      d['binary.operation'] = c.command
+      d['binary.commandsDigest'] = digest(c.available)
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
+    case 'widget':
+      d['ui.documentDigest'] = c.documentDigest
+      d['ui.layoutDigest'] = c.layoutDigest
+      d['ui.routeDigest'] = digest(c.route)
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
+    case 'graphql':
+      d['target.method'] = 'POST'
+      d['target.queryDigest'] = c.source.queryDigest
+      d['target.parametersDigest'] = digest(c.parameters)
+      d['check.projectionDigest'] = digest(c.projection)
+      d['evidence.specDigest'] = c.source.documentDigest
+      break
     case 'spec':
       d['target.method'] = 'GET'
       d['target.routeDigest'] = digest(c.route)

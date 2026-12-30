@@ -9,6 +9,9 @@ export type { Policy } from './catalog.js'
 import { bindings, type Binding } from './filter/profile.js'
 import { runFilter } from './filter/index.js'
 import { loadNativeSources, runNative, describeNative, type NativeSource } from './native/index.js'
+import { describeEditor, runEditor } from './editor/index.js'
+import { describeGraphql, runGraphql } from './graphql/index.js'
+import { describeWidget, runWidget } from './widget/index.js'
 import { describeSpec, runSpec } from './spec/index.js'
 import { describeJson, runJson } from './json/index.js'
 import { describeSearch, runSearch } from './search/index.js'
@@ -58,6 +61,27 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runNative(spec, input, native),
         failure: 'NATIVE_FAILED: check the approved Swift source and panel.',
+      }
+    case 'editor':
+      return {
+        description: describeEditor(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runEditor(spec, input),
+        failure: 'EDITOR_FAILED: check the approved installation and plaintext.',
+      }
+    case 'graphql':
+      return {
+        description: describeGraphql(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runGraphql(tool.origin + tool.path, spec, input),
+        failure: 'GRAPHQL_FAILED: check the approved query and local response.',
+      }
+    case 'widget':
+      return {
+        description: describeWidget(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runWidget(tool.origin, tool.path, spec, input),
+        failure: 'WIDGET_FAILED: check the approved document, controls and input.',
       }
     case 'spec':
       return {
@@ -176,7 +200,8 @@ export function createServer(
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
   const enabled = authorizedTools(tools, policy, filters, native)
-  checkPin(policy.pin, catalogPin(enabled, policy.writeJournal))
+  const revision = catalogPin(enabled, policy.writeJournal)
+  checkPin(policy.pin, revision)
   let shared: Promise<Browser> | undefined
   let busy = false
   let count = 0
@@ -266,7 +291,7 @@ export function createServer(
       busy = false
     }
   }
-  return { server, stop }
+  return { server, stop, revision }
 }
 
 export async function runtimeFor(directory: string, policy: Policy) {
@@ -275,12 +300,12 @@ export async function runtimeFor(directory: string, policy: Policy) {
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
   const internal = createServer(
     await loadTools(directory),
-    policy,
+    policy.workflow?.length ? { ...policy, pin: undefined } : policy,
     await bindings(policy.allowFilter ?? []),
     await loadNativeSources(policy.allowNative ?? []),
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
-  return policy.workflow?.length ? compose(internal, policy.workflow) : internal
+  return policy.workflow?.length ? compose(internal, policy.workflow, policy.pin) : internal
 }
 
 export async function serve(directory: string, policy: Policy) {

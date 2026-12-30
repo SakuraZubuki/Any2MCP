@@ -10,6 +10,10 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [Microsoft Research · 从电子表格样例合成文本程序](https://www.microsoft.com/en-us/research/publication/automating-string-processing-spreadsheets-using-input-output-examples/) | 从输入输出示例约束搜索空间，多个程序可能一致 | 在有限工具集合中按步骤数尝试字段映射，保留可能的歧义，末条样例独立复验 |
+| [VS Code 扩展测试](https://code.visualstudio.com/api/working-with-extensions/testing-extension) | 在扩展开发宿主内运行集成测试，可指定扩展目录和测试入口 | 以临时目录启动正式版，限定内置编辑命令，对未保存的测试文本取实际结果 |
+| [GraphQL 查询和变量](https://graphql.org/learn/queries/) | 查询文档固定选择字段，变量另行传递 | 从受信任 SDL 静态编译查询和变量映射，逐项报告不支持的字段 |
+| [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) | 列举、调用、输入输出 Schema 和工具注解 | 搜索限本项目自己的受控进程。核对清单指纹、工具结构和只读标记，注解本身不提供授权 |
 | [REA · Evidence](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md) | CLI 和 MCP 共用证据契约，支持保留来源、局限与覆盖范围 | 每项能力保留证据、未知项和版本。使用小型本地格式，按证据类型逐项接入 |
 | [REA · API contracts](https://github.com/morluto/rea/blob/main/docs/api-contracts.md) | 离线读取操作声明、来源指针和覆盖情况 | [实测版本 7.2.0](rea.md)。核对文档字节、条目和支持范围，从原文产生工具 |
 | [REA · Agent environments](https://github.com/morluto/rea/blob/main/docs/agent-environments.md) | 从录制生成 MCP 工具，本地状态或回放回答请求，记录不足时限制写入 | 将模拟验证和真实调用分别统计，拒绝把回放成功当成原应用执行成功 |

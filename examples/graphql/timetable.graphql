@@ -1,0 +1,51 @@
+schema {
+  query: Timetable
+  mutation: Reservations
+  subscription: Updates
+}
+
+enum Region {
+  COAST
+  HILLS
+}
+
+input Criteria {
+  minRating: Float!
+  limit: Int!
+  includeFull: Boolean!
+}
+
+input Filter {
+  region: Region!
+  criteria: Criteria!
+}
+
+type Stop {
+  station: String!
+  platform: Int!
+}
+
+type Trip {
+  code: ID!
+  title: String!
+  region: Region!
+  start: Stop!
+  rating: Float!
+  available: Boolean!
+}
+
+type Timetable {
+  trip(code: ID!): Trip
+  departures(filter: Filter!): [Trip!]!
+  directions(station: String!): String!
+  routes: [String!]!
+  byTags(tags: [String!]!): [Trip!]!
+}
+
+type Reservations {
+  reserve(code: ID!): Boolean!
+}
+
+type Updates {
+  changed: Trip!
+}

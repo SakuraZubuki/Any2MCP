@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.7 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.8 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -27,6 +27,35 @@ npm run demo
 ```
 
 若要在仓库之外使用 CLI，可运行 `npm run pack:local` 生成私有安装包，或用 `npm run test:package` 做一次隔离安装、调用与验证。安装包包含运行时及 macOS 示例助手，不包含个人清单、请求日志或本机程序。详见[安装指南](docs/installation.md)。
+
+## 从几组样例生成 MCP
+
+`npm run generate` 会启动一个本地库存服务和网页计算器。只告诉生成器候选来源和几组期望结果，它会尝试不同的参数组合，找到唯一匹配训练数据的最短流程。最后将流程作为 `remaining(shelf, reserved)` 交给真实 MCP 客户端。
+
+```text
+货位 shelf ──► 库存查询 ──► 商品名 item
+                    └──► 数量 quantity ──► 网页计算器 ──► 余额 balance
+预留量 reserved ────────────────────────────┘
+```
+
+两个工具的参数名不同，示例没有预先写好调用顺序。先用独立样例复验，再用十个新货位核算结果。网页出现变化后，原工具会停止。
+
+要在本机保留一组免浏览器的工具，可以用下面的命令。需要 `sort`、`cut` 和 `wc` 通过本机检查。前一步发现软件，后一步学习“按成绩排序”和“清单去重并统计”两个任务。只在可信程序上使用非敏感样例。
+
+```sh
+node dist/cli.js learn-packs --tools .any2mcp/programs
+node dist/cli.js generate examples/generate/scores.json examples/generate/review.json \
+  --tools .any2mcp/programs --allow-pack cut --allow-pack sort --allow-pack wc \
+  --confirm-samples --out .any2mcp/review
+```
+
+检查 `.any2mcp/review/report.json` 中的步骤与各角色接收的字段。`.any2mcp/review/mcp.json` 只包含这两项任务的启动配置。每项任务独立运行，固定流程和所选工具的版本。[生成、复验和批量发布指南](docs/generate.md)
+
+| 还可以接入 | 实测方式 |
+| --- | --- |
+| [网页交互控件](docs/widget.md) | `npm run widget` 从结果推断控件顺序、按钮和显示区域 |
+| [GraphQL](docs/graphql.md) | `npm run graphql` 从本地 SDL 编译固定查询，从车次号查站名再查站台 |
+| [VS Code](docs/editor.md) | `npm run editor` 从纯文本样例选择编辑动作。需要 macOS 正式版，将短暂打开两个测试窗口 |
 
 ## 把接口查询和原生应用合成一个工具
 
@@ -175,6 +204,9 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
+| 网页小工具 | 试验输入顺序、可见按钮与输出的组合 | 已审阅的单页本机纯计算工具，文档或控件结构变化时停止 |
+| GraphQL | 从 SDL 离线生成固定查询，支持受限输入对象和标量、枚举及根列表 | 本机可信只读服务，拒绝写入、订阅与部分响应 |
+| VS Code | 从纯文本样例推断已支持的内置变换 | macOS 正式版，临时测试窗口与临时文件 |
 | 跨页填写 | 从 2 至 6 组样例学习 GET 预览、POST 确认与回执 | 同源三页静态表单，预览参数进入 URL，每组示范会尝试真实写入 |
 | LibreOffice | 文本转 HTML、文档统计、TSV 转 CSV 和 HTML | 固定转换，临时独立配置，不接触已打开的文档 |
 | 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
@@ -196,7 +228,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 ## 权限和失败处理
 
-- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID，用 `--allow-native` 提供审核过的 Swift 源码，用 `--allow-office` 开放已验证的 LibreOffice 操作。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
+- 运行时只注册明确授权的来源。用 `--allow-filter` 指定已审阅的本机程序配置。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID，用 `--allow-native` 提供审核过的 Swift 源码，用 `--allow-editor` 授权临时 VS Code 实例，用 `--allow-office` 开放已验证的 LibreOffice 操作。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - `--readback` 将目标写入和另一个只读查询包装为一个工具。首次提交前先确认主键不存在，提交后再比对指定字段。存在冲突时不会覆盖已有记录。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
 - `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。可在服务启用 `--write-journal`，为重试复用同一个 `requestId`。日志无法覆盖其他客户端独立发起的写入或撤销已经发生的操作。

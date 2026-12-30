@@ -1,0 +1,125 @@
+import { readFile } from 'node:fs/promises'
+import { z } from 'zod'
+import { identifier, localOrigin, pathName } from '../primitives.js'
+import { parameter } from '../json/contract.js'
+
+const endpoint = z
+  .string()
+  .max(320)
+  .refine((value) => {
+    try {
+      const { origin, pathname } = new URL(value)
+      return (
+        origin + pathname === value &&
+        localOrigin.safeParse(origin).success &&
+        pathName.safeParse(pathname).success
+      )
+    } catch {
+      return false
+    }
+  })
+const base = {
+  name: identifier.refine((v) => v !== 'input'),
+  // An optional data-flow boundary. An empty list permits only zero-argument or fixed-enum calls.
+  from: z
+    .array(
+      z
+        .string()
+        .max(127)
+        .refine((v) => {
+          const parts = v.split('.')
+          return parts.length === 2 && parts.every((p) => identifier.safeParse(p).success)
+        }),
+    )
+    .max(64)
+    .optional(),
+}
+const source = z.discriminatedUnion('kind', [
+  z.strictObject({ ...base, kind: z.literal('catalog') }),
+  z.strictObject({ ...base, kind: z.literal('widget'), url: endpoint, examples: z.json() }),
+  z.strictObject({ ...base, kind: z.literal('json'), url: endpoint, examples: z.json() }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('graphql'),
+    url: endpoint,
+    sdl: z.string().min(1).max(131072),
+    operation: identifier,
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('spec'),
+    origin: localOrigin,
+    document: z.json(),
+    operation: identifier,
+  }),
+])
+const row = z
+  .record(
+    parameter,
+    z
+      .string()
+      .max(4096)
+      .refine((s) => !s.includes('\0') && Buffer.from(s).toString() === s),
+  )
+  .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 8)
+const project = z.strictObject({
+  version: z.literal(1),
+  name: identifier.refine((v) => !['mcp', 'report', 'input'].includes(v.toLowerCase())),
+  sources: z.array(source).min(1).max(8),
+  examples: z
+    .array(z.strictObject({ input: row, output: row }))
+    .min(3)
+    .max(12),
+  maxSteps: z.int().min(1).max(4).default(3),
+  maxCalls: z.int().min(1).max(512).default(128),
+})
+export type Project = z.infer<typeof project>
+export type Training = Omit<Project, 'examples'> & { training: Project['examples'] }
+
+export function parseProject(value: unknown): Project {
+  const parsed = project.safeParse(value)
+  if (!parsed.success) throw new Error('GENERATE_INVALID_PROJECT')
+  const p = parsed.data
+  const names = [p.name, ...p.sources.map((s) => s.name)]
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length)
+    throw new Error('GENERATE_DUPLICATE_NAME')
+  for (const side of ['input', 'output'] as const) {
+    const keys = Object.keys(p.examples[0]![side]).sort()
+    if (p.examples.some((e) => Object.keys(e[side]).sort().join() !== keys.join()))
+      throw new Error('GENERATE_FIELDS')
+    if (keys.some((k) => new Set(p.examples.slice(0, -1).map((e) => e[side][k])).size < 2))
+      throw new Error('GENERATE_VARY_TRAINING')
+    if (
+      side === 'input' &&
+      new Set(p.examples.map((e) => JSON.stringify(keys.map((k) => e.input[k])))).size !==
+        p.examples.length
+    )
+      throw new Error('GENERATE_DUPLICATE_INPUT')
+  }
+  return p
+}
+export async function readProject(file: string) {
+  let raw
+  try {
+    const bytes = await readFile(file)
+    if (bytes.length > 2 * 1024 * 1024) throw new Error()
+    raw = JSON.parse(bytes.toString('utf8'), (key, v) => {
+      if (key === '__proto__') throw new Error()
+      return v
+    })
+  } catch {
+    throw new Error('GENERATE_INVALID_PROJECT_FILE')
+  }
+  return parseProject(raw)
+}
+export function projectSuite(p: Project) {
+  return {
+    version: 1,
+    cases: p.examples.map(({ input, output }, i) => ({
+      name: 'example_' + (i + 1),
+      tool: p.name,
+      input,
+      expected: output,
+    })),
+  }
+}

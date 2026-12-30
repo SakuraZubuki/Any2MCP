@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Supply desk</title>
+  <style>
+    main {
+      max-width: 30rem;
+      margin: 6rem auto;
+      font: 17px/1.7 system-ui;
+      color: #173830;
+    }
+    label {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    button {
+      padding: 10px 18px;
+      background: #1d5646;
+      color: white;
+      border: none;
+    }
+    output {
+      display: block;
+      background: #edf5e9;
+      padding: 16px;
+      margin-top: 12px;
+    }
+  </style>
+  <main>
+    <h1>Supply desk</h1>
+    <label>Warehouse quantity <input type="number" min="0" step="1" /></label>
+    <label>Reserved <input type="number" min="0" step="1" /></label>
+    <button>Add delivery</button>
+    <button>Check balance</button>
+    <output>Waiting</output>
+    <output>Available units</output>
+  </main>
+  <script>
+    const [a, b] = document.querySelectorAll('input')
+    const [add, subtract] = document.querySelectorAll('button')
+    const [message, total] = document.querySelectorAll('output')
+    add.onclick = () => {
+      message.textContent = 'Incoming'
+      total.textContent = +a.value + +b.value + ' units'
+    }
+    subtract.onclick = () => {
+      message.textContent = 'Balance'
+      total.textContent = +a.value - +b.value + ' units'
+    }
+  </script>
+</html>

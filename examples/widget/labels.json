@@ -1,0 +1,7 @@
+{
+  "training": [
+    { "input": { "prefix": "clay", "batch": "7", "size": "M" }, "expected": "CLAY-007/M" },
+    { "input": { "prefix": "mint", "batch": "23", "size": "L" }, "expected": "MINT-023/L" }
+  ],
+  "heldOut": [{ "input": { "prefix": "ash", "batch": "44", "size": "S" }, "expected": "ASH-044/S" }]
+}

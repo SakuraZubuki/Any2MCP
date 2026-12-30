@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -36,11 +36,16 @@
     "native": "npm run build && node examples/native/demo.mjs",
     "team-readback": "npm run build && node examples/team-readback.mjs",
     "stock": "npm run build && node examples/stock.mjs",
-    "benchmark:api": "npm run build && uv run --no-project --python 3.12 scripts/benchmark-api.py"
+    "benchmark:api": "npm run build && uv run --no-project --python 3.12 scripts/benchmark-api.py",
+    "widget": "npm run build && node examples/widget/demo.mjs",
+    "graphql": "npm run build && node examples/graphql/demo.mjs",
+    "editor": "npm run build && node examples/editor/demo.mjs",
+    "generate": "npm run build && node examples/generate.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
     "commander": "14.0.3",
+    "graphql": "16.16.0",
     "playwright-core": "1.66.1",
     "zod": "4.6.7"
   },

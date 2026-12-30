@@ -1,0 +1,7 @@
+{
+  "training": [
+    { "input": { "held": "5", "stock": "23" }, "expected": "18 units" },
+    { "input": { "held": "12", "stock": "8" }, "expected": "-4 units" }
+  ],
+  "heldOut": [{ "input": { "held": "3", "stock": "11" }, "expected": "8 units" }]
+}

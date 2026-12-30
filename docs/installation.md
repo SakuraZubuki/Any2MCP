@@ -42,7 +42,37 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 从样例生成可复验的工具包
+
+安装包内的 `generate` 可以读入一个或多个任务文件。先将下面的示例保存为 `distinct.json`。输入的换行按 JSON 方式转义。
+
+```json
+{
+  "version": 1,
+  "name": "distinct_items",
+  "sources": [{"kind": "catalog", "name": "sort_unique"}],
+  "examples": [
+    {"input": {"lines": "z\na\nz\n"}, "output": {"items": "a\nz\n"}},
+    {"input": {"lines": "blue\nblue\n"}, "output": {"items": "blue\n"}},
+    {"input": {"lines": "3\n2\n3"}, "output": {"items": "2\n3\n"}}
+  ]
+}
+```
+
+```sh
+"$CLI" generate distinct.json --tools .any2mcp/kit --allow-pack sort --confirm-samples --out .any2mcp/distinct
+"$CLI" call distinct_items '{"lines":"B\nC\nB\nA"}' --tools .any2mcp/distinct/tools --allow-pack sort --workflow .any2mcp/distinct/distinct_items.json
+```
+
+生成器用前两组样例选择字段对应关系，通过独立 MCP 会话复验全部三组。核对 `.any2mcp/distinct/report.json` 后，可将同目录 `mcp.json` 的配置用于本机客户端。配置绑定工作流和工具摘要。移动目录后需要重新导出。源文件不随产物复制，请自己保留样例用于 `verify distinct.json --project`。
+
+只使用非敏感测试样例。`--confirm-samples` 会允许多个候选尝试不同参数，默认可能传递所有任务输入和中间字段。请在授权前核对每个候选。工具包只能自动组合只读操作。指定多个任务文件会生成一个配置，每个任务一个独立的 MCP 服务。
+
 ## 从接口和原生控件学习
+
+`import-graphql schema.graphql --url 本机地址` 从 SDL 编译固定查询。执行前须确认目标服务确实只读。`learn-widget` 可从输入输出对学习纯计算网页的控件路径，`--confirm-widget` 允许实际试按按钮。这两类工具均需 `--allow-origin`。
+
+`learn-editor` 用标准安装的 macOS 正式版 VS Code 和临时测试窗口学习文本转换。学习时需要 `--confirm-editor`，每次调用时需要 `--allow-editor`。窗口内容会在屏幕短暂可见，临时文件可能含文本。避免在敏感内容上使用。
 
 `import-spec` 编译本地 OpenAPI 文档中的 GET 声明，返回支持与拒绝列表。`learn-json` 结合已知只读 URL 和多组输入输出，推断参数别名、嵌套字段和结果集合。只有在明确加入 `--confirm-read` 后才会向该地址发起真实查询。分页需要用户列出参数和总数路径。使用时通过 `--allow-origin` 与 `--only` 指明批准的来源和工具。
 

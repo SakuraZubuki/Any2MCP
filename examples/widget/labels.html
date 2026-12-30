@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Studio tag press</title>
+  <style>
+    body {
+      background: #fffcf4;
+      color: #403225;
+      max-width: 36rem;
+      margin: 6rem auto;
+      font:
+        18px/1.7 Georgia,
+        serif;
+    }
+    form {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1fr 2fr;
+    }
+    select,
+    input,
+    button {
+      padding: 10px;
+      font: inherit;
+    }
+    button {
+      background: #81441d;
+      border: none;
+      color: white;
+    }
+    [role='status'] {
+      font: 2rem monospace;
+      padding: 24px 0;
+      border-top: 1px dashed;
+    }
+  </style>
+  <h1>Studio tag press</h1>
+  <p role="status">Your tag</p>
+  <form>
+    <label for="a">Size</label>
+    <select id="a">
+      <option>S</option>
+      <option>M</option>
+      <option>L</option>
+    </select>
+    <label for="b">Material</label>
+    <input id="b" maxlength="14" />
+    <label for="c">Batch number</label>
+    <input id="c" type="number" min="1" max="999" />
+    <button type="button">Preview</button>
+  </form>
+  <script>
+    const byId = (id) => document.getElementById(id)
+    document.querySelector('button').onclick = () => {
+      document.querySelector('[role=status]').textContent =
+        byId('b').value.toUpperCase() +
+        '-' +
+        byId('c').value.padStart(3, '0') +
+        '/' +
+        byId('a').value
+    }
+  </script>
+</html>

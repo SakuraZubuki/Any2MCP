@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { checkPin } from '../team/contract.js'
 import { VERSION } from '../version.js'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
@@ -12,7 +14,11 @@ import {
 import type { createServer } from '../server.js'
 import { runWorkflow, workflowTool } from './index.js'
 
-export async function compose(internal: ReturnType<typeof createServer>, files: string[]) {
+export async function compose(
+  internal: ReturnType<typeof createServer>,
+  files: string[],
+  expected?: string,
+) {
   const [outside, inside] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'any2mcp-workflow-client', version: VERSION })
   const server = new Server(
@@ -35,6 +41,10 @@ export async function compose(internal: ReturnType<typeof createServer>, files: 
       tools.push(await workflowTool(client, name, document))
       documents.set(name, document)
     }
+    const pin = createHash('sha256')
+      .update(JSON.stringify([internal.revision, [...documents]]))
+      .digest('hex')
+    checkPin(expected, pin)
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }))
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       if (!documents.has(params.name))
@@ -50,7 +60,7 @@ export async function compose(internal: ReturnType<typeof createServer>, files: 
         return { isError: true, content: [{ type: 'text', text: message }] }
       }
     })
-    return { server, stop }
+    return { server, stop, pin }
   } catch (e) {
     await stop()
     throw e

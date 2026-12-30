@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "rank_scores",
+  "sources": [
+    {
+      "kind": "catalog",
+      "name": "sort_numeric"
+    },
+    {
+      "kind": "catalog",
+      "name": "wc_lines"
+    },
+    {
+      "kind": "catalog",
+      "name": "cut_tsv_column"
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "records": "梨\t12\n桃\t3\n梅\t6"
+      },
+      "output": {
+        "ascending": "3\n6\n12\n"
+      }
+    },
+    {
+      "input": {
+        "records": "A\t1.75\twest\nB\t-2\teast\nC\t1.5\tnorth"
+      },
+      "output": {
+        "ascending": "-2\n1.5\n1.75\n"
+      }
+    },
+    {
+      "input": {
+        "records": "K\t17\r\nL\t0\r\nM\t17\r\nN\t-9\r\n"
+      },
+      "output": {
+        "ascending": "-9\n0\n17\n17\n"
+      }
+    }
+  ]
+}

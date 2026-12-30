@@ -1,7 +1,12 @@
 #!/usr/bin/env node
+import { generate } from './generate/index.js'
+import { readProject, projectSuite } from './generate/project.js'
 import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
 import { learnNative, loadNativeSources } from './native/index.js'
+import { learnEditor } from './editor/index.js'
+import { importGraphql } from './graphql/index.js'
+import { discoverWidget } from './widget/index.js'
 import { importSpec } from './spec/index.js'
 import { learnJson } from './json/index.js'
 import { discoverJourney } from './journey/index.js'
@@ -81,7 +86,8 @@ const runtime = (name: string) =>
     .option('--allow-pack <pack>', 'grant a verified local program (repeatable)', add, [])
     .option('--allow-desktop <app>', 'grant an exact desktop application ID (repeatable)', add, [])
     .option('--team <file>', 'publish only this role-separated workflow')
-    .option('--pin <digest>', 'require this reviewed team or base catalog revision')
+    .option('--pin <digest>', 'require this reviewed team, workflow or base catalog revision')
+    .option('--allow-editor', 'run approved transformations in dedicated VS Code test instances')
     .option('--allow-office', 'enable verified local LibreOffice conversions and statistics')
     .option('--allow-pandoc', 'enable the local Pandoc text provider')
     .option('--allow-origin <origin>', 'allow one exact loopback origin (repeatable)', add, [])
@@ -288,6 +294,61 @@ cmd('learn-native <source>')
       JSON.stringify({ file: path, training, heldOut, candidates, authorization: 'none' }, null, 2),
     )
   })
+cmd('learn-editor')
+  .description('Select a built-in VS Code transformation from plaintext examples.')
+  .requiredOption('--confirm-editor', 'start a local VS Code extension test instance')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .action(async (o) => {
+    await ensureVacant(o.tools, o.name)
+    const { name, contract } = await learnEditor(
+      o.name,
+      JSON.parse(await readFile(o.examples, 'utf8')),
+    )
+    const file = await saveTool(
+      o.tools,
+      learned({ name, origin: 'editor:vscode', path: '/' + name, contract }),
+    )
+    const { command, training, heldOut, candidates } = contract
+    console.log(
+      JSON.stringify(
+        { file, command, training, heldOut, candidates, authorization: 'none' },
+        null,
+        2,
+      ),
+    )
+  })
+cmd('learn-widget <url>')
+  .description('Infer a control route on a self-contained read-only local test page.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption('--confirm-widget', 'exercise the reviewed local controls with sample data')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const spec = await discoverWidget(url, {
+      examples: JSON.parse(await readFile(o.examples, 'utf8')),
+    })
+    const file = await saveTool(o.tools, learned({ name: o.name, ...spec }))
+    const { training, heldOut, candidates } = spec.contract
+    console.log(
+      JSON.stringify({ file, training, heldOut, candidates, authorization: 'none' }, null, 2),
+    )
+  })
+cmd('import-graphql <file>')
+  .description(
+    'Compile fixed queries from a local GraphQL SDL file without contacting the endpoint.',
+  )
+  .requiredOption('--url <url>')
+  .option('--operation <name>', 'include a specific root query (repeatable)', add, [])
+  .action(async (file, o) => {
+    const { report, tools } = importGraphql(await readFile(file, 'utf8'), o.url, o.operation)
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned(t)),
+    )
+    console.log(JSON.stringify({ report, files, authorization: 'none' }, null, 2))
+    if (!files.length) process.exitCode = 1
+  })
 cmd('import-spec <file>')
   .description(
     'Compile supported nested GET operations from a local OpenAPI document, with a coverage report.',
@@ -462,12 +523,29 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
+runtime('generate <project...>')
+  .description(
+    'Infer read-only MCP workflows from examples and verify each before exporting the bundle.',
+  )
+  .requiredOption('--out <directory>', 'new local MCP bundle')
+  .requiredOption(
+    '--confirm-samples',
+    'allow the selected tools to receive non-sensitive examples and intermediate fields during search',
+  )
+  .option('--confirm-widget', 'exercise reviewed local page controls for inline demonstrations')
+  .option('--confirm-read', 'send inline demonstrations to the specified read-only GET endpoints')
+  .action(async (file, o) =>
+    console.log(JSON.stringify(await generate(file, o.tools, o.out, o), null, 2)),
+  )
 runtime('verify <suite>')
+  .option('--project', 'replay only the task examples from a generation project')
   .description('Check every sample before running a read-only regression suite over MCP.')
   .action(async (file, o) => {
     let suite: unknown
     try {
-      suite = JSON.parse(await readFile(file, 'utf8'))
+      suite = o.project
+        ? projectSuite(await readProject(file))
+        : JSON.parse(await readFile(file, 'utf8'))
     } catch {
       throw new Error('INVALID_SUITE_FILE: expected a readable JSON suite.')
     }

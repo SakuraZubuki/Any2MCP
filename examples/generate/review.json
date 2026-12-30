@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "review_list",
+  "sources": [
+    { "kind": "catalog", "name": "wc_bytes" },
+    { "kind": "catalog", "name": "sort_unique" },
+    { "kind": "catalog", "name": "wc_lines" }
+  ],
+  "examples": [
+    {
+      "input": { "items": "b\na\nb\n" },
+      "output": { "clean": "a\nb\n", "entries": "2", "bytes": "4" }
+    },
+    {
+      "input": { "items": "west\neast\nwest\nsouth\n" },
+      "output": { "clean": "east\nsouth\nwest\n", "entries": "3", "bytes": "16" }
+    },
+    {
+      "input": { "items": "杏\n梨\n杏" },
+      "output": { "clean": "杏\n梨\n", "entries": "2", "bytes": "8" }
+    }
+  ]
+}

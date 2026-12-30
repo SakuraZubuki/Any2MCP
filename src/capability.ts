@@ -10,6 +10,9 @@ import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
 import { nativeContract, isNativeIdentity } from './native/index.js'
 import { specContract, isSpecIdentity } from './spec/index.js'
+import { editorContract, isEditorIdentity } from './editor/index.js'
+import { graphqlContract, isGraphqlIdentity } from './graphql/index.js'
+import { widgetContract } from './widget/index.js'
 import { jsonContract } from './json/contract.js'
 import { searchContract } from './search/index.js'
 import { filterContract } from './filter/profile.js'
@@ -69,6 +72,9 @@ export const contract = z.discriminatedUnion('provider', [
   jsonContract,
   specContract,
   nativeContract,
+  editorContract,
+  widgetContract,
+  graphqlContract,
   query,
   pandoc,
   flow,
@@ -79,6 +85,9 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  editor: 'observed-editor',
+  graphql: 'compiled-query',
+  widget: 'observed-widget',
   native: 'observed-appkit',
   spec: 'compiled-get',
   json: 'observed-json',
@@ -96,6 +105,12 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  editor:
+    'Selected a built-in transformation on temporary plaintext documents in a dedicated VS Code test instance. Availability depends on the installed build.',
+  graphql:
+    'Static local schema and fixed query. A schema cannot guarantee that a resolver is free of side effects. Use a trusted test endpoint.',
+  widget:
+    'Control route inferred on a trusted self-contained local page. A new document or layout requires review.',
   native:
     'Replays controls of a trusted, user-supplied Swift test panel. Source code runs as the local user. No system sandbox or access to pre-existing app windows is required.',
   spec: 'Compiled a documented read operation and response paths. Import makes no requests. A fresh input and independent checks are needed to verify the application.',
@@ -128,13 +143,16 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
   contract,
   evidence: z.strictObject({
     source: z.enum([
+      'observed-editor',
+      'compiled-query',
+      'observed-widget',
       'observed-submit',
       'verified-office',
       'observed-journey',
@@ -167,6 +185,14 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'editor':
+      return origin === 'editor:vscode' && path === '/' + c.operation && isEditorIdentity(name, c)
+    case 'graphql':
+      return (
+        localOrigin.safeParse(origin).success &&
+        c.endpoint === origin + path &&
+        isGraphqlIdentity(name, c)
+      )
     case 'native':
       return origin === 'native:appkit' && path === '/' + c.operation && isNativeIdentity(name, c)
     case 'spec':

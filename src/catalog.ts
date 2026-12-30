@@ -3,6 +3,7 @@ import { capability, identifier, localOrigin, type Capability } from './capabili
 export interface Policy {
   allowOrigin: string[]
   allowWrite: string[]
+  allowEditor?: boolean
   allowOffice?: boolean
   allowPandoc?: boolean
   allowPack?: string[]
@@ -31,6 +32,8 @@ export function access(tool: Capability) {
       return { flag: '--allow-pack', value: spec.pack } as const
     case 'desktop':
       return { flag: '--allow-desktop', value: spec.app } as const
+    case 'editor':
+      return { flag: '--allow-editor' } as const
     case 'office':
       return { flag: '--allow-office' } as const
     case 'pandoc':
@@ -38,6 +41,8 @@ export function access(tool: Capability) {
     case 'journey':
     case 'form':
     case 'flow':
+    case 'widget':
+    case 'graphql':
     case 'spec':
     case 'json':
     case 'search':
@@ -83,6 +88,8 @@ export function authorizedTools(
           return policy.allowHelp?.includes(grant.value)
         case '--allow-desktop':
           return policy.allowDesktop?.includes(grant.value)
+        case '--allow-editor':
+          return policy.allowEditor
         case '--allow-office':
           return policy.allowOffice
         case '--allow-pandoc':
@@ -131,7 +138,9 @@ export function catalog(tools: Capability[], query = '') {
         source: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
         ...(c.provider === 'native' ? { sourceDigest: c.sourceDigest } : {}),
-        ...(c.provider === 'spec' ? { documentDigest: c.source.documentDigest } : {}),
+        ...(c.provider === 'spec' || c.provider === 'graphql'
+          ? { documentDigest: c.source.documentDigest }
+          : {}),
         ...(c.provider === 'filter' ? { profileDigest: c.profileDigest } : {}),
         ...(c.provider === 'openapi' && c.rea ? { rea: c.rea } : {}),
         args,

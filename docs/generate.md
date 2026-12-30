@@ -1,0 +1,76 @@
+# 从示例学习跨工具流程
+
+给出几组任务级的输入和期望输出，指明可供尝试的工具。`generate` 通过真实 MCP 调用找出匹配样例的最短流程，为每个来源分配角色，验证后生成客户端配置。示例只描述结果。工具顺序、参数名、固定列号、哪些结果需要交给下一步，都可以从样例推断。
+
+## 一次生成两项业务能力
+
+在仓库根目录运行。这个例子依赖系统中的 `cut`、`sort` 和 `wc` 通过本项目的样本测试。首次请使用新目录。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node dist/cli.js learn-packs --tools .any2mcp/programs
+node dist/cli.js generate examples/generate/scores.json examples/generate/review.json \
+  --tools .any2mcp/programs --allow-pack cut --allow-pack sort --allow-pack wc \
+  --confirm-samples --out .any2mcp/review
+```
+
+| 任务文件 | 样例需要的结果 | 学到的步骤 |
+| --- | --- | --- |
+| [scores.json](../examples/generate/scores.json) | 从多列表格取得按数值升序排列的成绩 | 取第二列，交给数值排序。初选的 `wc_lines` 对结果无贡献，发布时去掉它及相关授权 |
+| [review.json](../examples/generate/review.json) | 返回去重排序后的清单、条目数和 UTF-8 字节数 | 排序去重一次，结果交给计数和字节统计两个分支，同时原样输出 |
+
+打开 `.any2mcp/review/mcp.json` 可看到两个独立的 stdio MCP 服务，每个只公开一项业务工具。将审核过的条目添加到支持 `mcpServers` 的本地客户端，客户端按需启动。`rank_scores` 的参数是 `{"records":"A\t11\nB\t2"}`，输出是 `{"ascending":"2\n11\n"}`。`review_list` 接收 `{"items":"黄\n红\n黄"}`，输出包含 `"entries":"2"` 和 `"bytes":"8"`。
+
+不用另装客户端也可以在同一机器上检查结果。这里从审核过的报告读取摘要，用明确的底层授权调用一项工具。
+
+```sh
+DIR=.any2mcp/review/review_list
+PIN=$(node -p "require('./$DIR/report.json').pin")
+node dist/cli.js call review_list '{"items":"黄\n红\n黄"}' \
+  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$PIN" --allow-pack sort --allow-pack wc
+node dist/cli.js verify examples/generate/review.json --project \
+  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$PIN" --allow-pack sort --allow-pack wc
+```
+
+只给一个项目文件时，任务直接位于输出目录。一次提供 2 至 16 份文件时，每项位于独立的同名子目录，另有汇总 `mcp.json` 和 `report.json`。先检查全批授权，再逐项推断和复验。任意一项失败都不会发布目标目录。已执行过的只读测试请求无法撤回。
+
+## 直接从两种软件学习
+
+运行 `npm run generate`。这次没有预先安装的工具目录。[演示脚本](../examples/generate.mjs)启动本机 JSON Server 和一个经审核的[纯计算页](../examples/widget/inventory.html)。源级示例各自演示怎样查表和计算，任务示例只提供货位、预留量、期望商品及余额。
+
+```text
+input.shelf ───► lookup.aisle
+                 lookup.quantity ──► desk.stock
+input.reserved ────────────────────► desk.held
+                 lookup.label ─────► item
+                                     desk.result ──► balance
+```
+
+上图是系统从样例找到的结果。即使 `desk` 在候选列表排第一，实际也要先查 `lookup`。新会话复验三组数据，随后用十个不同货位独立核算，再用原始项目文件复验一次。最后更改网页文档，确认旧调用失败。演示完成后清除示例服务和临时配置，避免留下指向临时端口的工具。
+
+## 任务文件
+
+可以从 [review.json](../examples/generate/review.json) 改起。版本为 `1`，使用 ASCII 标识符。`name` 是最终可调用的工具名，须与底层名称区分。`examples` 提供 3 到 12 组 `input`、`output`，各含 1 至 8 个字符串字段。每行的字段集合必须一致，输入不可重复。除最后一行外，每个输入与输出列至少出现两种值。请保留不同的末行测试泛化。
+
+`sources` 接受 1 至 8 个候选。各项都要给出 `kind` 与 `name`，可选择 `from` 限制该项接收的数据字段。示例 `"from":["input.reserved","lookup.quantity"]` 允许使用这两列，仍须推断各自对应哪个参数。空数组只允许无参数或已声明枚举常量。省略时，搜索可以尝试所有输入及中间字段。样例和中间结果必须能安全地发给每个获准候选。
+
+| kind | 附加字段 | 启动时确认 |
+| --- | --- | --- |
+| `catalog` | 从 `--tools` 清单目录按名称选择任一受支持的只读操作，包括已经学习的桌面编辑器、表格、命令行及接口工具 | 按提供方传入独立的 `--allow-*`，即使只是用于搜索也需要授权 |
+| `json` | `url` 与内嵌的 [JSON 查询示例对象](json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
+| `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |
+| `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](spec.md)，名称须匹配编译结果 | 精确的 `--allow-origin` |
+| `graphql` | `url`、`operation` 根查询名与 `sdl` 文本，名称为 `graphql_` 加根查询名。[查询边界](graphql.md) | 精确的 `--allow-origin`，须已确认解析器没有副作用 |
+
+`--confirm-samples` 表示允许真实尝试各种参数组合。不要提供口令、个人资料或任何敏感样例。只在可信、无副作用的本机测试服务和程序上使用。为 VS Code 提供搜索授权可能打开许多临时测试窗口。写入与已组合的流程不能参与搜索。需要写入时请单独审核[工作流](workflows.md)、[请求日志](journal.md)与[独立读回](readback.md)。
+
+## 如何判断能否生成
+
+1. 核对候选清单、读写标记和来源授权，在临时目录中启动只含候选的 MCP 服务。按列比较训练数据，检查具体参数能否满足 MCP Schema。
+2. 按步骤数从少到多尝试参数引用和工具自带的有限枚举常量。每个工具最多用一次。独立分支调换执行顺序只计一次，相同调用值复用缓存，不同字段映射依然算不同解释。
+3. 所有任务输入必须参与计算，每一步都必须贡献给最终结果。只保留在每条训练样本上完整匹配的最短方案。若有多个最短解，返回 `GENERATE_AMBIGUOUS`，请增加能区分候选的训练行，保留独立末行。不会用末行挑选候选。
+4. 将采用的工具复制到独立目录。按来源分组，单组生成 `--workflow`，多组生成 `--team`。每个角色只能访问分配的基础工具，协调器按字段转交。固定流程和所选清单的摘要，启动新客户端逐条复验。报告包括工具指纹、参数引用、搜索次数、留出数量及复验计数，不保存任务示例。
+5. 仅在所有检查通过后发布。报告和配置有本机路径、来源或标识符，需按私有数据保管。摘要用于发现变化，不能证明作者身份。请将审核过的客户端配置独立保存。`verify --project` 只重放任务示例，不重新学习来源。迁移或升级时先在新目录生成并比对结果。
+
+每项任务默认 `maxSteps=3`、`maxCalls=128`，上限分别为 4 和 512。另有 4096 次候选枚举上限。调用预算只统计搜索中的真实工具调用，不含来源学习、内部 HTTP 分页、读目录或最后复验。穷举超限、候选变化、样本不符都停止生成。样例匹配只说明在当前候选和输入范围内成立。需要在业务边界、升级版本和独立数据上继续测试。

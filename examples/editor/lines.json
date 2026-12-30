@@ -1,0 +1,5 @@
+[
+  { "input": "north\nsouth\nsouth\neast", "output": "north\nsouth\neast" },
+  { "input": "007\n007\n005\n002\n002", "output": "007\n005\n002" },
+  { "input": "甲\n乙\n乙\n丙", "output": "甲\n乙\n丙" }
+]

@@ -1,5 +1,20 @@
 # 验证记录
 
+## v0.8
+
+环境为 macOS arm64、Node 20.20.2、Chrome、VS Code 正式版 1.151.0 和 LibreOfficeDev。默认 `npm test` 跳过会弹出 VS Code 窗口的实机测试。实机测试单独启用，运行时会在屏幕上显示合成的试验文本。
+
+| 实验 | 实际观察 | 复现 |
+| --- | --- | --- |
+| [跨来源生成](generate.md) | 先各自学习库存查询及无名网页控件，再用两行任务样例学习双输入、双输出的流程。搜索调用 25 次、缓存复用 7 次。独立 MCP 进程复验 3 例，另有 10 个新输入全部匹配。页面发生变化后拒绝执行 | `npm run generate` |
+| [生成器测试](../test/generate.test.mjs) | 7 组测试覆盖单来源 GraphQL 合成、分支、歧义、失效、传值限制、预算、写入拒绝、整批失败与流程摘要变更 | `npm run build && node --test test/generate.test.mjs` |
+| [批量安装](installation.md) | 独立安装后默认发现 59 个基础工具。两份任务从样例生成两个服务。第一个工具选择第二列和数值排序，第二个先去重再统计。两者的授权独立。另一次包含 LibreOffice 的本地安装有 63 项，从其他目录启动两个服务分别核算 20 例均通过 | `npm run test:package` 与[两份示例](../examples/generate) |
+| [网页控件](widget.md) | 在两种页面推断控件顺序、按钮和结果。每项学习及重放各读取一次 HTML。对额外请求、跳转、结果歧义和页面改动做负例验证 | `npm run widget` 和 [3 组测试](../test/widget.test.mjs) |
+| [GraphQL](graphql.md) | 在 graphql-js 16.16.0 上实测 4 个读操作。1 个含列表参数的查询、1 个写入、1 个订阅被拒。另有站名传值和车次查询 | `npm run graphql` 和 [5 组测试](../test/graphql.test.mjs) |
+| [VS Code](editor.md) | 实机 4 组测试通过。11 项候选、2 组训练、1 组留出，选出删除重复行。另一临时实例按 MCP 请求对新输入保留 Lake、Forest、Cloud 三行。早期试验出现窗口初始化超时，调整测试启动参数后通过 | `npm run build && ANY2MCP_EDITOR_TEST=1 node --test test/editor.test.mjs` |
+
+新工具不附带写入权限。模拟网页与 GraphQL 示例仅在本机测试，VS Code 仅在上述正式版测试。任务样本不证明所有输入上的业务正确性，后续应继续用独立数据对照。
+
 ## v0.7
 
 本机使用 macOS arm64、Node 20.20.2、Chrome、Swift 和 LibreOfficeDev。`npm run check` 通过，`npm test` 报告 218 项通过，0 项失败、0 项跳过，计数含父测试。下面单独报告需要额外软件的实验。

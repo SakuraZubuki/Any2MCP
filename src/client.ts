@@ -34,6 +34,7 @@ export function transportOptions(directory: string, policy: Policy) {
       ...(policy.allowHelp ?? []).flatMap((v) => ['--allow-help', v]),
       ...(policy.allowPack ?? []).flatMap((v) => ['--allow-pack', v]),
       ...(policy.allowDesktop ?? []).flatMap((v) => ['--allow-desktop', v]),
+      ...(policy.allowEditor ? ['--allow-editor'] : []),
       ...(policy.allowOffice ? ['--allow-office'] : []),
       ...(policy.allowPandoc ? ['--allow-pandoc'] : []),
       ...policy.allowOrigin.flatMap((value) => ['--allow-origin', value]),

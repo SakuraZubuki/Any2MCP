@@ -44,7 +44,7 @@ export function checkPin(wanted: string | undefined, actual: string) {
     throw new Error('TEAM_REVISION_CHANGED: review the assigned tools and plan again.')
 }
 
-function restrict(
+export function restrict(
   tools: Capability[],
   policy: Policy,
   profiles: Map<string, string>,
@@ -78,6 +78,9 @@ function restrict(
         break
       case '--allow-desktop':
         add((subset.allowDesktop ??= []), grant.value)
+        break
+      case '--allow-editor':
+        subset.allowEditor = true
         break
       case '--allow-office':
         subset.allowOffice = true

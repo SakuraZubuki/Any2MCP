@@ -181,6 +181,49 @@ try {
     '--only',
     'sort_numeric',
   ]
+  const task = join(root, 'examples/generate/scores.json')
+  const batch = request(
+    'generate',
+    task,
+    join(root, 'examples/generate/review.json'),
+    '--out',
+    'ranked',
+    '--tools',
+    'tools',
+    '--allow-pack',
+    'wc',
+    '--allow-pack',
+    'sort',
+    '--allow-pack',
+    'cut',
+    '--confirm-samples',
+  )
+  const [generated, review] = batch.tasks
+  assert.equal(review.verification.passed, 3)
+  assert.equal(review.search.depth, 3)
+  assert.equal(generated.verification.passed, 3)
+  assert.equal(generated.discarded, 1)
+  const { any2mcp_rank_scores: deployment, any2mcp_review_list: second } = JSON.parse(
+    await readFile(join(temp, 'ranked/mcp.json'), 'utf8'),
+  ).mcpServers
+  assert.ok(!second.args.includes('cut'))
+  assert.deepEqual(
+    request(
+      'call',
+      'review_list',
+      JSON.stringify({ items: '黄\n红\n黄' }),
+      ...second.args.slice(2),
+    ),
+    { clean: '红\n黄\n', entries: '2', bytes: '8' },
+  )
+  assert.ok(deployment.args.includes(generated.pin))
+  assert.ok(!deployment.args.includes('wc'))
+  const scoped = deployment.args.slice(2)
+  assert.deepEqual(
+    request('call', 'rank_scores', JSON.stringify({ records: 'A\t11\nB\t2\nC\t0' }), ...scoped),
+    { ascending: '0\n2\n11\n' },
+  )
+  assert.equal(request('verify', task, '--project', ...scoped).summary.passed, 3)
   const proposal = request(
     'synthesize',
     join(root, 'examples/synthesis/scores.json'),
@@ -210,6 +253,7 @@ try {
         readChecks: result.summary.passed,
         installed: true,
         learnedFilter: training.program,
+        generatedTasks: batch.tasks.map((t) => t.name),
         synthesizedSteps: proposal.search.depth,
       },
       null,
