@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "去重后分别统计行数和字节数",
+      "tool": "line_review",
+      "input": { "text": "z\na\nz\n" },
+      "expected": { "uniqueLines": "2", "utf8Bytes": "4" }
+    }
+  ]
+}

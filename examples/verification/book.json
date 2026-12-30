@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "Known library entry",
+      "tool": "find_book",
+      "input": { "column_1": "BK-013" },
+      "expected": {
+        "column_1": "BK-013",
+        "column_2": "沿河散步",
+        "column_3": "东馆",
+        "available_copies": "3"
+      }
+    }
+  ]
+}

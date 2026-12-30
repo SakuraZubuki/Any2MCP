@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { access, readFile, realpath, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { catalog, type Example, type Recipe } from './catalog.js'
+import { records, checkWrap } from './text-checks.js'
 
 export const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 export type Binary = { executable: string; digest: string }
@@ -12,7 +13,9 @@ const roots = ['/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin', '/opt/
 export async function installed(pack: string): Promise<Binary | undefined> {
   if (!catalog.some((item) => item.pack === pack)) throw new Error('Unknown pack')
   if (process.platform === 'win32') return
-  for (const root of roots) {
+  const locations =
+    pack === 'uconv' ? [...roots, '/opt/homebrew/opt/icu4c/bin', '/usr/local/opt/icu4c/bin'] : roots
+  for (const root of locations) {
     const path = root + '/' + pack
     let executable: string
     try {
@@ -73,7 +76,7 @@ function checkJson(text: string) {
 function checkInput(recipe: Recipe, text: string) {
   if (text.includes('\0') || Buffer.from(text).toString() !== text)
     throw new Error('Expected valid UTF-8 without NULs')
-  if (recipe.input === 'text') return
+  if (recipe.input === 'text' || recipe.input === 'records') return
   const value = checkJson(text)
   if (recipe.input === 'json') return
   if (
@@ -87,9 +90,42 @@ function checkInput(recipe: Recipe, text: string) {
 
 export async function execute(binary: Binary, recipe: Recipe, example: Example, input: string) {
   checkInput(recipe, input)
-  const out = await invoke(binary, example.args, input, recipe.result === 'paragraph')
+  const plan = recipe.input === 'records' ? records(recipe, example, input) : undefined
+  const unicode =
+    recipe.result === 'paragraph' ||
+    recipe.result === 'codepoints' ||
+    recipe.result === 'wrap' ||
+    (recipe.input === 'records' && recipe.operation !== 'numeric')
+  const out = await invoke(binary, example.args, plan?.stdin ?? input, unicode)
   let text = out
   switch (recipe.result) {
+    case 'records':
+      if (text !== plan?.expected)
+        throw new Error('The program returned unexpected rows or changed cells')
+      break
+    case 'wrap':
+      checkWrap(plan!.stdin, text, Number(example.args.at(-1)))
+      break
+    case 'codepoints':
+      text = out.trim()
+      if (text !== String([...input].length)) throw new Error('Unexpected Unicode length')
+      break
+    case 'mac':
+      if (text.normalize('NFD') !== input.normalize('NFD'))
+        throw new Error('Unexpected Unicode composition')
+      break
+    case 'normalized':
+      if (text !== input.normalize(example.args.at(-1))) throw new Error('Unexpected normalization')
+      break
+    case 'lettercase':
+      if (
+        text !== (example.args.at(-1) === 'Any-Upper' ? input.toUpperCase() : input.toLowerCase())
+      )
+        throw new Error('Unexpected Unicode casing')
+      break
+    case 'transliterated':
+      if (!text && input.trim()) throw new Error('Empty transliteration')
+      break
     case 'count':
       text = out.trim()
       if (!/^\d+$/.test(text)) throw new Error('Expected a decimal count')

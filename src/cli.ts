@@ -5,15 +5,25 @@ import { Command } from 'commander'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { suggestWorkflow } from './workflows/suggest.js'
+import { verifySuite } from './verification/index.js'
+import { receipt } from './journal.js'
 import { learnKit } from './kit.js'
 import { catalog } from './catalog.js'
+import { discoverTable } from './table/index.js'
 import { discoverHelp } from './help/index.js'
 import { compareTools, promoteTools } from './maintenance/index.js'
 import { fromRea } from './rea/index.js'
 import { planWorkflow, runWorkflow } from './workflows/index.js'
 import { discoverPacks } from './toolpacks/index.js'
 import { discoverDesktop } from './desktop/index.js'
-import { loadTools, saveTool, fromLocalTool, ensureVacant, type Capability } from './capability.js'
+import {
+  learned,
+  loadTools,
+  saveTool,
+  fromLocalTool,
+  ensureVacant,
+  type Capability,
+} from './capability.js'
 import { fromOpenAPI } from './openapi.js'
 import { discoverPandoc } from './pandoc.js'
 import { teachFlow } from './flow.js'
@@ -30,6 +40,10 @@ const cmd = (name: string) =>
 const add = (item: string, prior: string[]) => [...prior, item]
 const runtime = (name: string) =>
   cmd(name)
+    .option(
+      '--write-journal <directory>',
+      'require requestId on web writes and remember confirmed or uncertain attempts',
+    )
     .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
     .option(
       '--allow-help <program>',
@@ -50,12 +64,35 @@ async function install(dir: string, tools: Capability[]) {
   return files
 }
 program
+  .command('receipt <requestId>')
+  .description(
+    'Read the status of one local request without starting a browser or invoking a tool.',
+  )
+  .requiredOption('--write-journal <directory>')
+  .action(async (requestId, o) =>
+    console.log(JSON.stringify(await receipt(o.writeJournal, requestId))),
+  )
+program
   .command('learn-kit')
   .description(
     'Verify installed CLI recipes, JSON help and Pandoc. Write a fresh catalog without grants.',
   )
   .requiredOption('--out <directory>', 'new manifest directory')
   .action(async (o) => console.log(JSON.stringify(await learnKit(o.out), null, 2)))
+cmd('learn-table <url>')
+  .description('Learn a read-only row lookup from a visible local HTML table.')
+  .requiredOption('--key <header>', 'unique key column by exact visible header')
+  .requiredOption('--name <name>', 'MCP tool name')
+  .option('--caption <text>', 'exact visible table caption')
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const spec = await discoverTable(url, o.key, o.caption)
+    const tool = learned({ name: o.name, ...spec })
+    const file = await saveTool(o.tools, tool)
+    console.log(
+      JSON.stringify({ file, key: spec.contract.key, columns: spec.contract.columns }, null, 2),
+    )
+  })
 cmd('learn-help <program> <file>')
   .description('Analyze saved help text. Only verified local bindings become tools.')
   .action(async (program, file, o) => {
@@ -195,6 +232,19 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
+runtime('verify <suite>')
+  .description('Check every sample before running a read-only regression suite over MCP.')
+  .action(async (file, o) => {
+    let suite: unknown
+    try {
+      suite = JSON.parse(await readFile(file, 'utf8'))
+    } catch {
+      throw new Error('INVALID_SUITE_FILE: expected a readable JSON suite.')
+    }
+    const report = await withClient(o.tools, o, (c) => verifySuite(c, suite))
+    console.log(JSON.stringify(report, null, 2))
+    if (!report.ok) process.exitCode = 1
+  })
 runtime('suggest <requestFile>')
   .description('Generate a candidate workflow from authorized tool schemas without invoking tools.')
   .requiredOption('--out <file>', 'new workflow file outside the manifest directory')

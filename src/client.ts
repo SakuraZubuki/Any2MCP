@@ -7,6 +7,8 @@ import { identifier } from './capability.js'
 import type { Policy } from './server.js'
 
 export function transportOptions(directory: string, policy: Policy) {
+  if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
+    throw new Error('Expected a journal directory')
   return {
     command: process.execPath,
     args: [
@@ -15,6 +17,9 @@ export function transportOptions(directory: string, policy: Policy) {
       '--tools',
       directory,
       ...(policy.workflow ?? []).flatMap((file) => ['--workflow', resolve(file)]),
+      ...(policy.writeJournal !== undefined
+        ? ['--write-journal', resolve(policy.writeJournal)]
+        : []),
       ...(policy.only ?? []).flatMap((v) => ['--only', v]),
       ...(policy.allowHelp ?? []).flatMap((v) => ['--allow-help', v]),
       ...(policy.allowPack ?? []).flatMap((v) => ['--allow-pack', v]),

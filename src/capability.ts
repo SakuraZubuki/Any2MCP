@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { field, identifier, label, localOrigin, pathName } from './primitives.js'
 import { reference, pointer } from './rea/schema.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
+import { tableContract } from './table/index.js'
 import { flow } from './flow-contract.js'
 import { packContract, isPackIdentity } from './toolpacks/index.js'
 import { desktopContract, isDesktopIdentity } from './desktop/index.js'
@@ -55,6 +56,7 @@ const pandoc = z.strictObject({
 })
 export const contract = z.discriminatedUnion('provider', [
   form,
+  tableContract,
   query,
   pandoc,
   flow,
@@ -63,6 +65,7 @@ export const contract = z.discriminatedUnion('provider', [
   desktopContract,
 ])
 const sources = {
+  table: 'observed-table',
   form: 'observed-submit',
   flow: 'observed-flow',
   pack: 'verified-recipe',
@@ -72,6 +75,8 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  table:
+    'Static local HTML only. A unique visible key is required. Rows and availability can change after learning.',
   help: 'Verified fixed operations against local program help and sample data. Help text alone cannot authorize new commands.',
   pack: 'Verified a fixed text recipe against an installed executable. Availability depends on this program and version.',
   desktop:
@@ -96,6 +101,7 @@ const model = z.strictObject({
   evidence: z.strictObject({
     source: z.enum([
       'observed-submit',
+      'observed-table',
       'documented-get',
       'verified-conversion',
       'observed-flow',

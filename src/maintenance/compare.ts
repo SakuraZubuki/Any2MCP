@@ -124,6 +124,11 @@ function details(tool: Capability | undefined): Detail {
       d['target.interface'] = c.source
       d['target.operation'] = c.operation
       break
+    case 'table':
+      d['ui.columnsDigest'] = digest(c.columns)
+      d['ui.captionDigest'] = digest(c.caption)
+      d['target.key'] = c.key
+      break
     case 'openapi':
       d['target.method'] = 'GET'
       if ('rea' in c && c.rea) d['evidence.reaDigest'] = digest(c.rea)

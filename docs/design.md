@@ -4,7 +4,8 @@
 
 ```mermaid
 flowchart LR
-  A[网页示范] --> D[能力声明]
+  A[网页示范] --> D
+  T[静态网页表头和唯一键] --> D[能力声明]
   B[OpenAPI 文档与可选 REA 证据] --> D
   J[帮助文本和试运行] --> D
   C[Pandoc 格式列表与试转] --> D
@@ -27,6 +28,7 @@ flowchart LR
 
 | source | 如何获得 | 能证明什么 |
 | --- | --- | --- |
+| observed-table | 从真实渲染页面中读取表头、标题和可见键的唯一性 | 仅证明当前表格映射和可见内容，调用时重新检查 |
 | observed-flow | 对齐 1 至 8 次示范，求结果字段交集 | 一组同页交互具有一致动作顺序，刷新检查可选 |
 | verified-help | 对照帮助文本、安装版本的选项和试运行结果 | 已批准的命令绑定与样本一致，未知选项只作候选 |
 | verified-recipe | 测试固定程序、选项及样本，绑定程序和配方摘要 | 已安装的程序通过本地样本，不能证明任意输入都成功 |
@@ -43,6 +45,9 @@ flowchart LR
 | --- | --- |
 | [capability.ts](../src/capability.ts) | 强类型声明、证据、指纹、读写和参数约束 |
 | [flow.ts](../src/flow.ts) 与 [flow-dom.ts](../src/flow-dom.ts) | 采集可见动作、对齐多次示范、重放并复查结果 |
+| [table](../src/table) | 通过本地静态网页表头学习键值查询，按可见行重新读取 |
+| [verification](../src/verification) | 整批预检只读样本、执行并检查返回值，报告不输出样本值 |
+| [journal.ts](../src/journal.ts) | 在网页写入前占用请求编号，记录观察到的结果，防止重复提交 |
 | [rea](../src/rea) | 交叉核对原文与 REA 接口声明证据，保留最少引用 |
 | [catalog.ts](../src/catalog.ts) 与 [kit.ts](../src/kit.ts) | 批量生成本地清单，离线搜索，执行时按来源和名称过滤 |
 | [help](../src/help) | 提取 CLI 候选与行号，验证受支持的绑定 |
@@ -55,6 +60,7 @@ flowchart LR
 | [pandoc.ts](../src/pandoc.ts) | 枚举格式、试转样本、核对版本并从 stdin 转换 |
 | [server.ts](../src/server.ts) | 按策略筛选和绑定工具、生成 MCP schema、串行保护写入 |
 | [client.ts](../src/client.ts) | 官方客户端、生成启动参数、检查两端字段并传递值 |
+| [pack-local.mjs](../scripts/pack-local.mjs) 与 [test-package.mjs](../scripts/test-package.mjs) | 从独立编译目录制作私有 npm 安装包，并在临时项目中验证 |
 | [cli.ts](../src/cli.ts) | 人机命令行和 stdio 入口 |
 
 ## 新增 Provider 时的最低验证

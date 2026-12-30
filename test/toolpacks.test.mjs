@@ -8,10 +8,50 @@ import {
   packContract,
 } from '../dist/toolpacks/index.js'
 
+import { catalog } from '../dist/toolpacks/catalog.js'
+import { digest } from '../dist/toolpacks/engine.js'
 import { examples } from './fixtures/pack-examples.mjs'
 
 const discovery = await discoverPacks()
 const byName = new Map(discovery.tools.map(({ name, contract }) => [name, contract]))
+
+test('each candidate has separate call data and all 22 v0.3 recipes keep their fingerprints', () => {
+  const recipes = new Map(
+    catalog.flatMap(({ pack, recipes }) => recipes.map((r) => [pack + '_' + r.operation, r])),
+  )
+  assert.deepEqual([...recipes.keys()].sort(), Object.keys(examples).sort())
+  const oldNames = [
+    'jq_pretty',
+    'jq_compact',
+    'jq_keys',
+    'jq_array_to_lines',
+    'wc_lines',
+    'wc_words',
+    'wc_bytes',
+    'sort_lines',
+    'sort_reverse',
+    'sort_unique',
+    'uniq_adjacent',
+    'uniq_repeated',
+    'uniq_singletons',
+    'tr_ascii_case',
+    'tr_squeeze_blanks',
+    'expand_tabs',
+    'unexpand_leading',
+    'fmt_paragraphs',
+    'column_align_tsv',
+    'plutil_json_to_xml',
+    'textutil_plain_to_html',
+    'textutil_plain_to_rtf',
+  ]
+  const fingerprints = Object.fromEntries(
+    oldNames.map((name) => [name, digest(JSON.stringify(recipes.get(name)))]),
+  )
+  assert.equal(
+    digest(JSON.stringify(fingerprints)),
+    '88c2e9a82cf73c9ca79fdb9e975a9a21e5cfa2b20fc5239133f194e398727ef3',
+  )
+})
 
 test('report includes every program and withholds unverified operations', () => {
   const { tools, report } = discovery
@@ -97,5 +137,101 @@ test(
     )
     if (byName.has('jq_keys'))
       await assert.rejects(runPack(byName.get('jq_keys'), { text: '[]' }), /shape/)
+  },
+)
+
+function liveCase(title, required, run) {
+  const missing = required.filter((n) => !byName.has(n))
+  test(title, { skip: missing.length > 0 && 'unavailable: ' + missing.join(', ') }, () =>
+    run((name, input) => runPack(byName.get(name), input).then(({ text }) => text)),
+  )
+}
+
+liveCase(
+  'join and project TSV while preserving empty cells, padding and line endings',
+  ['paste_tsv_grid', 'cut_tsv_column'],
+  async (call) => {
+    const text = await call('paste_tsv_grid', { text: 'A\r\nB\r\n\r\nD\r\nE', columns: '3' })
+    assert.equal(text, 'A\tB\t\nD\tE\t\n')
+    assert.equal(await call('cut_tsv_column', { text, column: '3' }), '\n\n')
+    assert.equal(await call('cut_tsv_column', { text, column: '2' }), 'B\nE\n')
+    await assert.rejects(call('paste_tsv_grid', { text: 'A\tB\nC', columns: '2' }), /without tabs/)
+    await assert.rejects(call('cut_tsv_column', { text, column: '4' }), /Column missing/)
+    await assert.rejects(
+      call('cut_tsv_column', { text: 'A\tB\nC', column: '1' }),
+      /rectangular TSV/,
+    )
+    await assert.rejects(call('cut_tsv_column', { text, column: '1-2' }))
+  },
+)
+
+liveCase(
+  'line operations distinguish empty records, missing LF and empty output',
+  ['head_lines', 'tail_no_header'],
+  async (call) => {
+    assert.equal(await call('head_lines', { text: '\n\nthree\nfour', limit: '3' }), '\n\nthree\n')
+    assert.equal(await call('tail_no_header', { text: 'header only' }), '')
+    assert.equal(await call('tail_no_header', { text: 'header\n\n' }), '\n')
+    await assert.rejects(call('head_lines', { text: 'A\rB', limit: '1' }), /LF or CRLF/)
+    await assert.rejects(call('head_lines', { text: 'A\nB', limit: '-1' }))
+  },
+)
+
+liveCase(
+  'numeric sorting preserves equal values and refuses ambiguous numbers',
+  ['sort_numeric'],
+  async (call) => {
+    assert.equal(
+      await call('sort_numeric', { text: '2.10\n2.1\n-0.01\n0' }),
+      '-0.01\n0\n2.10\n2.1\n',
+    )
+    for (const text of ['1e2', '1,2', '1\t2', '2\n\n4', '9999999999', '1.1234567'])
+      await assert.rejects(call('sort_numeric', { text }), /one decimal per line/)
+  },
+)
+
+liveCase(
+  'numbered rows reject the reserved delimiter and output overflow',
+  ['nl_lines'],
+  async (call) => {
+    await assert.rejects(call('nl_lines', { text: '\x1f\x1f\n' }), /delimiter/)
+    await assert.rejects(call('nl_lines', { text: '\n'.repeat(700) }), /exceeds text/)
+  },
+)
+
+liveCase(
+  'fold keeps input line boundaries and rejects display controls',
+  ['fold_wrap'],
+  async (call) => {
+    const text = 'top\r\n\r\n' + 'x'.repeat(100)
+    assert.equal(
+      await call('fold_wrap', { text, width: '80' }),
+      'top\n\n' + 'x'.repeat(80) + '\n' + 'x'.repeat(20) + '\n',
+    )
+    await assert.rejects(call('fold_wrap', { text: 'a\bb', width: '80' }), /display controls/)
+  },
+)
+
+liveCase(
+  'Unicode normalization distinguishes canonical and compatibility forms',
+  ['uconv_normalize', 'wc_codepoints'],
+  async (call) => {
+    const text = '①é🎈'
+    const decomposed = await call('uconv_normalize', { text, form: 'NFD' })
+    assert.equal(decomposed, '①e\u0301🎈')
+    assert.equal(await call('wc_codepoints', { text: decomposed }), '4')
+    assert.equal(await call('uconv_normalize', { text: decomposed, form: 'NFC' }), text)
+    assert.equal(await call('uconv_normalize', { text: decomposed, form: 'NFKC' }), '1é🎈')
+    await assert.rejects(call('uconv_normalize', { text, form: 'Any-Upper' }))
+  },
+)
+
+liveCase(
+  'script conversion accepts only declared targets',
+  ['uconv_chinese', 'uconv_kana'],
+  async (call) => {
+    assert.equal(await call('uconv_chinese', { text: '学习', target: 'traditional' }), '學習')
+    assert.equal(await call('uconv_kana', { text: 'さくら', target: 'katakana' }), 'サクラ')
+    await assert.rejects(call('uconv_kana', { text: 'カナ', target: 'Latin-ASCII' }))
   },
 )

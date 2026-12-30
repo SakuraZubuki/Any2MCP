@@ -6,8 +6,10 @@ import { z } from 'zod'
 import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
+import { describeTable, runTable } from './table/index.js'
 import { describeHelp, runHelp } from './help/index.js'
 import { ExecutionFailure, launch, submit } from './browser.js'
+import { journalWrite, requestField } from './journal.js'
 import { replayFlow } from './flow.js'
 import { describePack, runPack } from './toolpacks/index.js'
 import { describeDesktop, runDesktop } from './desktop/index.js'
@@ -22,6 +24,13 @@ type Writer = (tool: Capability, args: Arguments) => Promise<{ confirmed: string
 function bind(tool: Capability, write: Writer) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'table':
+      return {
+        description: describeTable(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runTable(tool.origin, tool.path, spec, input),
+        failure: 'TABLE_FAILED: unable to verify the visible table.',
+      }
     case 'help':
       return {
         description: describeHelp(spec),
@@ -102,13 +111,31 @@ export function createServer(tools: Capability[], policy: Policy) {
     const contract = tool.contract
     const read = !isWrite(tool)
     const { description, outputSchema, execute, failure } = bind(tool, write)
-    const inputSchema = strings(contract.inputs)
+    const journal = read ? undefined : policy.writeJournal
+    if (
+      journal !== undefined &&
+      (!journal.trim() || contract.inputs.some((f) => f.name === requestField.name))
+    )
+      throw new Error('A write journal needs a directory and a free requestId field.')
+    const inputSchema = strings(
+      journal === undefined ? contract.inputs : [...contract.inputs, requestField],
+    )
     server.registerTool(
       tool.name,
       {
-        description,
+        description:
+          journal === undefined
+            ? description
+            : description +
+              ' Use one unique requestId per intended action. Keep that ID on retry. prior_confirmation is historical.',
         inputSchema,
-        outputSchema,
+        outputSchema:
+          journal === undefined
+            ? outputSchema
+            : z.strictObject({
+                confirmed: z.string(),
+                delivery: z.enum(['submitted', 'prior_confirmation']),
+              }),
         annotations: {
           readOnlyHint: read,
           destructiveHint: !read,
@@ -119,7 +146,10 @@ export function createServer(tools: Capability[], policy: Policy) {
       async (args) => {
         try {
           const input = inputSchema.parse(args)
-          const data = await execute(input)
+          const data =
+            journal === undefined
+              ? await execute(input)
+              : await journalWrite(journal, tool, input, (args) => write(tool, args))
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(data) }],
             structuredContent: data,

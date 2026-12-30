@@ -1,0 +1,185 @@
+import { z } from 'zod'
+import { field, identifier, label, localOrigin, pathName } from '../primitives.js'
+import { inspectTable } from './dom.js'
+
+const normalize = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim()
+const header = label.refine((s) => normalize(s) === s && !/[\p{Cc}\p{Cf}]/u.test(s))
+const column = z.strictObject({ header, alias: identifier })
+
+function columnsFor(headings: string[]) {
+  const used = new Set<string>()
+  return headings.map((header, i) => {
+    const stem = header
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .slice(0, 55)
+      .replace(/^_+|_+$/g, '')
+    const base = identifier.safeParse(stem).success ? stem : 'column_' + (i + 1)
+    let alias = base
+    for (let suffix = 2; used.has(alias); suffix++) alias = base + '_' + suffix
+    used.add(alias)
+    return { header, alias }
+  })
+}
+function shapes(columns: z.infer<typeof column>[], key: string) {
+  const input = { name: key, min: 1, max: 256 }
+  return {
+    inputs: [input],
+    outputs: columns.map((c) => (c.alias === key ? input : { name: c.alias, min: 0, max: 4096 })),
+  }
+}
+export const tableContract = z
+  .strictObject({
+    provider: z.literal('table'),
+    caption: header.nullable(),
+    key: identifier,
+    columns: z.array(column).min(1).max(16),
+    inputs: z.array(field).length(1),
+    outputs: z.array(field).min(1).max(16),
+  })
+  .refine((c) => {
+    const headers = c.columns.map((i) => i.header)
+    const expected = shapes(c.columns, c.key)
+    return (
+      c.columns.some((i) => i.alias === c.key) &&
+      new Set(headers.map((v) => v.normalize('NFKC').toLowerCase())).size === headers.length &&
+      JSON.stringify(c.columns) === JSON.stringify(columnsFor(headers)) &&
+      JSON.stringify(c.inputs) === JSON.stringify(expected.inputs) &&
+      JSON.stringify(c.outputs) === JSON.stringify(expected.outputs)
+    )
+  }, 'Invalid table mapping')
+export type TableContract = z.infer<typeof tableContract>
+
+// Static, local HTML only. Stylesheets affect visibility and must load successfully.
+// The narrow network policy intentionally does not use the general form runner.
+async function read(origin: string, path: string, filter: Parameters<typeof inspectTable>[0]) {
+  const { launch, ExecutionFailure } = await import('../browser.js')
+  if (!localOrigin.safeParse(origin).success || !pathName.safeParse(path).success)
+    throw new ExecutionFailure('TABLE_TARGET')
+  const target = origin + path
+  const browser = await launch().catch(() => {
+    throw new ExecutionFailure('TABLE_BROWSER')
+  })
+  try {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      serviceWorkers: 'block',
+      acceptDownloads: false,
+    })
+    let documentRequested = false,
+      failed = false
+    await context.routeWebSocket('**/*', (socket) => socket.close())
+    await context.route('**/*', async (route) => {
+      const request = route.request()
+      const isCSS = request.resourceType() === 'stylesheet'
+      const isPage = request.resourceType() === 'document'
+      if (!isCSS && !isPage) return route.abort()
+      const url = new URL(request.url())
+      if (
+        (isPage && (documentRequested || url.href !== target)) ||
+        url.origin !== origin ||
+        url.username ||
+        url.password ||
+        request.method() !== 'GET'
+      ) {
+        failed = true
+        return route.abort()
+      }
+      if (isPage) documentRequested = true
+      try {
+        const response = await route.fetch({ maxRedirects: 0, timeout: 4500 })
+        const kind = (response.headers()['content-type'] ?? '').split(';')[0]?.trim().toLowerCase()
+        if (!response.ok() || kind !== (isCSS ? 'text/css' : 'text/html')) {
+          failed = true
+          return route.abort()
+        }
+        await route.fulfill({ response })
+      } catch {
+        failed = true
+        await route.abort().catch(() => {})
+      }
+    })
+    const page = await context.newPage()
+    const r = await page.goto(target, { waitUntil: 'load', timeout: 8000 })
+    if (!r?.ok() || failed || page.url() !== target) throw new ExecutionFailure('TABLE_PAGE')
+    const result = await page.evaluate(inspectTable, filter)
+    if (failed || page.url() !== target) throw new ExecutionFailure('TABLE_PAGE')
+    if ('error' in result) throw new ExecutionFailure(result.error)
+    return result
+  } catch (e) {
+    if (e instanceof ExecutionFailure) throw e
+    throw new ExecutionFailure('TABLE_PAGE')
+  } finally {
+    await browser.close().catch(() => {})
+  }
+}
+
+export async function discoverTable(url: string, key: string, caption?: string) {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('TABLE_TARGET')
+  }
+  const { origin, pathname: path } = parsed
+  if (url !== origin + path && url !== origin) throw new Error('TABLE_TARGET')
+  const request = {
+    key: normalize(key),
+    caption: caption === undefined ? undefined : normalize(caption),
+  }
+  if (
+    !header.safeParse(request.key).success ||
+    !header.optional().safeParse(request.caption).success
+  )
+    throw new Error('TABLE_HEADER')
+  const found = await read(origin, path, request)
+  const columns = columnsFor(found.headings)
+  const alias = columns.find((c) => c.header === request.key)!.alias
+  const spec = tableContract.safeParse({
+    provider: 'table',
+    caption: found.caption,
+    key: alias,
+    columns,
+    ...shapes(columns, alias),
+  })
+  if (!spec.success) throw new Error('TABLE_STRUCTURE')
+  return { origin, path, contract: spec.data }
+}
+
+export function describeTable(contract: TableContract) {
+  return (
+    'Read one visible table row by exact ' +
+    contract.key +
+    '. Columns are ' +
+    contract.columns.map((c) => c.alias).join(', ') +
+    '.'
+  )
+}
+
+export async function runTable(
+  origin: string,
+  path: string,
+  contract: TableContract,
+  input: Record<string, string>,
+): Promise<Record<string, string>> {
+  const { ExecutionFailure } = await import('../browser.js')
+  const spec = tableContract.safeParse(contract)
+  if (!spec.success) throw new ExecutionFailure('TABLE_STRUCTURE')
+  const c = spec.data
+  const parsed = z.strictObject({ [c.key]: z.string().min(1).max(256) }).safeParse(input)
+  if (!parsed.success) throw new ExecutionFailure('TABLE_INPUT')
+  const value = normalize(parsed.data[c.key]!)
+  if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new ExecutionFailure('TABLE_INPUT')
+  const key = c.columns.find((i) => i.alias === c.key)!.header
+  const { match } = await read(origin, path, {
+    key,
+    caption: c.caption,
+    headings: c.columns.map((i) => i.header),
+    value,
+  })
+  if (!match) throw new ExecutionFailure('TABLE_NOT_FOUND')
+  return Object.fromEntries(c.columns.map(({ alias }, i) => [alias, match[i]!]))
+}

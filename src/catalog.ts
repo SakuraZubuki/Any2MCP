@@ -7,6 +7,7 @@ export interface Policy {
   allowPack?: string[]
   allowHelp?: string[]
   allowDesktop?: string[]
+  writeJournal?: string
   only?: string[]
   workflow?: string[]
 }
@@ -24,6 +25,7 @@ function access(tool: Capability) {
       return { flag: '--allow-pandoc' } as const
     case 'form':
     case 'flow':
+    case 'table':
     case 'openapi':
       return { flag: '--allow-origin', value: tool.origin } as const
   }

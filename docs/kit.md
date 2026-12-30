@@ -14,11 +14,11 @@ node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
 
 | 发现路径 | 本机实测 | 运行授权 |
 | --- | --- | --- |
-| [固定工具包](toolpacks.md) | 11 个程序，22 项 | `--allow-pack sort` 等 |
+| [固定工具包](toolpacks.md) | 20 个程序，42 项 | `--allow-pack sort` 等 |
 | [帮助文本与样例](help.md) | jq 7 项，Python json.tool 6 项 | `--allow-help jq` 或 `--allow-help python_json` |
 | [Pandoc](../src/pandoc.ts) | 4 项文档转纯文本 | `--allow-pandoc` |
 
-这次在 macOS 上共得到 39 份清单，涉及 13 个不同程序。jq 同时参加两条发现路径，压缩和排序等功能有重叠。前缀 `help_` 代表有帮助文本行号和摘要的路径，便于比较学习结果。用同一个 MCP 进程换输入调用全部工具的测试见 [kit.test.mjs](../test/kit.test.mjs)。
+这次在 macOS 上共得到 59 份清单，涉及 22 个不同程序。jq 同时参加两条发现路径，压缩和排序等功能有重叠。前缀 `help_` 代表有帮助文本行号和摘要的路径，便于比较学习结果。用同一个 MCP 进程换输入调用全部工具的测试见 [kit.test.mjs](../test/kit.test.mjs)。
 
 ## 只开放一个工具
 
@@ -33,6 +33,14 @@ node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_uniqu
 ```
 
 `--only` 可以重复传入。每个名字必须对应已授权的清单。单独指定名字不会授予任何权限。使用 `--workflow` 时，限制作用于流程依赖的底层工具，外部客户端只会看见指定流程。详见[工作流建议](suggest.md)。
+
+## 用样例验证实际行为
+
+在本机有 sort 和 wc 时可执行以下命令。它通过独立 MCP 进程检查去重、行数和字节数。失败时命令将以非零状态退出。[回归检查](verification.md)会先检查整批工具权限和参数，再实际读取数据。
+
+```sh
+node dist/cli.js verify examples/verification/local-tools.json --tools .any2mcp/kit --allow-pack sort --allow-pack wc
+```
 
 ## 扩展目录
 

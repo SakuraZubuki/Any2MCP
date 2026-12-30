@@ -1,0 +1,6 @@
+{
+  "target": "save_note",
+  "allowWrite": true,
+  "inputs": { "code": "string", "requestId": "string" },
+  "via": [{ "tool": "find_book", "from": "code", "output": "column_2", "as": "title" }]
+}

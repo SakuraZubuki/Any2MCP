@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "重复行只保留一次",
+      "tool": "sort_unique",
+      "input": { "text": "z\na\nz\n" },
+      "expected": { "text": "a\nz\n" }
+    },
+    {
+      "name": "末行没有换行符时只计已有换行符",
+      "tool": "wc_lines",
+      "input": { "text": "one\ntwo" },
+      "expected": { "text": "1" }
+    },
+    {
+      "name": "按 UTF-8 字节计数",
+      "tool": "wc_bytes",
+      "input": { "text": "a雪" },
+      "expected": { "text": "4" }
+    }
+  ]
+}

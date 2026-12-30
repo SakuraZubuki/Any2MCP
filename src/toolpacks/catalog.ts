@@ -1,7 +1,23 @@
+import { codepoints, numeric, linePacks, unicodePacks } from './text.js'
+
 // Reviewed recipes. Names point into this table, never to command lines from an MCP client.
-export type InputKind = 'text' | 'json' | 'object' | 'array' | 'container'
+export type InputKind = 'text' | 'json' | 'object' | 'array' | 'container' | 'records'
 export type ResultKind =
-  'verbatim' | 'count' | 'json' | 'jsonl' | 'paragraph' | 'html' | 'rtf' | 'plist'
+  | 'verbatim'
+  | 'count'
+  | 'json'
+  | 'jsonl'
+  | 'paragraph'
+  | 'html'
+  | 'rtf'
+  | 'plist'
+  | 'records'
+  | 'codepoints'
+  | 'wrap'
+  | 'mac'
+  | 'normalized'
+  | 'lettercase'
+  | 'transliterated'
 
 export interface Example {
   args: readonly string[]
@@ -11,6 +27,7 @@ export interface Example {
 
 export type Recipe = {
   operation: string
+  lineCheck?: 'head' | 'tail' | 'rev' | 'nl'
   description: string
   input: InputKind
   result: ResultKind
@@ -130,6 +147,7 @@ export const catalog: readonly Pack[] = [
         'text',
         'count',
       ),
+      codepoints,
     ],
   },
   {
@@ -144,6 +162,7 @@ export const catalog: readonly Pack[] = [
         unsorted,
         'a\nz\n',
       ),
+      numeric,
     ],
   },
   {
@@ -255,4 +274,6 @@ export const catalog: readonly Pack[] = [
     ],
   },
   { pack: 'textutil', recipes: [document('html'), document('rtf')] },
+  ...linePacks,
+  ...unicodePacks,
 ]

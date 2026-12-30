@@ -16,6 +16,7 @@ const hint = z
       .optional(),
     from: identifier.optional(),
     as: identifier.optional(),
+    output: identifier.optional(),
   })
   .refine((item) => Boolean(item.tool) !== Boolean(item.intent))
 
@@ -127,7 +128,8 @@ function anchors(req: Request, ops: Op[]) {
     if (
       op.via ||
       (via.from && (!Object.hasOwn(req.inputs, via.from) || op.inputs.required.length !== 1)) ||
-      (via.as && op.outputs.required.length !== 1)
+      (via.output && (!via.as || !op.outputs.required.includes(via.output))) ||
+      (via.as && !via.output && op.outputs.required.length !== 1)
     )
       throw new Error('INVALID_VIA')
     op.via = via
@@ -144,7 +146,9 @@ function match(source: Source, slot: Slot) {
   if (target.via?.from)
     return !op && key === target.via.from ? { reason: 'explicit-input', cost: 0 } : undefined
   if (op?.via?.as)
-    return op.via.as === slot.key ? { reason: 'explicit-output', cost: 0 } : undefined
+    return (!op.via.output || op.via.output === key) && op.via.as === slot.key
+      ? { reason: 'explicit-output', cost: 0 }
+      : undefined
   const field = tokens(slot.key).join('_')
   if (tokens(key).join('_') === field && (!op || op.via || !generic.has(field)))
     return { reason: 'field-name', cost: 0 }

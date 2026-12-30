@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>折页图书馆 · 馆藏目录</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #193c37;
+        background: #f4f2e9;
+      }
+      body {
+        margin: 0;
+      }
+      header,
+      main {
+        max-width: 60rem;
+        margin: auto;
+        padding: 0 1.5rem;
+      }
+      header {
+        margin-top: 7vh;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        border-bottom: 2px solid #193c37;
+        padding-bottom: 1.25rem;
+      }
+      header strong {
+        letter-spacing: 0.16em;
+      }
+      header small,
+      td:first-child {
+        font: 0.84rem monospace;
+        letter-spacing: 0.03em;
+      }
+      main {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        text-align: left;
+        border-collapse: collapse;
+        white-space: nowrap;
+      }
+      caption {
+        text-align: left;
+        margin: 3rem 0 1.75rem;
+        font: 500 2.25rem serif;
+      }
+      th,
+      td {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid #cfd7cd;
+      }
+      th {
+        font-size: 0.85rem;
+        background: #dde7de;
+      }
+      th:last-child,
+      td:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      td strong {
+        font-weight: 500;
+      }
+      p {
+        font-size: 0.85rem;
+        color: #537269;
+        margin-top: 1.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header><strong>折页图书馆</strong><small>LOCAL COLLECTION</small></header>
+    <main>
+      <table>
+        <caption>
+          馆藏目录
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">编号</th>
+            <th scope="col">书名</th>
+            <th scope="col">馆区</th>
+            <th scope="col">Available copies</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>BK-013</td>
+            <td><strong>沿河散步</strong></td>
+            <td>东馆</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>BK-027</td>
+            <td><strong>柚木与石灰岩</strong></td>
+            <td>北馆</td>
+            <td>0</td>
+          </tr>
+          <tr>
+            <td>BK-051</td>
+            <td><strong>城市里的种子</strong></td>
+            <td>东馆</td>
+            <td>7</td>
+          </tr>
+          <tr>
+            <td>BK-087</td>
+            <td><strong>一束光的地图</strong></td>
+            <td>北馆</td>
+            <td>1</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>本地演示数据，书目与馆区均为虚构。按编号即可查询馆藏和可借册数。</p>
+    </main>
+  </body>
+</html>

@@ -4,7 +4,7 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.3 私有原型**　[调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.4 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 运行演示
 
@@ -26,6 +26,8 @@ npm run demo
 4. Independently read back the demonstration and exactly one new note. PASS
 ```
 
+若要在仓库之外使用 CLI，可运行 `npm run pack:local` 生成私有安装包，或用 `npm run test:package` 做一次隔离安装、调用与验证。安装包包含运行时及 macOS 示例助手，不包含个人清单、请求日志或本机程序。详见[安装指南](docs/installation.md)。
+
 ## 批量生成 MCP 工具
 
 如果希望先看看本机有哪些软件可以直接交给 Agent，运行以下命令。它们会用固定样本验证已支持的本机程序，并将清单写入新目录。请确认所用本地程序和 PATH 中的 Pandoc 来源可信。
@@ -37,7 +39,7 @@ node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
 node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_unique
 ```
 
-本机在 13 个程序上生成了 39 个可调用条目，包括部分功能重叠的 jq 转换。实际结果取决于安装情况。上例的最后一条命令在通过验证的 sort 上只开放去重排序。详见[批量发现与选择](docs/kit.md)。
+本机在 22 个程序上生成了 59 个可调用条目，包括部分功能重叠的 jq 转换。实际结果取决于安装情况。上例的最后一条命令在通过验证的 sort 上只开放去重排序。详见[批量发现与选择](docs/kit.md)。
 
 ## 从目标自动组合工具
 
@@ -46,6 +48,14 @@ npm run lifecycle
 ```
 
 给定输入 `topic` 和目标动作 `save_note`，程序会找到能将 `topic` 转为 `title` 的 `make_title`，校验字段和依赖关系，再将两个工具封装为 `reading_note`。实验还会核对真实 REA 导出的[声明证据样本](docs/rea.md)、比较工具版本和检查回滚副本。最后客户端传入三个新主题，实验独立读回三条笔记。生成建议本身不会执行写入。
+
+## 从两个网页学会按编号保存书名
+
+```sh
+npm run library
+```
+
+客户端调用一次 `save_book(code, requestId)`。Any2MCP 根据[馆藏表格](docs/table.md)的表头确定输入与返回字段，按编号读取书名，再将书名填入另一个网页的笔记表单。演示会重启 MCP 服务并发送相同的请求，服务返回上次的确认记录。最后两本不同的书只产生两条新笔记。详见[请求日志](docs/journal.md)。
 
 ## 从多个软件生成一个工具
 
@@ -71,12 +81,15 @@ flowchart LR
 
 | 想做什么 | 命令或指南 |
 | --- | --- |
+| 按编号查找网页中的一行 | [表格学习](docs/table.md) |
+| 发布前检查同一输入是否仍返回预期值 | [只读回归检查](docs/verification.md) |
+| 防止断线重试造成重复写入 | [请求日志](docs/journal.md) |
 | 审核接口声明 | [REA Evidence 与 OpenAPI](docs/rea.md) |
 | 解析未知命令的帮助或验证已支持的程序 | [帮助学习](docs/help.md) |
 | 从输入和目标生成流程 | [自动编排](docs/suggest.md) |
 | 软件升级后比较清单和回滚 | [版本维护](docs/maintenance.md) |
 | 示范多步任务 | `npm run planner` 后按终端提示操作，见[多步网页学习](docs/flows.md) |
-| 从本机程序批量生成工具 | `node dist/cli.js learn-packs --tools .any2mcp/cli`，见[11 个程序的候选工具](docs/toolpacks.md) |
+| 从本机程序批量生成工具 | `node dist/cli.js learn-packs --tools .any2mcp/cli`，见[20 个程序的候选工具](docs/toolpacks.md) |
 | 读取 macOS 应用声明、验证原生控件 | [桌面应用](docs/desktop.md) |
 | 将一次输入传给多个工具，或只向客户端交付组合工具 | [工作流](docs/workflows.md) 与[日程示例](examples/workflows/schedule-session.json) |
 | 用独立维护的网页检查泛化 | `npm run benchmark:web`，首次下载固定版本的示例代码，见[外部基准](docs/flows.md#外部基准) |
@@ -111,11 +124,12 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
+| 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |
 | 多步网页 | 从 1 至 8 次示范对齐文本、下拉选择、按钮和回车 | 同一文档，最后一次动作最多一个 POST，结果是一个可唯一匹配的文本值 |
-| 本机工具包 | 以 11 个程序的 22 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
+| 本机工具包 | 以 20 个程序的 42 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
 | CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | 未知程序仅生成带来源行号的候选报告 |
 | 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | 外部应用只读元数据，真实按钮调用限 MeasureDesk 示例 |
 | 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
@@ -126,7 +140,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 - 运行时只注册明确授权的来源。用 `--allow-pack` 或 `--allow-help` 选择程序，用 `--allow-desktop` 指定完整应用 ID。重复传入 `--only 工具名` 可进一步限定工具范围。网页写操作还需 `--allow-write 工具名`。授权覆盖该服务的整个生命周期，客户端调用时不会再次弹窗。只读工具也需要确认目标服务可信。
 - 使用全新的浏览器上下文，限制同源请求。目标网页本身仍能执行逻辑，运行时不提供系统级沙箱。只加载自己审查过的清单，配置文件和终端历史可能含本机路径或参数。
-- `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。
+- `PRECONDITION_FAILED` 表示执行器在尝试提交前停止。遇到 `OUTCOME_UNKNOWN` 或客户端断连，应先到目标应用核对结果。重复调用或手动重新示范可能再次写入。可在服务启用 `--write-journal`，为重试复用同一个 `requestId`。日志无法覆盖其他客户端独立发起的写入或撤销已经发生的操作。
 - 检查表单回显只能证明页面给出了对应反馈。独立读回才能证明业务状态正确。本项目在测试应用中额外做了读回。
 
 运行 `npm test` 执行编译与测试，运行 `npm run check` 检查格式。外部工具、macOS 和图形环境相关测试会根据本机可用条件运行或标注跳过。仓库保持私有，npm 包禁用发布。
