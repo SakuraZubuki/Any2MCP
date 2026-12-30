@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "probe": 3,
+  "input": { "sku": "FP-06" },
+  "output": { "product": "Fountain pen", "price": "42" }
+}

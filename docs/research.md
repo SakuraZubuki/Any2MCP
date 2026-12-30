@@ -10,6 +10,9 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [OpenRPC](https://spec.open-rpc.org/) 与 [JSON-RPC 参数](https://www.jsonrpc.org/specification#parameter_structures) | 调用可使用按名对象或按位置数组 | [本机 RPC](rpc.md)逐项绑定方法与参数结构。变更传参方式时要求重新确认 |
+| [WebAssembly 模块实例化](https://webassembly.github.io/spec/core/exec/modules.html) | 实例化涉及导入、初始化与启动 | [计算模块](wasm.md)仅保留小型无导入函数，重建实例并独立核对实参顺序 |
+| [MCP 工具枚举与调用](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) | 工具清单与调用结果分离 | [学习服务](studio.md)固定五项操作，生成结果各有独立配置，实际协议兼容性按本项目 SDK 验证 |
 | [W3C PROV-DM 5.2.2](https://www.w3.org/TR/prov-dm/#term-revision) 与 [W3C 表格数据模型](https://www.w3.org/TR/tabular-data-model/#tables) | 前者说明版本间的派生关系，后者强调列顺序的意义 | [多任务维护](portfolio.md)记录前版、依赖与验证证据。替换快照需复核规范化列名、次序和映射 |
 | [WHATWG 关联列表](https://html.spec.whatwg.org/multipage/grouping-content.html#the-dl-element) | `dt` 与 `dd` 可以组织成组的名称与值 | [卡片识别](cards.md)只接受每组一名一值且同级记录结构一致的子集 |
 | [Python sqlite3](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.deserialize) 和 [SQLite PRAGMA](https://www.sqlite.org/pragma.html#pragma_query_only) | 内存反序列化和只读检查 | [SQLite 适配器](sqlite.md)只接收受审离线字节，采用固定查询和长度限制 |

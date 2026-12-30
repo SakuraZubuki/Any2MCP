@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -47,6 +47,12 @@
     "refresh": "npm run build && node examples/refresh.mjs",
     "dispatch": "npm run build && node examples/dispatch.mjs",
     "benchmark:discover": "npm run build && node examples/benchmark-discover.mjs",
+    "rpc": "npm run build && node examples/rpc/demo.mjs",
+    "wasm": "npm run build && node examples/wasm/demo.mjs",
+    "interop": "npm run build && node examples/interop/demo.mjs",
+    "studio:catalog": "npm run build && node examples/studio/catalog.mjs",
+    "studio": "npm run build && node examples/studio/demo.mjs",
+    "challenge": "npm run build && node examples/challenge/demo.mjs",
     "workbench": "npm run build && node examples/workbench/demo.mjs",
     "portfolio": "npm run build && node examples/portfolio.mjs",
     "cards": "npm run build && node examples/cards/demo.mjs",
@@ -64,8 +70,10 @@
   },
   "devDependencies": {
     "@types/node": "20.19.43",
+    "json-rpc-2.0": "1.8.1",
     "json-server": "1.0.0-beta.3",
     "prettier": "3.10.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wabt": "1.0.39"
   }
 }

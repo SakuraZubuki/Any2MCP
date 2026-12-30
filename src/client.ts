@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url'
 import { identifier } from './capability.js'
 import type { Policy } from './server.js'
 
-export function transportOptions(directory: string, policy: Policy, tasks?: string[]) {
+export function transportOptions(
+  directory: string,
+  policy: Policy,
+  tasks?: string[] | { studio: string },
+) {
   if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
     throw new Error('Expected a journal directory')
   const env: Record<string, string> = {}
@@ -18,9 +22,15 @@ export function transportOptions(directory: string, policy: Policy, tasks?: stri
     command: process.execPath,
     args: [
       fileURLToPath(new URL('./cli.js', import.meta.url)),
-      ...(tasks ? ['serve-batch', ...tasks] : ['serve']),
+      ...(tasks
+        ? Array.isArray(tasks)
+          ? ['serve-batch', ...tasks]
+          : ['studio', '--workspace', tasks.studio, '--confirm-samples']
+        : ['serve']),
       '--tools',
       directory,
+      ...(policy.allowWasm ?? []).flatMap((file) => ['--allow-wasm', resolve(file)]),
+      ...(policy.allowRpc ?? []).flatMap((name) => ['--allow-rpc', name]),
       ...(policy.allowDataset ?? []).flatMap((file) => ['--allow-dataset', resolve(file)]),
       ...(policy.allowNative ?? []).flatMap((file) => ['--allow-native', resolve(file)]),
       ...(policy.allowFilter ?? []).flatMap((file) => ['--allow-filter', resolve(file)]),

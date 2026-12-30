@@ -1,0 +1,58 @@
+{
+  "openrpc": "1.4.0",
+  "info": { "title": "Library demo", "version": "1.0.0" },
+  "methods": [
+    {
+      "name": "lookupBook",
+      "x-any2mcp-read-only": true,
+      "paramStructure": "by-name",
+      "params": [{ "$ref": "#/components/contentDescriptors/Code" }],
+      "result": {
+        "name": "book",
+        "schema": {
+          "type": "object",
+          "required": ["title", "hall"],
+          "additionalProperties": false,
+          "properties": {
+            "title": { "$ref": "#/components/schemas/Title" },
+            "hall": { "type": "string", "minLength": 4, "maxLength": 4 }
+          }
+        }
+      }
+    },
+    {
+      "name": "lookupHall",
+      "x-any2mcp-read-only": true,
+      "paramStructure": "by-position",
+      "params": [{ "$ref": "#/components/contentDescriptors/Code" }],
+      "result": { "name": "name", "schema": { "type": "string", "minLength": 1, "maxLength": 32 } }
+    },
+    {
+      "name": "formatTitle",
+      "x-any2mcp-read-only": true,
+      "paramStructure": "by-position",
+      "params": [
+        { "name": "title", "required": true, "schema": { "$ref": "#/components/schemas/Title" } },
+        {
+          "name": "style",
+          "required": true,
+          "schema": { "type": "string", "enum": ["book", "plain"] }
+        }
+      ],
+      "result": {
+        "name": "formatted",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 84 }
+      }
+    }
+  ],
+  "components": {
+    "contentDescriptors": {
+      "Code": {
+        "name": "code",
+        "required": true,
+        "schema": { "type": "string", "minLength": 3, "maxLength": 8 }
+      }
+    },
+    "schemas": { "Title": { "type": "string", "minLength": 1, "maxLength": 80 } }
+  }
+}

@@ -7,6 +7,8 @@ import { loadTools, strings, type Capability } from './capability.js'
 import { authorizedTools, isWrite, type Policy } from './catalog.js'
 export type { Policy } from './catalog.js'
 import { resolveGrants } from './grants.js'
+import { runWasm, describeWasm, type WasmSource } from './wasm/index.js'
+import { runRpc, describeRpc } from './rpc/index.js'
 import { describeDataset, runDataset, type DatasetSource } from './dataset/index.js'
 import { type Binding } from './filter/profile.js'
 import { runFilter } from './filter/index.js'
@@ -45,9 +47,24 @@ function bind(
   filters: ReadonlyMap<string, Binding>,
   native: ReadonlyMap<string, NativeSource>,
   datasets: ReadonlyMap<string, DatasetSource>,
+  wasm: ReadonlyMap<string, WasmSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'rpc':
+      return {
+        description: describeRpc(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runRpc(tool.origin + tool.path, spec, input),
+        failure: 'RPC_FAILED: check the approved method, endpoint and result contract.',
+      }
+    case 'wasm':
+      return {
+        description: describeWasm(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runWasm(spec, input, wasm),
+        failure: 'WASM_FAILED: check the reviewed local module and numeric inputs.',
+      }
     case 'dataset':
       return {
         description: describeDataset(spec),
@@ -217,9 +234,10 @@ export function createServer(
   filters: ReadonlyMap<string, Binding> = new Map(),
   native: ReadonlyMap<string, NativeSource> = new Map(),
   datasets: ReadonlyMap<string, DatasetSource> = new Map(),
+  wasm: ReadonlyMap<string, WasmSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy, filters, native, datasets)
+  const enabled = authorizedTools(tools, policy, filters, native, datasets, wasm)
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
   let shared: Promise<Browser> | undefined
@@ -237,6 +255,7 @@ export function createServer(
       filters,
       native,
       datasets,
+      wasm,
     )
     const journal = read ? undefined : policy.writeJournal
     if (
@@ -325,13 +344,14 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
-  const { filters, native, datasets } = await resolveGrants(policy)
+  const { filters, native, datasets, wasm } = await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
     policy.workflow?.length ? { ...policy, pin: undefined } : policy,
     filters,
     native,
     datasets,
+    wasm,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length

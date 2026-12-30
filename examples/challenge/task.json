@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "web_quote",
+  "sources": [{ "kind": "catalog", "name": "prices" }],
+  "examples": [
+    { "input": { "sku": "AZ-01" }, "output": { "product": "Atlas", "price": "29" } },
+    { "input": { "sku": "BK-02" }, "output": { "product": "Sketchbook", "price": "18" } },
+    { "input": { "sku": "CL-03" }, "output": { "product": "Clay", "price": "24" } }
+  ]
+}

@@ -1,3 +1,4 @@
+import { parseJson } from '../strict-json.js'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { identifier, localOrigin, pathName } from '../primitives.js'
@@ -40,6 +41,13 @@ const source = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.literal('json'), url: endpoint, examples: z.json() }),
   z.strictObject({
     ...base,
+    kind: z.literal('rpc'),
+    url: endpoint,
+    document: z.json(),
+    operation: identifier,
+  }),
+  z.strictObject({
+    ...base,
     kind: z.literal('graphql'),
     url: endpoint,
     sdl: z.string().min(1).max(131072),
@@ -53,7 +61,7 @@ const source = z.discriminatedUnion('kind', [
     operation: identifier,
   }),
 ])
-const row = z
+export const row = z
   .record(
     parameter,
     z
@@ -106,10 +114,7 @@ export async function readProject(file: string) {
   try {
     const bytes = await readFile(file)
     if (bytes.length > 2 * 1024 * 1024) throw new Error()
-    raw = JSON.parse(bytes.toString('utf8'), (key, v) => {
-      if (key === '__proto__') throw new Error()
-      return v
-    })
+    raw = parseJson(bytes)
   } catch {
     throw new Error('GENERATE_INVALID_PROJECT_FILE')
   }

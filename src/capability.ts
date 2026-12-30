@@ -6,6 +6,8 @@ import { z } from 'zod'
 // Manifests contain data only. Do not evaluate strings as templates or scripts.
 import { field, identifier, label, localOrigin, pathName } from './primitives.js'
 import { reference, pointer } from './rea/schema.js'
+import { rpcContract, isRpcIdentity } from './rpc/index.js'
+import { wasmContract, isWasmIdentity } from './wasm/index.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
 import { tableContract } from './table/index.js'
 import { datasetContract, isDatasetIdentity } from './dataset/index.js'
@@ -69,6 +71,8 @@ const pandoc = z.strictObject({
 export const contract = z.discriminatedUnion('provider', [
   form,
   tableContract,
+  wasmContract,
+  rpcContract,
   filterContract,
   searchContract,
   jsonContract,
@@ -89,6 +93,8 @@ export const contract = z.discriminatedUnion('provider', [
   officeContract,
 ])
 const sources = {
+  rpc: 'compiled-rpc',
+  wasm: 'observed-wasm',
   vim: 'observed-vim',
   dataset: 'observed-dataset',
   editor: 'observed-editor',
@@ -111,6 +117,8 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
+  rpc: 'Compiled an explicitly selected method from a trusted local OpenRPC document. The owner must verify read-only semantics independently.',
+  wasm: 'Inferred a numerical function from a reviewed local module and checked a held-out example. Results depend on the same module bytes and supported numeric range.',
   vim: 'Selected a fixed sequence of built-in text edits using temporary in-memory Vim buffers. Availability depends on the approved system Vim build.',
   dataset:
     'Exact lookup on one reviewed, content-bound local data file. Results are limited to the selected columns and the verified snapshot.',
@@ -152,7 +160,7 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:editor:vim|file:dataset|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:editor:vim|file:dataset|file:wasm|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
@@ -160,6 +168,8 @@ const model = z.strictObject({
   evidence: z.strictObject({
     source: z.enum([
       'observed-dataset',
+      'compiled-rpc',
+      'observed-wasm',
       'observed-vim',
       'observed-editor',
       'compiled-query',
@@ -196,6 +206,14 @@ export function fingerprint(spec: Spec) {
 }
 function validTarget({ name, origin, path, contract: c }: Spec) {
   switch (c.provider) {
+    case 'wasm':
+      return origin === 'file:wasm' && path === '/' + name && isWasmIdentity(name, c)
+    case 'rpc':
+      return (
+        localOrigin.safeParse(origin).success &&
+        c.endpoint === origin + path &&
+        isRpcIdentity(name, path, c)
+      )
     case 'dataset':
       return origin === 'file:dataset' && path === '/' + c.operation && isDatasetIdentity(name, c)
     case 'vim':

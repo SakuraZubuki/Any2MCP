@@ -168,6 +168,14 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       d['target.key'] = c.key
       break
+    case 'wasm':
+      d['binary.programDigest'] = c.sourceDigest
+      d['binary.operation'] = c.exportName
+      d['target.parametersDigest'] = digest(c.parameters)
+      d['check.witnessDigest'] = c.witnessDigest
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
     case 'dataset':
       d['target.snapshotDigest'] = c.sourceDigest
       d['target.format'] = c.format
@@ -205,6 +213,13 @@ function details(tool: Capability | undefined): Detail {
       d['ui.routeDigest'] = digest(c.route)
       d['evidence.candidates'] = c.candidates
       d['evidence.demonstrations'] = c.training + c.heldOut
+      break
+    case 'rpc':
+      d['target.method'] = 'POST'
+      d['target.operation'] = c.operation
+      d['target.parameterMode'] = c.paramStructure
+      d['check.result'] = c.result
+      d['evidence.specDigest'] = c.source.documentDigest
       break
     case 'graphql':
       d['target.method'] = 'POST'

@@ -4,7 +4,25 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.10 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.11 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 让一个 MCP 客户端教出另一个 MCP 服务
+
+告诉客户端三笔订单的货号、预留量和期望结果。它通过 [学习服务](docs/studio.md) 提交样例后，Any2MCP 从授权目录选出 CSV 查询与 WebAssembly 计算，推断参数如何传递，再用独立的第三笔订单复验。生成的 `available_parts` 可以交给另一个客户端单独运行。整个演示只需要 Node.js 20.19+ 和 npm，无需浏览器或模型密钥。
+
+```sh
+npm ci --ignore-scripts
+npm run studio -- --out .any2mcp/workshop
+```
+
+打开 `.any2mcp/workshop/index.html`，切换 10 笔新订单，或选一件商品观察它能否区分标价、门店价和网售价。真实客户端已经在生成页面前跑完实验。回放页本身离线工作。试用单项任务可查看 `tasks/available_parts/mcp.json`。同目录树根部的 `studio.json` 另有学习和新建文件权限，仅适合受信客户端。
+
+| 进一步实验 | 看点 |
+| --- | --- |
+| `npm run studio:catalog -- --with-office --out .any2mcp/commands` | 从本机通过验证的程序中选择。测试机上有 63 项操作，生成的去重工具仅获得 `sort` 权限。[依赖](docs/kit.md) |
+| `npm run challenge` | 两条样例指向三个可能答案，系统会[推荐下一条值得核实的输入](docs/challenge.md) |
+| `npm run rpc` 和 `npm run wasm` | 分别从 [OpenRPC](docs/rpc.md) 文档导入本机查询、从[受限数字插件](docs/wasm.md)学习计算 |
+| `npm run interop` | 库存接口切换传参方式后，[复验两项任务](docs/refresh.md)。计算插件变化时检查独立查询能否继续工作 |
 
 ## 一次生成六个可调用的任务
 
@@ -251,6 +269,8 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | [示例 JSON 查询](docs/json.md) | 用户指定的 GET 地址、参数别名、嵌套字段、列表和数字分页 | 需要多组变化样例和独立复验，明确页长与行键，最多 100 条，序列化输出上限 4096 字符 |
+| [OpenRPC](docs/rpc.md) | 从本地文档选取 JSON-RPC 2.0 方法，按名称或位置传值 | 仅限核实过的本机只读方法，同时传 `--allow-origin` 和 `--allow-rpc` |
+| [WebAssembly](docs/wasm.md) | 从多组样例定位数值导出函数和实参次序 | 仅限已审阅的无导入整数算术子集，按文件 `--allow-wasm`，运行时复核 |
 | [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |
 | 原生测试面板 | 学习 Swift AppKit 控件间的输入顺序、动作和读数 | 需提供并逐次批准测试源码，不访问其他应用或既有窗口 |
 | 原有 OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |

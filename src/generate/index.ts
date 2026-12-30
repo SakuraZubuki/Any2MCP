@@ -42,6 +42,16 @@ export async function generate(
   const files = Array.isArray(file) ? file : [file]
   if (!files.length || files.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
   const projects = await Promise.all(files.map(readProject))
+  return generateProjects(projects, directory, target, policy)
+}
+
+export async function generateProjects(
+  projects: Project[],
+  directory: string,
+  target: string,
+  policy: Grants,
+) {
+  if (!projects.length || projects.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
   if (new Set(projects.map((p) => p.name.toLowerCase())).size !== projects.length)
     throw new Error('GENERATE_DUPLICATE_NAME')
   const batch = projects.length > 1

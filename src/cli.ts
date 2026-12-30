@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { serveStudio, studioConfig } from './studio/index.js'
+import { challenge } from './generate/challenge.js'
 import { serveBatch } from './generate/gateway.js'
 import { batchPin } from './generate/batch.js'
 import { refresh } from './generate/refresh.js'
@@ -6,6 +8,8 @@ import { generate } from './generate/index.js'
 import { readProject, projectSuite } from './generate/project.js'
 import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
+import { learnWasm } from './wasm/index.js'
+import { importRpc } from './rpc/index.js'
 import { learnDataset } from './dataset/index.js'
 import { learnNative } from './native/index.js'
 import { learnVim } from './vim/index.js'
@@ -74,6 +78,13 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option(
+      '--allow-rpc <name>',
+      'grant an explicitly approved RPC tool, also requiring its --allow-origin (repeatable)',
+      add,
+      [],
+    )
+    .option('--allow-wasm <file>', 'approve one reviewed pure numeric module (repeatable)', add, [])
     .option('--allow-dataset <file>', 'grant one reviewed data snapshot (repeatable)', add, [])
     .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
     .option('--only <name>', 'narrow access to these underlying tools (repeatable)', add, [])
@@ -191,6 +202,59 @@ cmd('learn-filter <profile>')
     console.log(
       JSON.stringify({ file: saved, program, candidates, training, heldOut, selected }, null, 2),
     )
+  })
+cmd('learn-wasm <file>')
+  .description('Infer a pure numerical operation from a trusted local WebAssembly module.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption('--confirm-wasm', 'test eligible functions of this reviewed read-only module')
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const info = await lstat(o.examples)
+    if (!info.isFile() || info.size > 16 * 1024) throw new Error('WASM_EXAMPLES')
+    const { name, contract } = await learnWasm(
+      file,
+      o.name,
+      JSON.parse(await readFile(o.examples, 'utf8')),
+    )
+    const path = await saveTool(
+      o.tools,
+      learned({ name, origin: 'file:wasm', path: '/' + name, contract }),
+    )
+    console.log(
+      JSON.stringify(
+        {
+          file: path,
+          name,
+          sourceDigest: contract.sourceDigest,
+          exportName: contract.exportName,
+          parameters: contract.parameters,
+          training: contract.training,
+          heldOut: contract.heldOut,
+          candidates: contract.candidates,
+          authorization: 'none',
+        },
+        null,
+        2,
+      ),
+    )
+  })
+cmd('import-rpc <file>')
+  .description(
+    'Import selected read-only OpenRPC methods offline, using a separately approved loopback URL.',
+  )
+  .requiredOption('--url <url>')
+  .requiredOption('--method <name>', 'one reviewed public method (repeatable)', add, [])
+  .action(async (file, o) => {
+    if (!(await lstat(file)).isFile() || (await lstat(file)).size > 1024 * 1024)
+      throw new Error('RPC_DOCUMENT')
+    const { tools, report } = importRpc(await readFile(file), o.url, o.method)
+    const files = await install(
+      o.tools,
+      tools.map((t) => learned(t)),
+    )
+    console.log(JSON.stringify({ files, report, authorization: 'none' }, null, 2))
+    if (!files.length) process.exitCode = 1
   })
 cmd('learn-dataset <file>')
   .description(
@@ -586,6 +650,28 @@ runtime('config')
       ),
     )
   })
+runtime('studio-config')
+  .description(
+    'Review a read-only catalog and print a pinned MCP configuration for learning new tasks.',
+  )
+  .requiredOption('--workspace <directory>', 'private output directory for new task bundles')
+  .requiredOption(
+    '--confirm-samples',
+    'allow approved tools to receive non-sensitive examples, probes and intermediates',
+  )
+  .action(async (o) =>
+    console.log(JSON.stringify(await studioConfig(o.tools, o.workspace, o), null, 2)),
+  )
+runtime('studio')
+  .description(
+    'Serve a pinned local MCP learning workspace over stdio. Use studio-config to review the scope.',
+  )
+  .requiredOption('--workspace <directory>', 'private output directory for new task bundles')
+  .requiredOption(
+    '--confirm-samples',
+    'allow approved tools to receive non-sensitive examples, probes and intermediates',
+  )
+  .action(async (o) => serveStudio(o.tools, o.workspace, o))
 runtime('serve-batch <tasks...>')
   .description(
     'Expose the public read tasks in one reviewed batch over stdio. Requires the batch --pin.',
@@ -638,6 +724,10 @@ runtime('refresh <project...>')
   )
   .requiredOption('--confirm-samples', 'replay all approved task examples')
   .option('--confirm-widget', 'exercise reviewed controls when relearning a widget')
+  .option(
+    '--confirm-rpc-rebind',
+    'allow a reviewed OpenRPC named/positional parameter mode change without changing public inputs or outputs',
+  )
   .option('--confirm-read', 'allow source demonstrations on the approved local read endpoint')
   .option('--restore', 're-export the verified revision unchanged to a fresh --out directory')
   .option(
@@ -652,6 +742,29 @@ runtime('refresh <project...>')
     console.log(JSON.stringify(result, null, 2))
     if (result.status === 'drift') process.exitCode = 1
   })
+runtime('challenge <project>')
+  .description(
+    'Compare shortest competing workflows on approved probe inputs, keeping the last example separate.',
+  )
+  .requiredOption('--probes <file>', 'approved inputs to distinguish alternatives')
+  .requiredOption(
+    '--confirm-samples',
+    'allow the read-only candidates to receive the examples and probe inputs',
+  )
+  .option('--discover', 'search a granted catalog when requested by the project')
+  .option('--confirm-widget', 'exercise approved controls')
+  .option('--confirm-read', 'use approved endpoint demonstrations')
+  .option('--answer <file>', 'verified answer for a probe')
+  .option('--out <file>', 'save a new project with the verified answer')
+  .action(async (file, o) =>
+    console.log(
+      JSON.stringify(
+        await challenge(file, o.tools, o.probes, o, { answer: o.answer, out: o.out }),
+        null,
+        2,
+      ),
+    ),
+  )
 runtime('generate <project...>')
   .option(
     '--discover',

@@ -125,7 +125,8 @@ async function relearn(states: State[], failed: Set<string>, base: Grants, chang
   const updates: Updates = new Map()
   for (const { old, learn } of pending) {
     const [fresh] = (await learn()).approved
-    if (!fresh || !compatible(old, fresh)) throw new Error('REFRESH_INTERFACE_CHANGED')
+    if (!fresh || !compatible(old, fresh, base.confirmRpcRebind))
+      throw new Error('REFRESH_INTERFACE_CHANGED')
     if (old.evidence.fingerprint === fresh.evidence.fingerprint)
       throw new Error('REFRESH_NO_CHANGE')
     updates.set(old.evidence.fingerprint, fresh)

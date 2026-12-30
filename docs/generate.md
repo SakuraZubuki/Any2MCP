@@ -88,15 +88,18 @@ input.reserved ────────────────────► d
 | `json` | `url` 与内嵌的 [JSON 查询示例对象](json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |
 | `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](spec.md)，名称须匹配编译结果 | 精确的 `--allow-origin` |
+| `rpc` | `url`、`operation`、`document` 形式的 [OpenRPC JSON 对象](rpc.md)，见[馆藏示例](../examples/rpc/project.mjs) | `--allow-origin` 与每个 `--allow-rpc 工具名`，须预先核实服务只读 |
 | `graphql` | `url`、`operation` 根查询名与 `sdl` 文本，名称为 `graphql_` 加根查询名。[查询边界](graphql.md) | 精确的 `--allow-origin`，须已确认解析器没有副作用 |
 
 `--confirm-samples` 表示允许真实尝试各种参数组合。不要提供口令、个人资料或任何敏感样例。只在可信、无副作用的本机测试服务和程序上使用。为 VS Code 提供搜索授权可能打开许多临时测试窗口。写入与已组合的流程不能参与搜索。需要写入时请单独审核[工作流](workflows.md)、[请求日志](journal.md)与[独立读回](readback.md)。
+
+[学习服务](studio.md)允许另一端的 MCP 客户端提交同一格式的 `examples`，来源固定为预先授权的目录。要让 [WebAssembly](wasm.md) 插件参加选择，先用 `learn-wasm` 验证模块，然后以 `catalog` 引用它或从授权目录中选择。
 
 ## 如何判断能否生成
 
 1. 核对候选清单、读写标记和来源授权，在临时目录中启动只含候选的 MCP 服务。按列比较训练数据，检查具体参数能否满足 MCP Schema。
 2. 按步骤数从少到多尝试参数引用和工具自带的有限枚举常量。每个工具最多用一次。独立分支调换执行顺序只计一次，相同调用值复用缓存，不同字段映射依然算不同解释。
-3. 所有任务输入必须参与计算，每一步都必须贡献给最终结果。只保留在每条训练样本上完整匹配的最短方案。若有多个最短解，返回 `GENERATE_AMBIGUOUS`，请增加能区分候选的训练行，保留独立末行。不会用末行挑选候选。
+3. 所有任务输入必须参与计算，每一步都必须贡献给最终结果。只保留在每条训练样本上完整匹配的最短方案。若有多个最短解，返回 `GENERATE_AMBIGUOUS`，可用 [challenge](challenge.md) 选择最能区分候选的训练行，保留独立末行。不会用末行挑选候选。
 4. 将采用的工具复制到独立目录。按来源分组，单组生成 `--workflow`，多组生成 `--team`。每个角色只能访问分配的基础工具，协调器按字段转交。固定流程和所选清单的摘要，启动新客户端逐条复验。报告包括工具指纹、参数引用、搜索次数、留出数量及复验计数，不保存任务示例。
 5. 仅在所有检查通过后发布。必要时可用 [refresh](refresh.md) 做逐步诊断和选择性重新学习。报告和配置有本机路径、来源或标识符，需按私有数据保管。摘要用于发现变化，不能证明作者身份。请将审核过的客户端配置独立保存。`verify --project` 只重放任务示例，不重新学习来源。迁移或升级时先在新目录生成并比对结果。
 

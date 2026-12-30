@@ -86,7 +86,7 @@ export async function snapshot(root: string, project: Identity) {
   return { raw, graph, tools, team }
 }
 
-export function compatible(old: Capability, fresh: Capability) {
+export function compatible(old: Capability, fresh: Capability, confirmRpcRebind = false) {
   const a = old.contract,
     b = fresh.contract
   if (
@@ -102,6 +102,12 @@ export function compatible(old: Capability, fresh: Capability) {
     return false
   if (a.provider === 'json' && b.provider === 'json')
     return same(a.query, b.query) && same(a.pagination, b.pagination)
+  if (a.provider === 'rpc' && b.provider === 'rpc')
+    return (
+      a.operation === b.operation &&
+      (a.paramStructure === b.paramStructure || confirmRpcRebind) &&
+      a.result === b.result
+    )
   if (a.provider === 'spec' && b.provider === 'spec')
     return a.route === b.route && same(a.parameters, b.parameters)
   if (a.provider === 'graphql' && b.provider === 'graphql')
@@ -157,6 +163,7 @@ export async function bindProjects<T extends Identity>(
             grants.nativePaths,
             raw,
             grants.datasetPaths,
+            grants.wasmPaths,
           )
         ).pin
       : workflowPin(catalogPin(tools), new Map([[project.name, JSON.parse(raw)]]))

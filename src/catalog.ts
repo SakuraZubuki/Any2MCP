@@ -10,6 +10,8 @@ export interface Policy {
   allowPack?: string[]
   allowHelp?: string[]
   allowDataset?: string[]
+  allowWasm?: string[]
+  allowRpc?: string[]
   allowNative?: string[]
   allowFilter?: string[]
   allowDesktop?: string[]
@@ -24,6 +26,10 @@ export interface Policy {
 export function access(tool: Capability) {
   const spec = tool.contract
   switch (spec.provider) {
+    case 'wasm':
+      return { flag: '--allow-wasm', value: 'REVIEWED_WASM_FILE' } as const
+    case 'rpc':
+      return { flag: '--allow-rpc', value: tool.name, origin: tool.origin } as const
     case 'dataset':
       return { flag: '--allow-dataset', value: 'REVIEWED_DATA_FILE' } as const
     case 'native':
@@ -70,6 +76,7 @@ export function authorizedTools(
   filters: ReadonlyMap<string, { programDigest: string }> = new Map(),
   native: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   datasets: ReadonlyMap<string, { sourceDigest: string; format: string }> = new Map(),
+  wasm: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -81,6 +88,13 @@ export function authorizedTools(
       switch (grant.flag) {
         case '--allow-pack':
           return policy.allowPack?.includes(grant.value)
+        case '--allow-wasm':
+          return (
+            t.contract.provider === 'wasm' &&
+            wasm.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
+          )
+        case '--allow-rpc':
+          return origins.has(grant.origin) && policy.allowRpc?.includes(grant.value)
         case '--allow-dataset': {
           if (t.contract.provider !== 'dataset') return false
           const file = datasets.get(t.contract.sourceDigest)
@@ -135,6 +149,7 @@ export function catalog(tools: Capability[], query = '') {
       const c = t.contract
       const effect = isWrite(t) ? 'write' : 'read'
       const args = [
+        ...('origin' in grant ? ['--allow-origin', grant.origin] : []),
         grant.flag,
         ...('value' in grant ? [grant.value] : []),
         ...(effect === 'write' ? ['--allow-write', t.name] : []),
@@ -151,10 +166,10 @@ export function catalog(tools: Capability[], query = '') {
         outputs,
         source: t.evidence.source,
         fingerprint: t.evidence.fingerprint,
-        ...(c.provider === 'native' || c.provider === 'dataset'
+        ...(c.provider === 'native' || c.provider === 'dataset' || c.provider === 'wasm'
           ? { sourceDigest: c.sourceDigest }
           : {}),
-        ...(c.provider === 'spec' || c.provider === 'graphql'
+        ...(c.provider === 'spec' || c.provider === 'graphql' || c.provider === 'rpc'
           ? { documentDigest: c.source.documentDigest }
           : {}),
         ...(c.provider === 'filter' ? { profileDigest: c.profileDigest } : {}),

@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "inputs": [{ "sku": "DV-04" }, { "sku": "ES-05" }, { "sku": "FP-06" }]
+}

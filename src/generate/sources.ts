@@ -1,6 +1,7 @@
 import { loadTools, learned, type Capability } from '../capability.js'
 import { isWrite, type Policy } from '../catalog.js'
 import { resolveGrants } from '../grants.js'
+import { importRpc } from '../rpc/index.js'
 import { importGraphql } from '../graphql/index.js'
 import { importSpec } from '../spec/index.js'
 import { learnJson } from '../json/index.js'
@@ -12,6 +13,7 @@ export type Grants = Policy & {
   confirmSamples?: boolean
   confirmWidget?: boolean
   confirmRead?: boolean
+  confirmRpcRebind?: boolean
 }
 export function declarationKey({ from: _, ...source }: Project['sources'][number]) {
   // Local to one invocation. Task wiring is still checked independently.
@@ -70,11 +72,15 @@ export async function prepareSources(
     if (source.kind === 'widget' && !policy.confirmWidget)
       throw new Error('GENERATE_CONFIRM_WIDGET')
     if (source.kind === 'json' && !policy.confirmRead) throw new Error('GENERATE_CONFIRM_READ')
-    if (source.kind === 'spec' || source.kind === 'graphql') {
+    if (source.kind === 'rpc' && !policy.allowRpc?.includes(source.name))
+      throw new Error('GENERATE_RPC_REQUIRED')
+    if (source.kind === 'spec' || source.kind === 'graphql' || source.kind === 'rpc') {
       const compiled =
         source.kind === 'spec'
           ? importSpec(source.document, origin, [source.operation])
-          : importGraphql(source.sdl, source.url, [source.operation])
+          : source.kind === 'rpc'
+            ? importRpc(source.document, source.url, [source.operation])
+            : importGraphql(source.sdl, source.url, [source.operation])
       if (compiled.tools.length !== 1 || compiled.tools[0]!.name !== source.name)
         throw new Error('GENERATE_OPERATION')
       tools.push(learned(compiled.tools[0]!))

@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Any2MCP · 学习记录</title>
+    <style>
+      :root {
+        color: #162e31;
+        background: #f5f6f3;
+        font:
+          15px/1.65 system-ui,
+          sans-serif;
+        --ink: #103e40;
+        --teal: #006859;
+        --muted: #5b6f71;
+        --line: #dae3de;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p,
+      pre {
+        margin: 0;
+      }
+      main,
+      header,
+      footer {
+        width: min(1080px, 92%);
+        margin: auto;
+      }
+      header,
+      footer,
+      .row,
+      nav,
+      .pick,
+      .links {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        height: 82px;
+        border-bottom: 1px solid var(--line);
+      }
+      header b {
+        font-size: 20px;
+        letter-spacing: -0.6px;
+      }
+      header i {
+        display: inline-block;
+        width: 15px;
+        height: 15px;
+        border: 4px solid var(--teal);
+        border-radius: 4px;
+        transform: rotate(45deg);
+        margin: 0 12px 0 3px;
+      }
+      small,
+      footer,
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      header small:before {
+        content: '●';
+        color: var(--teal);
+        margin-right: 8px;
+      }
+      h1 {
+        font-size: clamp(27px, 4vw, 42px);
+        line-height: 1.3;
+        letter-spacing: -1px;
+        margin: 30px 0 8px;
+      }
+      h2 {
+        font-size: 19px;
+        margin-bottom: 5px;
+      }
+      .intro {
+        color: var(--muted);
+        max-width: 46em;
+      }
+      nav {
+        justify-content: flex-start;
+        margin: 24px 0 16px;
+        gap: 6px;
+      }
+      button,
+      a {
+        font: inherit;
+        cursor: pointer;
+      }
+      button {
+        background: white;
+        border: 1px solid var(--line);
+        padding: 8px 14px;
+        border-radius: 8px;
+        color: var(--ink);
+        font-weight: 540;
+      }
+      button[aria-pressed='true'] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: white;
+      }
+      button:hover {
+        border-color: var(--teal);
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #b85917;
+        outline-offset: 2px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 0.9fr 1.25fr;
+        gap: 16px;
+        align-items: start;
+      }
+      article {
+        background: white;
+        border-radius: 15px;
+        border: 1px solid var(--line);
+        padding: 24px;
+        min-width: 0;
+      }
+      .label,
+      code,
+      pre,
+      .num {
+        font-family: ui-monospace, Menlo, monospace;
+      }
+      .label {
+        letter-spacing: 1px;
+        font-size: 12px;
+        color: var(--teal);
+        font-weight: bold;
+        margin-bottom: 7px;
+      }
+      pre {
+        background: #eff4f1;
+        color: var(--ink);
+        padding: 13px;
+        border-radius: 8px;
+        font-size: 13px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 18px 0;
+      }
+      code {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      a {
+        color: var(--teal);
+        text-underline-offset: 4px;
+        text-decoration-thickness: 1px;
+      }
+      .links {
+        justify-content: flex-start;
+        font-size: 14px;
+        gap: 18px;
+        margin-top: 20px;
+      }
+      .pick {
+        gap: 6px;
+        justify-content: flex-start;
+        margin: 18px 0;
+      }
+      .pick button {
+        font-size: 14px;
+        flex: 1;
+        white-space: nowrap;
+      }
+      .step {
+        padding: 16px;
+        background: #f4f6f5;
+        border-radius: 10px;
+        color: var(--ink);
+        position: relative;
+      }
+      .step + .step {
+        margin-top: 19px;
+      }
+      .step + .step:before {
+        content: '↓';
+        position: absolute;
+        font-size: 16px;
+        left: 24px;
+        top: -23px;
+        color: var(--teal);
+      }
+      .step b {
+        font-size: 20px;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+      }
+      .step .num {
+        font-size: 24px;
+        font-weight: bold;
+      }
+      .step:last-child {
+        color: #effff9;
+        background: var(--ink);
+      }
+      .step:last-child small {
+        color: #b9e0d7;
+      }
+      .controls {
+        justify-content: center;
+        margin: 17px 0 0;
+      }
+      .controls span {
+        min-width: 64px;
+        text-align: center;
+      }
+      .controls button {
+        padding: 6px 15px;
+      }
+      .note {
+        background: #fcf4e5;
+        color: #77460d;
+        padding: 14px;
+        border-radius: 8px;
+        margin: 15px 0;
+        font-size: 14px;
+      }
+      .facts {
+        margin: 15px 0 0;
+      }
+      .facts .row {
+        padding: 10px 0;
+        border-top: 1px solid var(--line);
+      }
+      .facts b {
+        color: var(--teal);
+      }
+      #outcome {
+        background: var(--ink);
+        color: white;
+        border-radius: 10px;
+        padding: 15px;
+        margin: 14px 0;
+      }
+      footer {
+        margin: 18px auto 38px;
+      }
+      #branches {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin: 6px 0 16px;
+      }
+      #branches div {
+        background: #eef3ef;
+        border: 1px solid #d7e5df;
+        border-radius: 8px;
+        text-align: center;
+        padding: 10px 0;
+      }
+      #branches b {
+        display: block;
+        font-size: 24px;
+      }
+      #branches [data-group='1'] {
+        background: #fff3de;
+        border-color: #f5dba6;
+      }
+      #branches [data-group='2'] {
+        background: #d7f3ea;
+        border-color: #a8d2c6;
+      }
+      @media (max-width: 790px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        article {
+          padding: 18px;
+        }
+        button {
+          padding: 8px 11px;
+          font-size: 14px;
+        }
+        header {
+          height: 65px;
+        }
+        .pick button {
+          padding: 7px 4px;
+        }
+        .step .num {
+          font-size: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b><i></i>Any2MCP</b><small>本机实验 · 离线回放</small>
+    </header>
+    <main>
+      <h1>从样例到独立的 MCP 工具</h1>
+      <p class="intro">
+        查看系统怎样选择工具、传递参数，以及多种方案都能解释样例时，哪条新输入最能帮它作出判断。
+      </p>
+      <nav aria-label="选择实验">
+        <button id="inventory" aria-pressed="true">01　库存计算</button
+        ><button id="quote" aria-pressed="false">02　价格选择</button>
+      </nav>
+      <section id="first">
+        <div class="grid">
+          <article>
+            <div class="label">01 / LEARN</div>
+            <h2>只给输入和期望结果</h2>
+            <p class="muted">
+              前两组用于学习，第三组留作独立验证。样例里没有工具名，也没有规定先查表还是先计算。
+            </p>
+            <pre id="lesson"></pre>
+            <div class="facts">
+              <div class="row"><small>生成任务</small><code>available_parts</code></div>
+              <div class="row"><small>跨客户端复验</small><b id="checks"></b></div>
+            </div>
+            <div class="links">
+              <a href="lesson.json">完整教学样例</a
+              ><a href="tasks/available_parts/mcp.json">库存工具配置 ↗</a>
+            </div>
+          </article>
+          <article>
+            <div class="label">02 / REPLAY</div>
+            <h2>用新订单复验生成的工具</h2>
+            <p class="muted" style="margin-bottom: 16px">
+              从独立服务的调用记录中选一笔，查看可用量的计算过程。
+            </p>
+            <div aria-live="polite" id="flow">
+              <div class="step row">
+                <div><small>订单输入</small><br /><b id="ref"></b></div>
+                <code id="held"></code>
+              </div>
+              <div class="step row">
+                <div><small id="lookup"></small><br /><b id="item"></b></div>
+                <code id="units"></code>
+              </div>
+              <div class="step row">
+                <div><small id="plugin"></small><br /><b>可用量</b></div>
+                <span class="num" id="calc"></span>
+              </div>
+            </div>
+            <div class="row controls">
+              <button id="prev" aria-label="上一笔">←</button><span id="index" class="num"></span
+              ><button id="next" aria-label="下一笔">→</button>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section id="second" hidden>
+        <div class="grid">
+          <article>
+            <div class="label">01 / COMPARE</div>
+            <h2>三个价格都符合已知样例</h2>
+            <p class="muted">
+              标价、门店价和网售价在两条训练记录里恰好相同。系统保留第三条用于验证，先请你补充一个例子。
+            </p>
+            <pre id="prices"></pre>
+            <div class="note">
+              依次选择三件商品，观察同色的候选项。若能让三种价格全部分开，核实一条答案就够了。
+            </div>
+            <div class="links">
+              <a href="compare.json">比较请求</a><a href="prices.csv">演示数据表</a>
+            </div>
+          </article>
+          <article>
+            <div class="label">02 / CHOOSE</div>
+            <h2>哪件商品最能区分候选？</h2>
+            <div id="probes" class="pick" role="group" aria-label="可供核实的商品"></div>
+            <div aria-live="polite">
+              <div id="branches"></div>
+              <p id="meaning"></p>
+              <div id="outcome"></div>
+            </div>
+            <small
+              >价格取自演示数据表。比较工具仅返回分组统计，正确答案由数据提供方单独给出。</small
+            >
+            <div class="links"><a href="tasks/web_quote/mcp.json">报价工具配置 ↗</a></div>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>本页读取内嵌的合成数据与实测结果，不会发起新的工具调用。</span>
+      <div class="row">
+        <a href="evidence.json">验证记录</a><a href="studio.json">学习服务配置</a>
+      </div>
+    </footer>
+    <script id="data" type="application/json">
+      @@DATA@@
+    </script>
+    <script>
+      const data = JSON.parse(document.getElementById('data').textContent)
+      const el = (id) => document.getElementById(id)
+      const write = (id, text) => {
+        el(id).textContent = text
+      }
+      const toggle = (first) => {
+        el('first').hidden = !first
+        el('second').hidden = first
+        el('inventory').setAttribute('aria-pressed', String(first))
+        el('quote').setAttribute('aria-pressed', String(!first))
+      }
+      el('inventory').onclick = () => toggle(true)
+      el('quote').onclick = () => toggle(false)
+      write(
+        'lesson',
+        data.lesson.examples
+          .map(
+            ({ input: i, output: o }, k) =>
+              (k === 2 ? '留出' : '训练') +
+              '  ' +
+              i.reference +
+              '，预留 ' +
+              i.held +
+              '\n   →  ' +
+              o.item +
+              '，可用 ' +
+              o.available,
+          )
+          .join('\n\n'),
+      )
+      write('checks', data.checks + ' 组复验 · ' + data.results.length + ' 笔新订单')
+      write('lookup', 'CSV 查询 · ' + data.plan.steps[0].tool)
+      write('plugin', 'WebAssembly 计算 · ' + data.plan.steps[1].tool)
+      let current = 0
+      function render(delta = 0) {
+        current = (current + delta + data.results.length) % data.results.length
+        const { input, output } = data.results[current]
+        const units = data.stock.find(([id]) => id === input.reference)[2]
+        write('ref', input.reference)
+        write('held', '预留 ' + input.held)
+        write('item', output.item)
+        write('units', '库存 ' + units)
+        write('calc', units + ' − ' + input.held + ' = ' + output.available)
+        write('index', current + 1 + ' / ' + data.results.length)
+      }
+      el('prev').onclick = () => render(-1)
+      el('next').onclick = () => render(1)
+      render()
+      write(
+        'prices',
+        data.price.examples
+          .slice(0, -1)
+          .map(({ input: i }) => {
+            const [id, name, ...amounts] = data.prices.find(([sku]) => sku === i.sku)
+            return id + '  ' + name + '\n       ' + amounts.join('  =  ')
+          })
+          .join('\n\n'),
+      )
+      function select(i) {
+        const sku = data.probes[i].sku
+        const values = data.prices.find(([id]) => id === sku).slice(2)
+        const groups = [...new Set(values)]
+        const info = data.comparison.probes[i]
+        const recommended = data.comparison.recommended.probe === i + 1
+        Array.from(el('probes').children).forEach((button, k) =>
+          button.setAttribute('aria-pressed', String(i === k)),
+        )
+        el('branches').replaceChildren(
+          ...values.map((value, k) => {
+            const card = document.createElement('div')
+            card.dataset.group = String(groups.indexOf(value))
+            card.textContent = ['标价', '门店价', '网售价'][k]
+            const price = document.createElement('b')
+            price.textContent = value
+            card.append(price)
+            return card
+          }),
+        )
+        write(
+          'meaning',
+          '候选分成 ' +
+            info.partitions.length +
+            ' 组。核实答案后，最多还剩 ' +
+            info.worstRemaining +
+            ' 种解释。',
+        )
+        write(
+          'outcome',
+          recommended
+            ? '系统推荐 ' +
+                sku +
+                '。独立核实的价格是 ' +
+                data.answer.output.price +
+                '，唯一匹配网售价。加入这条样例后，四组复验全部通过。'
+            : info.status === 'same'
+              ? '三个数相同，这条记录无法帮助选择。'
+              : '若核实的价格为 82，标价和门店价仍无法区分。',
+        )
+      }
+      data.probes.forEach(({ sku }, i) => {
+        const b = document.createElement('button')
+        b.textContent = sku
+        b.onclick = () => select(i)
+        el('probes').append(b)
+      })
+      select(0)
+    </script>
+  </body>
+</html>

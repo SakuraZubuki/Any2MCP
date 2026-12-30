@@ -32,7 +32,14 @@ export async function gateway(root: string, names: string[], policy: Policy) {
   for (const { name, original, directory, pin } of tasks) {
     const { tools, graph, team } = original
     const scope = grants.scope(tools)
-    const base = createServer(tools, scope, grants.filters, grants.native, grants.datasets)
+    const base = createServer(
+      tools,
+      scope,
+      grants.filters,
+      grants.native,
+      grants.datasets,
+      grants.wasm,
+    )
     const c = new Client({ name: 'any2mcp-schema', version: VERSION })
     try {
       const [a, b] = InMemoryTransport.createLinkedPair()

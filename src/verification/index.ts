@@ -48,7 +48,7 @@ type CaseStatus =
   | 'invalid-output'
   | 'mismatch'
   | 'passed'
-interface Result {
+export interface Result {
   index: number
   status: CaseStatus
   fields: string[]

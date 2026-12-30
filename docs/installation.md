@@ -42,6 +42,34 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 让 MCP 客户端教会系统新任务
+
+沿用上面的 CLI 与工具目录。确认本机的 `sort_unique` 可用后，运行以下命令查看配置。工作区的父目录须已存在，工作区与工具目录应彼此独立。
+
+```sh
+"$CLI" studio-config --tools .any2mcp/kit --workspace .any2mcp/tasks \
+  --confirm-samples --only sort_unique --allow-pack sort
+```
+
+输出的 `mcpServers.any2mcp_studio` 可以交给受信任的 stdio 客户端。该客户端将获得用样例试运行授权操作、在工作区新建任务和调用这些任务的能力。请只使用无敏感内容的样例。其他客户端只需使用生成的单项配置。
+
+先调用 `a2m_catalog` 核对目录，再以如下参数调用 `a2m_learn`。最后一组单独留作复验。
+
+```json
+{
+  "name": "distinct_records",
+  "examples": [
+    { "input": { "records": "b\na\nb" }, "output": { "result": "a\nb\n" } },
+    { "input": { "records": "2\n1\n2" }, "output": { "result": "1\n2\n" } },
+    { "input": { "records": "z\nx\nx" }, "output": { "result": "x\nz\n" } }
+  ]
+}
+```
+
+成功后保存返回的 `name` 和 `pin`，加上 `"input":{"records":"d\nc\nd"}` 交给 `a2m_run`。也可独立启动 `.any2mcp/tasks/distinct_records/mcp.json`，直接调用 `distinct_records`。在同一工作区再次学习请使用新任务名。`a2m_check` 可核对多组新样例。若多个解释均符合训练数据，可以让 `a2m_compare` 对比你提供的新输入，再独立核实推荐输入的正确答案。
+
+在源码仓库中执行 `npm run studio -- --out .any2mcp/workshop` 可复现跨提供方实验。OpenRPC 仅支持经独立核实的本机只读方法，调用需要同时批准来源和工具。WebAssembly 仅接受受限的无导入整数运算模块，须提交样例并对指定文件授权。两者都需要你事先核实目标可信。
+
 ## 从样例生成可复验的工具包
 
 安装包内的 `generate` 可以读入一个或多个任务文件。先将下面的示例保存为 `distinct.json`。输入的换行按 JSON 方式转义。

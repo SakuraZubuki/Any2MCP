@@ -86,7 +86,11 @@ function graphKey(steps: Step[]) {
   // different topological orders of one graph as different explanations.
   return JSON.stringify([...steps].sort((a, b) => (a.id < b.id ? -1 : 1)))
 }
-export async function infer(client: WorkflowPeer, p: Training, tools: Capability[]) {
+type Row = Training['training'][number]['input']
+
+// The ordinary path still aborts on the second explanation. Only an explicit
+// challenge searches the remainder of that same shortest level.
+async function search(client: WorkflowPeer, p: Training, tools: Capability[], enumerate: boolean) {
   const initial = await client.listTools()
   const changed = () => new Error('GENERATE_CATALOG_CHANGED')
   if (initial.nextCursor !== undefined || initial.tools.length !== tools.length) throw changed()
@@ -116,15 +120,23 @@ export async function infer(client: WorkflowPeer, p: Training, tools: Capability
   function tick() {
     if (++stats.proposals > 4096) throw new Error('GENERATE_SEARCH_LIMIT')
   }
-  async function run(op: Operation, args: Step['args'], columns: Columns) {
+  async function run(
+    op: Operation,
+    args: Step['args'],
+    columns: Columns,
+    size = p.training.length,
+  ) {
     const result: Columns = new Map(op.outputs.required.map((k) => [op.name + '.' + k, []]))
-    for (let i = 0; i < p.training.length; i++) {
+    for (let i = 0; i < size; i++) {
       const input = Object.fromEntries(
         Object.entries(args).map(([k, v]) => [
           k,
           typeof v === 'string' ? columns.get(v)![i]! : v.constant,
         ]),
       )
+      // Probe values and intermediate results may fall outside the domain
+      // of a graph that accepted all the training rows.
+      if (!checkValues(op.inputs, input)) return
       const key = JSON.stringify([op.name, input])
       let output = cache.get(key)
       if (output === undefined) {
@@ -162,13 +174,25 @@ export async function infer(client: WorkflowPeer, p: Training, tools: Capability
   const start: Columns = new Map(
     inputs.map((k) => ['input.' + k, p.training.map((e) => e.input[k]!)]),
   )
+  async function evaluate(graph: Graph, input: Row) {
+    let columns: Columns = new Map(inputs.map((k) => ['input.' + k, [input[k]!]]))
+    for (const step of graph.steps) {
+      const op = ops.find((o) => o.name === step.tool)!
+      const next = await run(op, step.args, columns, 1)
+      if (!next) return null
+      columns = next
+    }
+    return Object.fromEntries(
+      Object.entries(graph.outputs).map(([name, ref]) => [name, columns.get(ref)![0]!]),
+    )
+  }
   let level: State[] = [{ steps: [], columns: start }]
   const limit = Math.min(p.maxSteps, ops.length)
   for (let depth = 1; depth <= limit; depth++) {
     stats.depth = depth
     const next: State[] = []
     const seen = new Set<string>()
-    let candidate: Graph | undefined
+    const graphs: Graph[] = []
     for (const state of level)
       for (const op of ops) {
         if (state.steps.some((s) => s.tool === op.name)) continue
@@ -195,21 +219,73 @@ export async function infer(client: WorkflowPeer, p: Training, tools: Capability
               leaves.some((s) => !Object.values(outputs).some((ref) => ref.startsWith(s.id + '.')))
             )
               continue
-            if (candidate)
+            if (!enumerate && graphs.length)
               throw new Error(
                 'GENERATE_AMBIGUOUS: vary the training cases or narrow the approved fields.',
               )
-            candidate = { version: 1, inputs: inputSchema(steps, ops, inputs), steps, outputs }
+            if (graphs.length >= 64) throw new Error('CHALLENGE_CANDIDATE_LIMIT')
+            graphs.push({ version: 1, inputs: inputSchema(steps, ops, inputs), steps, outputs })
           }
         }
       }
-    if (candidate) {
+    if (graphs.length) {
       await stable()
-      const plan = await planWorkflow(client, candidate)
-      await stable()
-      return { workflow: candidate, plan, stats }
+      return { graphs, stats, evaluate, stable }
     }
     level = next
   }
   throw new Error('GENERATE_NO_MATCH')
+}
+
+export async function infer(client: WorkflowPeer, p: Training, tools: Capability[]) {
+  const { graphs, stats, stable } = await search(client, p, tools, false)
+  const workflow = graphs[0]!
+  const plan = await planWorkflow(client, workflow)
+  await stable()
+  return { workflow, plan, stats }
+}
+
+// Internal only. Keep predictions in this process and never attach them to a
+// challenge report. Training and probes share the exact same cache and budget.
+export async function compareShortest(
+  client: WorkflowPeer,
+  p: Training,
+  tools: Capability[],
+  probes: Row[],
+) {
+  const { graphs, stats, evaluate, stable } = await search(client, p, tools, true)
+  const trainingCalls = stats.calls
+  for (const graph of graphs) await planWorkflow(client, graph)
+  await stable()
+  const predictions: (Row[] | null)[] = []
+  if (graphs.length > 1) {
+    for (const input of probes) {
+      const rows: Row[] = []
+      // A missing, rejected or failed read is never a vote against a graph.
+      if (
+        graphs.every((g) =>
+          Object.entries(g.inputs).every(([key, spec]) => compatible(spec, input[key])),
+        )
+      ) {
+        for (const graph of graphs) {
+          const row = await evaluate(graph, input)
+          if (!row) break
+          rows.push(row)
+        }
+      }
+      predictions.push(rows.length === graphs.length ? rows : null)
+    }
+  }
+  await stable()
+  return {
+    candidates: graphs.length,
+    stats: {
+      ...stats,
+      training: p.training.length,
+      heldOut: 1,
+      trainingCalls,
+      probeCalls: stats.calls - trainingCalls,
+    },
+    predictions,
+  }
 }

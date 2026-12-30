@@ -1,3 +1,4 @@
+import { testGrants } from './studio/permissions.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -23,38 +24,7 @@ const run = async (...args) =>
 const office = process.argv.includes('--with-office')
 try {
   const kit = await run('learn-kit', '--out', 'tools', ...(office ? ['--with-office'] : []))
-  // Authorize only the built-in test recipe families. Never derive flags from a manifest.
-  const packs = [
-    'column',
-    'cut',
-    'expand',
-    'fmt',
-    'fold',
-    'head',
-    'iconv',
-    'jq',
-    'nl',
-    'paste',
-    'plutil',
-    'rev',
-    'sort',
-    'tail',
-    'textutil',
-    'tr',
-    'uconv',
-    'unexpand',
-    'uniq',
-    'wc',
-  ]
-  const flags = [
-    ...packs.flatMap((name) => ['--allow-pack', name]),
-    '--allow-help',
-    'jq',
-    '--allow-help',
-    'python_json',
-    '--allow-pandoc',
-    ...(office ? ['--allow-office'] : []),
-  ]
+  const flags = testGrants(office)
   const result = await run(
     'generate',
     path('./generate/distinct.json'),

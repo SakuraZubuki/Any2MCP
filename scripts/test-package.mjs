@@ -105,6 +105,32 @@ try {
     request('call', 'sort_unique', JSON.stringify({ text: 'z\na\nz\n' }), ...flags),
     { text: 'a\nz\n' },
   )
+  // Execute the lesson printed in the installed README against the installed binary.
+  const studioConfig = request(
+    'studio-config',
+    '--workspace',
+    'tasks',
+    '--confirm-samples',
+    ...flags,
+  ).mcpServers.any2mcp_studio
+  const installedReadme = await readFile(join(installed, 'README.md'), 'utf8')
+  const lesson = JSON.parse(installedReadme.split('```json\n')[1].split('\n```')[0])
+  const studioClient = new Client({ name: 'installation-example', version: '1' })
+  try {
+    await studioClient.connect(new StdioClientTransport({ ...studioConfig, cwd: tmpdir() }))
+    const learned = await studioClient.callTool({ name: 'a2m_learn', arguments: lesson })
+    assert.equal(learned.isError ?? false, false)
+    const { name, pin, verification } = learned.structuredContent
+    assert.equal(name, 'distinct_records')
+    assert.equal(verification.passed, 3)
+    const res = await studioClient.callTool({
+      name: 'a2m_run',
+      arguments: { name, pin, input: { records: 'd\nc\nd' } },
+    })
+    assert.deepEqual(res.structuredContent.output, { result: 'c\nd\n' })
+  } finally {
+    await studioClient.close()
+  }
   const config = request('config', ...flags).mcpServers.any2mcp
   assert.ok(config.args.includes('--only'))
   const result = request(

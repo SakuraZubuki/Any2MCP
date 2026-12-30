@@ -1,5 +1,27 @@
 # 验证记录
 
+## v0.11
+
+在 macOS arm64 与 Node 20.20.2 上运行 `ANY2MCP_EDITOR_TEST=1 npm test`，305 项通过，0 项跳过，计数含父测试。实机部分使用独立的 VS Code 测试实例。随后统一内嵌任务与独立 OpenRPC 文档的重复字段检查，重新构建并运行相关的 43 项测试，全部通过。`npm run check` 及 `npm run test:package` 通过。安装测试从包内 README 提取教学样例，经 SDK 调用安装后的 CLI。
+
+| 实验 | 实际观察 | 复现 |
+| --- | --- | --- |
+| [通过 MCP 生成服务](studio.md) | 三组输入输出生成跨来源的 `available_parts`，另取十组独立复验。服务重启后可用此前摘要。单项配置验证十笔新订单，底层计算与教学入口不对外开放 | `npm run studio -- --out .any2mcp/workshop` |
+| [本机工具包](../examples/studio/catalog.mjs) | 本机有 63 项通过验证的操作。传入三组样例及单步限制，98 种方案、162 次调用，最终选择 `sort_unique`。独立服务只批准 `sort`，20 组新输入通过 | `npm run studio:catalog -- --with-office --out .any2mcp/commands` |
+| [分歧比较](challenge.md) | 三列价格都符合示范。三个商品的候选分组分别为 `[3]`、`[2,1]`、`[1,1,1]`。独立核实第 3 条后，训练和留出共四组通过，查询额外的 `GL-07` 返回 Glaze 和 41 | `npm run challenge` |
+| [OpenRPC](rpc.md) | 离线导入时服务请求为零。按名称和位置传值串联两个方法。新书号 004 查到南馆。缺少任一授权、内嵌文档存在重复只读属性时均未调用服务 | `npm run rpc` |
+| [WebAssembly](wasm.md) | 6 种导出函数与参数组合中选中唯一计算。65 减 12 得到 53。另一个三参数测试覆盖 72 种组合 | `npm run wasm` |
+| [跨来源升级](../examples/interop/demo.mjs) | 两个任务共用的本机 RPC 从按名称改为按位置传参。拒绝未确认的绑定变化，复核后各通过三组复验，并运行十笔新订单。模块改变时计算失败，单独查询仍可执行 | `npm run interop` |
+
+独立安装后再次跑库存与大目录两组实验。用新客户端逐一启动 `available_parts`、`web_quote` 和 `distinct_records`，确认每个服务只暴露自己的任务。离线页在 1360、390 和 320 像素视口检查十笔订单、三个商品、回绕切换、文件链接和网络请求。
+
+以上数量反映本机已安装的程序和合成业务数据。候选操作数、任务数和独立软件数量分别统计。成功复验不能证明对所有输入都成立。源码阶段的定向复验命令如下。
+
+```sh
+npm run build
+node --test --test-concurrency=2 test/challenge.test.mjs test/generate.test.mjs test/portfolio.test.mjs test/refresh.test.mjs test/rpc.test.mjs test/studio.test.mjs test/wasm.test.mjs
+```
+
 ## v0.10
 
 本轮在 macOS arm64 与 Node 20.20.2 上运行 `npm run check` 和 `ANY2MCP_EDITOR_TEST=1 npm test`。共 280 项，全部通过，0 项跳过。计数包含父测试。实机测试会短暂打开临时 VS Code 窗口。使用无敏感内容的合成记录及本机服务。
