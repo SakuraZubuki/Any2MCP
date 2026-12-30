@@ -46,7 +46,8 @@
     "vim": "npm run build && node examples/vim/demo.mjs",
     "refresh": "npm run build && node examples/refresh.mjs",
     "dispatch": "npm run build && node examples/dispatch.mjs",
-    "benchmark:discover": "npm run build && node examples/benchmark-discover.mjs"
+    "benchmark:discover": "npm run build && node examples/benchmark-discover.mjs",
+    "profiles": "npm run build && node examples/profiles/export.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

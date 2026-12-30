@@ -2,13 +2,14 @@
 
 ## v0.9
 
-本轮在 macOS arm64、Node 20.20.2、Chrome、系统 Vim 9.1.1752 和 LibreOfficeDev 上运行。`npm run check` 通过，`npm test` 共 260 项，259 项通过，0 项失败，默认跳过会启动临时 VS Code 窗口的实机用例。计数包含父测试。以下各组实验分别衡量学习、搜索、组合调用和故障恢复。
+本轮在 macOS arm64、Node 20.20.2、Chrome、系统 Vim 9.1.1752 和 LibreOfficeDev 上运行。`npm run check` 通过，`npm test` 共 260 项，259 项通过，0 项失败，默认跳过会启动临时 VS Code 窗口的实机用例。计数包含父测试。从私有仓库重新检出后，启用 `ANY2MCP_EDITOR_TEST=1` 实测 260 项全部通过。`npm run benchmark:web` 在刷新后读回 10 个新的 TodoMVC 输入，隔离构建的安装包与本机逐字节一致。以下各组实验分别衡量学习、搜索、组合调用和故障恢复。
 
 | 实验 | 实测结果 | 复现 |
 | --- | --- | --- |
 | [网站能力发现](site.md) | 两个本机示例站生成四个表格工具，识别唯一键。另一张表有两个可信标识列，跳过并给出选择。发现阶段只读取列出的页面 | `npm run site` 和 [4 组测试](../test/site.test.mjs) |
 | [结构化文件](dataset.md) | 以 CSV 展品编号查询 TSV 馆名，再取 JSON 中的开放情况与票价。用 EPA 官方单位表的本地快照验证两次带前导零的查询。连接过程中改变文件会停止 | `npm run dataset` 和 [6 组测试](../test/dataset.test.mjs) |
 | [Vim](vim.md) | 15 个内置文本操作通过固定探针。两条训练样例选出 `sort_unique`，中文留出样例通过，MCP 新输入得到三个去重后的编号 | `npm run vim` 和 [6 组测试](../test/vim.test.mjs) |
+| [独立配置](kit.md) | 导出 63 份单工具配置。逐项核对名称、指纹和只读范围，从其他工作目录实际调用中文简繁转换和 UTF-8 字节计数。离线目录在 320、390、1360 像素宽度通过检索、来源筛选和空结果检查 | `npm run profiles -- --with-office --out .any2mcp/profiles` |
 | [全目录单步搜索](../examples/benchmark-discover.mjs) | 63 个获准候选，162 次真实调用，选出 `sort_unique` 并移除 62 项无关授权。20 组新输入与独立字节排序结果一致 | `npm run benchmark:discover -- --with-office` |
 | [自动选取步骤](../examples/dispatch.mjs) | 提供网页、CSV、Vim 三种来源，任务只给订单号和装箱结果。14 次真实调用推断 3 步，3 个角色，3 组复验加 10 个新订单均正确，更改文件后拒绝 | `npm run dispatch` 与[自动发现回归](../test/discovery.test.mjs) |
 | [升级维护](refresh.md) | 在原有依赖图上先恢复 API 字段位置，再恢复按钮映射。3 组复验和 10 个新输入通过，原版本保留。单独检查业务值变化、授权错误和样例错误不会发布 | `npm run refresh` 与 [4 组测试](../test/refresh.test.mjs) |

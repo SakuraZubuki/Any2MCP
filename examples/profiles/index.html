@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'"
+  />
+  <title>Any2MCP · 单工具配置</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f7fa;
+      color: #152043;
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+      margin: 0;
+    }
+    main {
+      max-width: 1000px;
+      margin: 42px auto;
+      padding: 0 24px;
+    }
+    b {
+      color: #344adc;
+    }
+    h1 {
+      font-size: 29px;
+      margin: 12px 0 4px;
+    }
+    p {
+      font-size: 14px;
+      color: #526079;
+      margin: 0 0 20px;
+    }
+    form,
+    article,
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    small {
+      font-size: 13px;
+      color: #526079;
+    }
+    form {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      margin: 28px 0 14px;
+    }
+    input,
+    select {
+      min-width: 0;
+      color: inherit;
+      font: inherit;
+      border: 1px solid #cbd1e0;
+      background: white;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    details {
+      padding: 16px 21px;
+      border-bottom: 1px solid #e3e6ee;
+      background: white;
+    }
+    summary {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18% 16px;
+      align-items: center;
+      gap: 12px;
+      list-style: none;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary::after {
+      content: '+';
+      color: #344adc;
+      font-size: 19px;
+    }
+    details[open] summary::after {
+      content: '−';
+    }
+    details[open] summary {
+      margin-bottom: 12px;
+    }
+    #list {
+      border: 1px solid #e1e5ee;
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    code,
+    pre {
+      font:
+        14px/1.55 ui-monospace,
+        Menlo,
+        monospace;
+    }
+    code {
+      color: #203ba1;
+    }
+    pre {
+      background: #f4f6ff;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 16px;
+      border-radius: 9px;
+    }
+    a {
+      color: #2947d1;
+      text-underline-offset: 4px;
+    }
+    @media (max-width: 670px) {
+      main {
+        margin: 23px auto;
+        padding: 0 14px;
+      }
+      form {
+        grid-template-columns: 1fr 38%;
+      }
+      summary {
+        grid-template-columns: minmax(0, 1fr) 16px;
+        gap: 4px;
+      }
+      summary::after {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      details {
+        padding: 14px;
+      }
+      article {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      input,
+      select {
+        padding: 10px 6px;
+      }
+    }
+  </style>
+  <main>
+    <header><b id="brand">Any2MCP</b><span>本机生成 · 只读配置</span></header>
+    <h1>单工具配置</h1>
+    <p>
+      展开条目，查看参数和权限。每份配置仅开放一个操作。请核对本机路径后再加入 MCP
+      客户端，保留原目录位置。
+    </p>
+    <form onsubmit="return false">
+      <input id="search" type="search" placeholder="搜索用途、命令或参数" aria-label="搜索" />
+      <select id="family" aria-label="来源">
+        <option value="">全部来源</option>
+        <option value="pack">预设操作</option>
+        <option value="help">程序帮助</option>
+        <option value="pandoc">Pandoc</option>
+        <option value="office">LibreOffice</option>
+      </select>
+      <output id="count"></output>
+    </form>
+    <div id="list"></div>
+  </main>
+  <script id="data" type="application/json">
+    @@CATALOG@@
+  </script>
+  <script>
+    const el = (id) => document.getElementById(id)
+    const catalog = JSON.parse(el('data').textContent)
+    el('brand').textContent = 'Any2MCP   /   v' + catalog.version
+    function element(tag, text) {
+      const item = document.createElement(tag)
+      if (text !== undefined) item.textContent = text
+      return item
+    }
+    function row(tool) {
+      const item = element('details')
+      const summary = element('summary')
+      summary.append(
+        element('code', tool.name),
+        element('span', tool.label),
+        element('small', tool.origin),
+      )
+      const article = element('article')
+      const config = element('a', '查看 MCP 配置 ↗')
+      config.href = tool.file
+      article.append(config, element('small', '只读 · ' + tool.evidence))
+      item.append(
+        summary,
+        article,
+        element(
+          'pre',
+          JSON.stringify({ inputs: tool.inputs, outputs: tool.outputs, pin: tool.pin }, null, 2),
+        ),
+      )
+      return item
+    }
+    function show() {
+      const query = el('search').value.toLowerCase().trim()
+      const group = el('family').value
+      const results = catalog.records.filter(
+        (t) =>
+          (!group || t.provider === group) &&
+          [
+            t.label,
+            t.name,
+            t.origin,
+            ...t.inputs.map((x) => x.name),
+            ...t.outputs.map((x) => x.name),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query),
+      )
+      el('count').textContent = results.length + ' / ' + catalog.total
+      el('list').replaceChildren(...results.map(row))
+      if (!results.length) el('list').append(element('article', '没有匹配的工具，请调整查询条件。'))
+    }
+    el('search').oninput = show
+    el('family').onchange = show
+    show()
+  </script>
+</html>

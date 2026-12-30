@@ -28,6 +28,17 @@ npm run demo
 
 若要在仓库之外使用 CLI，可运行 `npm run pack:local` 生成私有安装包，或用 `npm run test:package` 做一次隔离安装、调用与验证。安装包包含运行时及 macOS 示例助手，不包含个人清单、请求日志或本机程序。详见[安装指南](docs/installation.md)。
 
+## 把工具包导出为可搜索的配置目录
+
+如果希望直接挑选工具，可以在仓库根目录执行以下命令。先确保本机程序和 PATH 来源可信。需要同时检查 LibreOffice 时在第二行末尾添加 `--with-office`。
+
+```sh
+npm ci --ignore-scripts
+npm run profiles -- --out .any2mcp/profiles
+```
+
+打开 `.any2mcp/profiles/index.html`，按中文用途、程序名或参数查找。每份配置只允许一个操作，导出时单独启动 MCP 客户端检查指纹、权限和工具名称。文件包含本机绝对路径，保留在原目录，审核后再选取所需条目。不会改动已有客户端。参见[导出说明](docs/kit.md)。
+
 ## 让系统自己选工具
 
 本版可以在明确授权的目录里尝试多个工具。提供几组业务输入输出即可，不需要预先指定调用哪个工具或怎样传值。[选择和批量生成指南](docs/generate.md)介绍了任务格式、调用上限和授权方法。
