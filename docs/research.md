@@ -30,6 +30,7 @@
 | [FastMCP · OpenAPI](https://gofastmcp.com/docs/integrations/openapi) | 从 OpenAPI 生成工具，支持选择和映射操作 | 完整的协议转换已有成熟路线。这里验证多来源统一表示及组合 |
 | [Playwright MCP](https://github.com/microsoft/playwright-mcp) 与 [BrowserMCP](https://github.com/jackwener/BrowserMCP) | 页面操作、可访问性结构和站点适配器 | 对外呈现命名任务，隐藏页面操作细节，避免把通用脚本执行暴露给客户端 |
 | [Playwright Locators](https://playwright.dev/docs/locators)、[Codegen](https://playwright.dev/docs/codegen) 和 [ARIA 快照](https://playwright.dev/docs/aria-snapshots) | 用户可见语义、生成动作、检查页面结构 | 名称与控件类型共同确定目标。控件重排可容忍，歧义或表单约束变化要停下 |
+| [Pandoc 手册](https://pandoc.org/MANUAL.html) | 通过格式列表发现读写器，支持通过标准输入输出转换文本 | 枚举候选格式后逐个实测，限定纯文本输出并启用 sandbox 选项。禁用滤镜、路径和外部引擎参数 |
 | [mcpo](https://github.com/open-webui/mcpo) | 将 MCP 服务反向暴露为 OpenAPI | 暂缓加入网关。先验证业务输入输出能否跨工具传递 |
 
 ### 如何证明确实完成
