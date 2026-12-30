@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.any2mcp/
+playwright-report/
+test-results/
+*.har
+*.trace
+*.log
+*.local.*
+.env*
+.DS_Store

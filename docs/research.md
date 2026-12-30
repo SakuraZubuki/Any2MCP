@@ -1,0 +1,50 @@
+# 调研与选型
+
+调研日期为 2026-12-30 UTC。以下是对一手文档、仓库和论文的比较。引用的方案没有在本机逐一部署，性能与可靠性由本项目独立测试。链接指向上游，版本会随时间变化。
+
+## 结论
+
+优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
+
+### 从软件到候选能力
+
+| 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
+| --- | --- | --- |
+| [REA · Evidence](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md) | CLI 和 MCP 共用证据契约，支持保留来源、局限与覆盖范围 | 每项能力保留证据、未知项和版本。先使用自有小型格式，预留只读导入 |
+| [REA · Agent environments](https://github.com/morluto/rea/blob/main/docs/agent-environments.md) | 从录制生成 MCP 工具，本地状态或回放回答请求，记录不足时限制写入 | 将模拟验证和真实调用分别统计，拒绝把回放成功当成原应用执行成功 |
+| [REA · 环境评估](https://rea.tools/guides/rl-environments/) | 启动检查、任务得分和与原应用的一致性是不同问题 | 端到端测试由独立观察者读取真实目标状态 |
+| [CLI-Anything · HARNESS](https://github.com/HKUDS/CLI-Anything/blob/main/cli-anything-plugin/HARNESS.md) | 分析软件、设计命令、包装实际后端、运行测试 | 保留真正的后端，把 MCP 与执行逻辑解耦 |
+| [Agent Process](https://github.com/InlineManual/agentprocess) | 参数化网页流程并交给支持 WebMCP 的助手复用 | 先做一个可解释的表单示范，用户明确选择成功信号 |
+| [Workflow Use](https://github.com/browser-use/workflow-use) | 录制、参数化、确定性执行与模型回退 | 学习与执行分离。写入失败后由人核对，不自动重放 |
+| [Chrome DevTools Recorder](https://developer.chrome.com/docs/devtools/recorder/reference) | 编辑、重放和导出用户流 | 后续可导入精简动作。当前避免保存原始轨迹与输入值 |
+| [Agent Workflow Memory](https://arxiv.org/abs/2409.07429) | 从过往轨迹抽象可复用流程 | 再用未示范的输入评估泛化。单次观察无法推出完整字段范围 |
+
+### 从候选能力到可调用工具
+
+| 一手资料 | 可借鉴的机制 | 实施取舍 |
+| --- | --- | --- |
+| [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 与 [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) | 工具枚举、输入输出契约与结构化结果 | 使用 SDK 客户端跨进程调用，固定依赖版本，测试真实协商结果 |
+| [MCP Tools 当前版](https://modelcontextprotocol.io/specification/latest/server/tools) | 非幂等调用响应丢失后，重复调用可能再次产生副作用 | 运行时明确区分执行前拒绝、写入后结果未知与已确认 |
+| [WebMCP 草案](https://webmachinelearning.github.io/webmcp/) | 站点主动向浏览器代理提供业务动作 | 站点声明是未来的优先来源之一。首版使用通用 stdio MCP 接口 |
+| [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) | operationId、parameters 和响应 schema | 仅导入可完整解释的操作子集，拒绝静默忽略契约约束 |
+| [FastMCP · OpenAPI](https://gofastmcp.com/docs/integrations/openapi) | 从 OpenAPI 生成工具，支持选择和映射操作 | 完整的协议转换已有成熟路线。这里验证多来源统一表示及组合 |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) 与 [BrowserMCP](https://github.com/jackwener/BrowserMCP) | 页面操作、可访问性结构和站点适配器 | 对外呈现命名任务，隐藏页面操作细节，避免把通用脚本执行暴露给客户端 |
+| [Playwright Locators](https://playwright.dev/docs/locators)、[Codegen](https://playwright.dev/docs/codegen) 和 [ARIA 快照](https://playwright.dev/docs/aria-snapshots) | 用户可见语义、生成动作、检查页面结构 | 名称与控件类型共同确定目标。控件重排可容忍，歧义或表单约束变化要停下 |
+| [mcpo](https://github.com/open-webui/mcpo) | 将 MCP 服务反向暴露为 OpenAPI | 暂缓加入网关。先验证业务输入输出能否跨工具传递 |
+
+### 如何证明确实完成
+
+[WebArena](https://arxiv.org/abs/2307.13854) 采用可控网页环境与功能结果评估。[OSWorld](https://arxiv.org/abs/2404.07972) 把跨应用工作流和基于执行的检查纳入桌面评估。[BrowserGym](https://github.com/ServiceNow/BrowserGym) 为网页任务提供统一的环境接口。我们以这些工作为评测设计参考，不直接比较论文分数。
+
+1. 准备两个独立本地服务，记录初始状态，学习一个写入动作和一个只读操作。
+2. 用独立进程枚举并调用工具，将只读结果交给写入工具。每个输入使用新值。
+3. 在未参加工具实现的测试端读回最终状态，分别统计正确结果、遗漏、重复、误报成功和无授权写入。
+4. 注入字段变化与结果丢失，确认不会把失败当成功。记录一次动作究竟产生几次写入。
+5. 生成物不应包含示范值、Cookie、原始响应或个人浏览配置。将来引入模型时再测 token、延迟和跨版本修复率。
+
+## 包含与排除
+
+- 近期优先让用户看懂和复核生成物。只处理获授权的演示、测试软件和文档化接口。网页文本作为数据处理，不作为改变权限或运行任意代码的指令。
+- 能力清单直接供通用运行时读取。每个工具一个独立代码仓库会重复引入构建和更新成本。
+- REA 属于可选证据来源。首版不安装分析引擎。以后接入前需要对其版本、证据来源、导入字段与[第三方许可](https://github.com/morluto/rea/blob/main/THIRD_PARTY_NOTICES.md)单独核对。
+- 仍需实测的核心假设包括普通用户首次学习耗时、真实软件升级后的失效率，以及插件共享能否做到不携带私人数据。
