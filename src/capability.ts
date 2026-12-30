@@ -64,15 +64,38 @@ export const form = layout
     'Result must match a required non-empty field',
   )
 const query = z.strictObject({ provider: z.literal('openapi'), inputs: fields, outputs: fields })
-export const contract = z.discriminatedUnion('provider', [form, query])
+export const formats = ['commonmark', 'gfm', 'markdown', 'html'] as const
+const textField = z.tuple([
+  z.strictObject({ name: z.literal('text'), min: z.literal(1), max: z.literal(4096) }),
+])
+const pandoc = z.strictObject({
+  provider: z.literal('pandoc'),
+  version: z.string().regex(/^\d+(?:\.\d+){1,4}$/),
+  from: z.enum(formats),
+  to: z.literal('plain'),
+  inputs: textField,
+  outputs: textField,
+})
+export const contract = z.discriminatedUnion('provider', [form, query, pandoc])
+const sources = {
+  form: 'observed-submit',
+  openapi: 'documented-get',
+  pandoc: 'verified-conversion',
+} as const
+const limits = {
+  form: 'One same-page form. Only the visible confirmation is checked. Persistence requires independent readback.',
+  openapi:
+    'Imported from an API document. Response shape is checked on each call, not business correctness.',
+  pandoc: 'Discovery ran one sample against the named Pandoc version. Plain text loses formatting.',
+}
 const model = z.strictObject({
   version: z.literal(1),
   name: identifier,
-  origin: localOrigin,
+  origin: localOrigin.or(z.literal('cli:pandoc')),
   path: pathName,
   contract,
   evidence: z.strictObject({
-    source: z.enum(['observed-submit', 'documented-get']),
+    source: z.enum(['observed-submit', 'documented-get', 'verified-conversion']),
     recordedAt: z.iso.datetime(),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     limitations: z.array(z.string().max(256)).min(1).max(8),
@@ -89,27 +112,25 @@ export function fingerprint(spec: Spec) {
 }
 export const capability = model.refine(
   (v) =>
-    v.evidence.source === (v.contract.provider === 'form' ? 'observed-submit' : 'documented-get') &&
+    v.evidence.source === sources[v.contract.provider] &&
+    (v.contract.provider === 'pandoc'
+      ? v.origin === 'cli:pandoc' &&
+        v.path === '/' + v.contract.from + '/plain' &&
+        v.name === 'pandoc_' + v.contract.from + '_to_plain'
+      : v.origin !== 'cli:pandoc') &&
     v.evidence.fingerprint === fingerprint(v),
   'Declaration changed. Relearn the tool.',
 )
 export function learned(spec: Spec): Capability {
-  const web = spec.contract.provider === 'form'
   const normalized = { ...spec, contract: contract.parse(spec.contract) }
   return capability.parse({
     ...normalized,
     version: 1,
     evidence: {
       recordedAt: new Date().toISOString(),
-      source: web ? 'observed-submit' : 'documented-get',
+      source: sources[spec.contract.provider],
       fingerprint: fingerprint(normalized),
-      limitations: web
-        ? [
-            'One same-page form. Only the visible confirmation is checked. Persistence requires independent readback.',
-          ]
-        : [
-            'Imported from an API document. Response shape is checked on each call, not business correctness.',
-          ],
+      limitations: [limits[spec.contract.provider]],
     },
   })
 }

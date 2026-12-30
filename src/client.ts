@@ -12,6 +12,7 @@ export function transportOptions(directory: string, policy: Policy) {
       'serve',
       '--tools',
       directory,
+      ...(policy.allowPandoc ? ['--allow-pandoc'] : []),
       ...policy.allowOrigin.flatMap((value) => ['--allow-origin', value]),
       ...policy.allowWrite.flatMap((value) => ['--allow-write', value]),
     ],

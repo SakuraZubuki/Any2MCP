@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { loadTools, saveTool } from './capability.js'
 import { fromOpenAPI } from './openapi.js'
+import { discoverPandoc } from './pandoc.js'
 import { launch, teach } from './browser.js'
 import { createServer, serve } from './server.js'
 import { call, pipe, withClient, transportOptions } from './client.js'
@@ -18,13 +19,15 @@ const cmd = (name: string) =>
 const add = (item: string, prior: string[]) => [...prior, item]
 const runtime = (name: string) =>
   cmd(name)
-    .requiredOption(
-      '--allow-origin <origin>',
-      'allow one exact loopback origin (repeatable)',
-      add,
-      [],
-    )
+    .option('--allow-pandoc', 'enable the local Pandoc text provider')
+    .option('--allow-origin <origin>', 'allow one exact loopback origin (repeatable)', add, [])
     .option('--allow-write <name>', 'enable one learned write tool (repeatable)', add, [])
+cmd('learn-pandoc')
+  .description('Discover and verify installed Pandoc text conversions.')
+  .action(async (o) => {
+    const tools = await discoverPandoc()
+    for (const tool of tools) console.log(await saveTool(o.tools, tool))
+  })
 cmd('teach <url>')
   .description('Demonstrate a real same-page submission in a clean browser.')
   .option('--name <name>', 'override the generated tool name')
