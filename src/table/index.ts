@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { field, identifier, label, localOrigin, pathName } from '../primitives.js'
 import { inspectTable } from './dom.js'
+import { cardLayout, inspectCards, type CardLayout } from './cards.js'
+import { cardKeys, privateFields } from './keys.js'
+import { withDocument } from '../site/page.js'
 
 const normalize = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim()
 const header = label.refine((s) => normalize(s) === s && !/[\p{Cc}\p{Cf}]/u.test(s))
@@ -34,6 +37,7 @@ function shapes(columns: z.infer<typeof column>[], key: string) {
 export const tableContract = z
   .strictObject({
     provider: z.literal('table'),
+    cards: cardLayout.optional(),
     caption: header.nullable(),
     key: identifier,
     columns: z.array(column).min(1).max(16),
@@ -46,6 +50,7 @@ export const tableContract = z
     const expected = shapes(c.columns, c.key)
     return (
       c.columns.some((i) => i.alias === c.key) &&
+      (!c.cards || (!c.headings && headers.length >= 2 && !privateFields(c.caption, headers))) &&
       (!c.headings ||
         (c.headings.length === headers.length &&
           new Set(c.headings.map((v) => v.normalize('NFKC').toLowerCase())).size ===
@@ -57,6 +62,24 @@ export const tableContract = z
     )
   }, 'Invalid table mapping')
 export type TableContract = z.infer<typeof tableContract>
+
+export function inferredTable(
+  headings: string[],
+  caption: string | null,
+  keyHeader: string,
+  cards?: CardLayout,
+) {
+  const columns = columnsFor(headings)
+  const key = columns.find((column) => column.header === keyHeader)?.alias ?? ''
+  return tableContract.safeParse({
+    provider: 'table',
+    caption,
+    key,
+    columns,
+    ...shapes(columns, key),
+    ...(cards ? { cards } : {}),
+  })
+}
 
 // Static, local HTML only. Stylesheets affect visibility and must load successfully.
 // The narrow network policy intentionally does not use the general form runner.
@@ -141,27 +164,51 @@ export async function discoverTable(url: string, key: string, caption?: string) 
   )
     throw new Error('TABLE_HEADER')
   const found = await read(origin, path, request)
-  const columns = columnsFor(found.headings)
-  const alias = columns.find((c) => c.header === request.key)!.alias
-  const spec = tableContract.safeParse({
-    provider: 'table',
-    caption: found.caption,
-    key: alias,
-    columns,
-    ...shapes(columns, alias),
-  })
+  const spec = inferredTable(found.headings, found.caption, request.key)
   if (!spec.success) throw new Error('TABLE_STRUCTURE')
   return { origin, path, contract: spec.data }
 }
 
 export function describeTable(contract: TableContract) {
   return (
-    'Read one visible table row by exact ' +
+    (contract.cards
+      ? 'Read one visible article card by exact '
+      : 'Read one visible table row by exact ') +
     contract.key +
     '. Columns are ' +
     contract.columns.map((c) => c.alias).join(', ') +
     '.'
   )
+}
+
+async function readCard(
+  origin: string,
+  path: string,
+  query: NonNullable<Parameters<typeof inspectCards>[0]>,
+) {
+  const { launch, ExecutionFailure } = await import('../browser.js')
+  if (!localOrigin.safeParse(origin).success || !pathName.safeParse(path).success)
+    throw new ExecutionFailure('CARD_TARGET')
+  const browser = await launch().catch(() => {
+    throw new ExecutionFailure('CARD_BROWSER')
+  })
+  try {
+    const found = await withDocument(browser, origin + path, (page) =>
+      page.evaluate(inspectCards, query),
+    )
+    const group = found[0]
+    if (found.length !== 1 || !group) throw new ExecutionFailure('CARD_DRIFT')
+    if ('error' in group) throw new ExecutionFailure(group.error)
+    const keys = cardKeys(group.headings, group.unique)
+    if (keys.length !== 1 || keys[0] !== query.key) throw new ExecutionFailure('CARD_DRIFT')
+    if (!group.match) throw new ExecutionFailure('CARD_NOT_FOUND')
+    return group.match
+  } catch (error) {
+    if (error instanceof ExecutionFailure) throw error
+    throw new ExecutionFailure('CARD_PAGE')
+  } finally {
+    await browser.close().catch(() => {})
+  }
 }
 
 export async function runTable(
@@ -180,12 +227,10 @@ export async function runTable(
   if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new ExecutionFailure('TABLE_INPUT')
   const headings = c.headings ?? c.columns.map((i) => i.header)
   const key = headings[c.columns.findIndex((i) => i.alias === c.key)]!
-  const { match } = await read(origin, path, {
-    key,
-    caption: c.caption,
-    headings,
-    value,
-  })
+  const filter = { key, caption: c.caption, headings, value }
+  const match = c.cards
+    ? await readCard(origin, path, { ...filter, cards: c.cards })
+    : (await read(origin, path, filter)).match
   if (!match) throw new ExecutionFailure('TABLE_NOT_FOUND')
   return Object.fromEntries(c.columns.map(({ alias }, i) => [alias, match[i]!]))
 }

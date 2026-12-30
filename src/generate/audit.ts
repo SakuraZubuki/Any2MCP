@@ -13,7 +13,7 @@ export type Graph = z.infer<typeof workflowDefinition>
 type Trace = { completed: string[]; active?: string }
 
 // A mismatched public result implicates a chain, not necessarily its final operation.
-function lineage(graph: Graph, fields: string[]) {
+export function lineage(graph: Graph, fields: string[]) {
   const ids = new Set<string>()
   function add(ref: string) {
     const id = ref.split('.')[0]!

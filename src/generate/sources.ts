@@ -13,9 +13,13 @@ export type Grants = Policy & {
   confirmWidget?: boolean
   confirmRead?: boolean
 }
-export async function prepareSources(directory: string, project: Project, policy: Grants) {
+export function declarationKey({ from: _, ...source }: Project['sources'][number]) {
+  // Local to one invocation. Task wiring is still checked independently.
+  return JSON.stringify(source)
+}
+export function requireReadOnly(policy: Grants, samples = true) {
   if (
-    !policy.confirmSamples ||
+    (samples && !policy.confirmSamples) ||
     policy.allowWrite.length ||
     policy.writeJournal !== undefined ||
     policy.workflow?.length ||
@@ -24,6 +28,14 @@ export async function prepareSources(directory: string, project: Project, policy
     policy.readback?.length
   )
     throw new Error('GENERATE_REQUIRES_READ_ONLY_BASE')
+}
+export async function prepareSources(
+  directory: string,
+  project: Project,
+  policy: Grants,
+  shared?: Map<string, Capability>,
+) {
+  requireReadOnly(policy)
   if (!project.sources.length) {
     if (!policy.discover) throw new Error('GENERATE_DISCOVERY_REQUIRES_CONSENT')
     const { authorize, scope } = await resolveGrants(policy)
@@ -70,17 +82,18 @@ export async function prepareSources(directory: string, project: Project, policy
   }
   return async () => {
     for (const source of project.sources) {
-      if (source.kind === 'json')
-        tools.push(
-          learned({ name: source.name, ...(await learnJson(source.url, source.examples)).spec }),
-        )
-      if (source.kind === 'widget')
-        tools.push(
-          learned({
-            name: source.name,
-            ...(await discoverWidget(source.url, { examples: source.examples })),
-          }),
-        )
+      if (source.kind !== 'json' && source.kind !== 'widget') continue
+      const key = declarationKey(source)
+      const result =
+        shared?.get(key) ??
+        learned({
+          name: source.name,
+          ...(source.kind === 'json'
+            ? (await learnJson(source.url, source.examples)).spec
+            : await discoverWidget(source.url, { examples: source.examples })),
+        })
+      shared?.set(key, result)
+      tools.push(result)
     }
     const approved = authorize(tools, names)
     const fields = new Set(Object.keys(project.examples[0]!.input).map((k) => 'input.' + k))

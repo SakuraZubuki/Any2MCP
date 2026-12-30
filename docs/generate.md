@@ -60,7 +60,7 @@ node dist/cli.js verify examples/generate/review.json --project \
   --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$PIN" --allow-pack sort --allow-pack wc
 ```
 
-只给一个项目文件时，任务直接位于输出目录。一次提供 2 至 16 份文件时，每项位于独立的同名子目录，另有汇总 `mcp.json` 和 `report.json`。先检查全批授权，再逐项推断和复验。任意一项失败都不会发布目标目录。已执行过的只读测试请求无法撤回。
+只给一个项目文件时，任务直接位于输出目录。一次提供 2 至 16 份文件时，每项位于独立的同名子目录，另有分服务配置 `mcp.json`、统一入口 `gateway.json` 及包含整包摘要和任务依赖的 `report.json`。相同的内嵌 JSON 或网页控件示范可在同批次复用学习结果。见[统一入口与整包复验](portfolio.md)。先检查全批授权，再逐项推断和复验。任意一项失败都不会发布目标目录。已执行过的只读测试请求无法撤回。
 
 ## 直接从两种软件学习
 

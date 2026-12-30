@@ -1,3 +1,5 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promisify } from 'node:util'
 import { warehouse } from '../examples/json/warehouse.mjs'
 import { catalogue } from '../examples/spec/catalogue.mjs'
@@ -206,6 +208,28 @@ try {
   const { any2mcp_rank_scores: deployment, any2mcp_review_list: second } = JSON.parse(
     await readFile(join(temp, 'ranked/mcp.json'), 'utf8'),
   ).mcpServers
+  const gateway = JSON.parse(await readFile(join(temp, 'ranked/gateway.json'), 'utf8')).mcpServers
+    .any2mcp
+  assert.ok(gateway.args.includes(batch.pin))
+  const peer = new Client({ name: 'package-check', version: '1' })
+  try {
+    await peer.connect(new StdioClientTransport({ ...gateway, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await peer.listTools()).tools.map((t) => t.name),
+      ['rank_scores', 'review_list'],
+    )
+    const result = await peer.callTool({
+      name: 'review_list',
+      arguments: { items: 'sky\nlake\nsky' },
+    })
+    assert.deepEqual(result.structuredContent, { clean: 'lake\nsky\n', entries: '2', bytes: '9' })
+    assert.equal(
+      (await peer.callTool({ name: 'sort_unique', arguments: { text: 'A' } })).isError,
+      true,
+    )
+  } finally {
+    await peer.close()
+  }
   assert.ok(!second.args.includes('cut'))
   assert.deepEqual(
     request(

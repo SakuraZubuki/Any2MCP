@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Any2MCP · 本机任务与回放</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #172e36;
+      --muted: #52676b;
+      --paper: #f5f6f3;
+      --green: #09614d;
+      --line: #d8dfdc;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: system-ui, 'PingFang SC', sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    main,
+    header > div,
+    footer {
+      width: min(1120px, 92%);
+      margin: auto;
+    }
+    header {
+      background: var(--ink);
+      color: white;
+    }
+    header > div,
+    section,
+    footer,
+    .bar,
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    header > div {
+      min-height: 72px;
+      padding: 14px 0;
+    }
+    header b {
+      letter-spacing: -1px;
+      font-size: 22px;
+    }
+    header b:before {
+      content: '';
+      display: inline-block;
+      width: 11px;
+      height: 18px;
+      border: 3px solid #9ee8b5;
+      border-width: 0 5px;
+      transform: skew(-25deg);
+      margin: 0 13px 0 4px;
+      vertical-align: -1px;
+    }
+    header a {
+      color: #b5f0ce;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(30px, 4.2vw, 44px);
+      letter-spacing: -0.045em;
+      line-height: 1.3;
+    }
+    h2 {
+      font-size: 25px;
+      letter-spacing: -0.03em;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p,
+    small,
+    footer {
+      color: var(--muted);
+    }
+    p {
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    small {
+      font-size: 13px;
+    }
+    section {
+      padding: 38px 0 28px;
+    }
+    code,
+    kbd,
+    pre {
+      font: 13px/1.65 var(--mono);
+    }
+    code {
+      overflow-wrap: anywhere;
+    }
+    .metric {
+      font-size: 14px;
+      color: var(--green);
+      font-weight: 550;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .metric b {
+      font: 600 25px var(--mono);
+      margin-right: 6px;
+    }
+    #desk {
+      display: grid;
+      grid-template-columns: 255px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+    nav {
+      display: grid;
+      gap: 7px;
+    }
+    button {
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #cc853a;
+      outline-offset: 3px;
+    }
+    button:hover {
+      border-color: var(--green);
+    }
+    nav button {
+      padding: 14px 18px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    nav button code {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 4px;
+      font-weight: 400;
+    }
+    button[aria-pressed='true'] {
+      color: white;
+      background: var(--green);
+      border-color: var(--green);
+    }
+    button[aria-pressed='true'] code {
+      color: #d5efe2;
+    }
+    article {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: clamp(16px, 3vw, 32px);
+      min-width: 0;
+    }
+    #mode,
+    .pass {
+      font-size: 13px;
+      color: var(--green);
+      font-weight: 600;
+    }
+    #mode {
+      border-radius: 6px;
+      padding: 5px 10px;
+      background: #edf6ef;
+    }
+    #steps {
+      padding: 12px 0 16px;
+      list-style: none;
+      margin: 0;
+      display: grid;
+      gap: 6px;
+    }
+    li {
+      display: grid;
+      grid-template-columns: 26px minmax(120px, 1fr) 2fr;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 0;
+    }
+    li + li {
+      border-top: 1px dashed var(--line);
+    }
+    li > span {
+      font: 12px var(--mono);
+      color: var(--muted);
+    }
+    li code:last-child {
+      color: var(--green);
+      font-size: 12px;
+    }
+    #examples {
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+    }
+    .pager {
+      gap: 8px;
+    }
+    .pager button {
+      padding: 3px 10px;
+      border-radius: 6px;
+      line-height: 1.5;
+    }
+    #number {
+      font: 13px var(--mono);
+      min-width: 60px;
+      text-align: center;
+    }
+    #io {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0 12px;
+    }
+    #io > div {
+      background: #f2f5f5;
+      border-radius: 8px;
+      padding: 13px 16px;
+    }
+    #io > div + div {
+      background: #edf6ef;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-height: 73px;
+      margin: 6px 0 0;
+    }
+    details {
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      margin-top: 20px;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    details code {
+      display: block;
+      margin-top: 8px;
+    }
+    a {
+      color: var(--green);
+      text-underline-offset: 4px;
+    }
+    footer {
+      font-size: 13px;
+      padding: 20px 0 36px;
+      align-items: baseline;
+    }
+    footer span {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 790px) {
+      #desk {
+        display: block;
+      }
+      nav {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-bottom: 15px;
+      }
+      nav button {
+        padding: 11px;
+      }
+      nav button code {
+        font-size: 11px;
+      }
+      #io {
+        grid-template-columns: 1fr;
+      }
+      section {
+        padding: 22px 0;
+      }
+      li {
+        grid-template-columns: 22px minmax(0, 1fr);
+        gap: 3px;
+      }
+      li code:last-child {
+        grid-column: 2;
+      }
+      header > div {
+        min-height: 60px;
+      }
+      header a,
+      .metric {
+        font-size: 13px;
+      }
+      .metric {
+        gap: 13px;
+      }
+      .metric b {
+        font-size: 20px;
+      }
+    }
+  </style>
+  <header>
+    <div><b>Any2MCP</b><a href="bundle/gateway.json">查看统一 MCP 配置 ↗</a></div>
+  </header>
+  <main>
+    <section>
+      <div>
+        <h1>本机任务回放</h1>
+        <p>从示范学习流程，使用新输入逐项核对。页面只展示已完成的调用。</p>
+      </div>
+      <div class="metric" id="metrics"></div>
+    </section>
+    <div id="desk">
+      <nav id="menu" aria-label="选择任务"></nav>
+      <article>
+        <div class="bar">
+          <h2 id="name"></h2>
+          <span id="mode"></span>
+        </div>
+        <p id="subtitle"></p>
+        <ol id="steps"></ol>
+        <div id="examples">
+          <div class="bar">
+            <h3>新输入回放</h3>
+            <div class="pager">
+              <button id="back" aria-label="上一条">←</button><span id="number"></span
+              ><button id="next" aria-label="下一条">→</button>
+            </div>
+          </div>
+          <div id="io" aria-live="polite">
+            <div>
+              <small>输入参数</small>
+              <pre id="input"></pre>
+            </div>
+            <div>
+              <small>返回值</small>
+              <pre id="output"></pre>
+            </div>
+          </div>
+          <div class="bar">
+            <span class="pass">✓ 实际返回值与预期一致</span><a id="config">查看单项配置 ↗</a>
+          </div>
+        </div>
+        <details>
+          <summary>任务摘要与依赖</summary>
+          <code id="digest"></code>
+          <p id="shared"></p>
+        </details>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <div>本机只读 · 使用合成数据 · 未更改客户端设置</div>
+    <span
+      ><a href="bundle/report.json">生成报告</a><a href="check.json">复验报告</a
+      ><a href="replays.json">全部回放</a></span
+    >
+  </footer>
+  <script type="application/json" id="data">
+    @@DATA@@
+  </script>
+  <script>
+    const el = (id) => document.getElementById(id)
+    const { report, results, verified } = JSON.parse(el('data').textContent)
+    const copy = {
+      locate_book: ['馆藏定位', '按编号从 SQLite 提取书名与展厅代码，再查 TSV 获取馆名。'],
+      book_title: ['图书查名', '从已核对的单表 SQLite 快照按编号提取书名。'],
+      review_list: ['清单核对', '先按行排序去重，再分别核算条目数量与 UTF-8 字节数。'],
+      part_codes: ['零件编号整理', '示范让 Vim 学会先转小写，再对各行排序去重。'],
+      rank_scores: ['数值排序', '从制表符分隔的记录中选出第二列，按数值升序排列。'],
+      simplify_chinese: ['中文简化', '根据样例选定简化方向。存在一字多义时请核对语境。'],
+    }
+    function item(tag, text) {
+      const child = document.createElement(tag)
+      child.textContent = text
+      return child
+    }
+    for (const [label, n] of [
+      ['任务', report.tasks.length],
+      ['示例复验', verified],
+      ['新输入', results.length],
+    ]) {
+      const node = item('span', label)
+      node.prepend(item('b', n))
+      el('metrics').append(node)
+    }
+    const buttons = new Map()
+    let rows = [],
+      current = 0
+    const count = (i) => String(i).padStart(2, '0')
+    function display(offset) {
+      current = (current + offset + rows.length) % rows.length
+      el('number').textContent = count(current + 1) + ' / ' + count(rows.length)
+      for (const k of ['input', 'output'])
+        el(k).textContent = JSON.stringify(rows[current][k], null, 2)
+    }
+    function select(name) {
+      const t = report.tasks.find((t) => t.name === name)
+      for (const [k, b] of buttons) b.setAttribute('aria-pressed', String(k === name))
+      el('name').textContent = copy[name][0]
+      el('subtitle').textContent = copy[name][1]
+      el('mode').textContent = t.roles ? Object.keys(t.roles).length + ' 个协作角色' : '独立任务'
+      el('steps').replaceChildren(
+        ...t.plan.steps.map((s, i) => {
+          const li = document.createElement('li')
+          const args = Object.entries(s.args)
+            .map(([k, v]) => k + ' ← ' + (typeof v === 'string' ? v : JSON.stringify(v.constant)))
+            .join(' · ')
+          li.append(item('span', count(i + 1)), item('code', s.tool), item('code', args))
+          return li
+        }),
+      )
+      el('digest').textContent = t.pin
+      const used = report.dependencies.filter((d) => d.tasks.includes(name) && d.tasks.length > 1)
+      el('shared').textContent = used.length
+        ? used.map((d) => d.name + ' 由 ' + d.tasks.join('、') + ' 共用').join('。')
+        : '各步骤均由本项任务单独使用。'
+      el('config').href = 'bundle/' + name + '/mcp.json'
+      current = 0
+      rows = results.filter((r) => r.name === name)
+      display(0)
+    }
+    for (const [key, [label]] of Object.entries(copy)) {
+      const b = item('button', label)
+      b.append(item('code', key))
+      b.onclick = () => select(key)
+      buttons.set(key, b)
+      el('menu').append(b)
+    }
+    el('back').onclick = () => display(-1)
+    el('next').onclick = () => display(1)
+    select('locate_book')
+  </script>
+</html>

@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, rm, lstat } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { saveTool } from '../capability.js'
-import { withClient, type transportOptions } from '../client.js'
-import { deploy, save } from './deploy.js'
+import { withClient } from '../client.js'
+import { deploy } from './deploy.js'
+import { writeBatch, type Servers } from './batch.js'
+import type { Capability } from '../capability.js'
 import { publish } from '../publish.js'
 import { infer } from './infer.js'
 import { readProject, type Project } from './project.js'
@@ -54,11 +56,13 @@ export async function generate(
   try {
     // Check grants for the whole batch first. Search candidates, verification
     // sessions, published catalogs and client privileges stay per task.
+    const shared = new Map<string, Capability>()
     const prepared = []
-    for (const project of projects) prepared.push(await prepareSources(directory, project, policy))
+    for (const project of projects)
+      prepared.push(await prepareSources(directory, project, policy, shared))
     const stage = join(temp, 'bundle')
     const reports = []
-    const servers: Record<string, ReturnType<typeof transportOptions>> = {}
+    const servers: Servers = {}
     for (const [i, project] of projects.entries()) {
       const folder = batch ? project.name : ''
       const { config, report } = await compileBundle(
@@ -71,12 +75,9 @@ export async function generate(
       servers['any2mcp_' + project.name] = config
       reports.push(report)
     }
-    if (batch) {
-      await save(join(stage, 'mcp.json'), { mcpServers: servers })
-      await save(join(stage, 'report.json'), { version: 1, tasks: reports })
-    }
+    const result = batch ? await writeBatch(stage, dest, policy, servers, reports, {}) : reports[0]!
     await publish(stage, dest)
-    return batch ? { version: 1, tasks: reports } : reports[0]!
+    return result
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

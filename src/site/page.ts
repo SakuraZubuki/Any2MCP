@@ -61,6 +61,19 @@ export async function withDocument<T>(
     }
     await page.goto(url, { waitUntil: 'load', timeout: 5000 })
     check()
+    const problem = await page.evaluate(() => {
+      if (document.querySelector('base,meta[http-equiv="refresh" i],iframe,frame,object,embed'))
+        return 'SITE_NAVIGATION'
+      if (
+        document.querySelector('link[rel~="stylesheet" i]') ||
+        Array.from(document.styleSheets).some((sheet) =>
+          Array.from(sheet.cssRules).some((rule) => rule instanceof CSSImportRule),
+        )
+      )
+        return 'SITE_STYLESHEET'
+      return null
+    })
+    if (problem) throw new SiteFailure(problem)
     const result = await read(page)
     check()
     return result
@@ -96,15 +109,6 @@ export function inventory() {
     }
     return true
   }
-  if (document.querySelector('base,meta[http-equiv="refresh" i],iframe,frame,object,embed'))
-    return { error: 'SITE_NAVIGATION' as const }
-  if (
-    document.querySelector('link[rel~="stylesheet" i]') ||
-    Array.from(document.styleSheets).some((sheet) =>
-      Array.from(sheet.cssRules).some((rule) => rule instanceof CSSImportRule),
-    )
-  )
-    return { error: 'SITE_STYLESHEET' as const }
   const tables = Array.from(document.querySelectorAll('table')).filter(
     (t) => !t.parentElement?.closest('table') && visible(t),
   )

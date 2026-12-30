@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -47,6 +47,11 @@
     "refresh": "npm run build && node examples/refresh.mjs",
     "dispatch": "npm run build && node examples/dispatch.mjs",
     "benchmark:discover": "npm run build && node examples/benchmark-discover.mjs",
+    "workbench": "npm run build && node examples/workbench/demo.mjs",
+    "portfolio": "npm run build && node examples/portfolio.mjs",
+    "cards": "npm run build && node examples/cards/demo.mjs",
+    "sqlite": "npm run build && node examples/sqlite/demo.mjs",
+    "vim-chain": "npm run build && node examples/vim-chain/demo.mjs",
     "profiles": "npm run build && node examples/profiles/export.mjs"
   },
   "dependencies": {

@@ -1,201 +1,268 @@
-import { lstat, readFile, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { resolve, dirname, basename, join, relative, sep, isAbsolute } from 'node:path'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
-import { loadTools, saveTool, type Capability } from '../capability.js'
-import { isWrite } from '../catalog.js'
+import { saveTool, type Capability } from '../capability.js'
 import { publish } from '../publish.js'
 import { draftTeam } from '../team/contract.js'
-import { workflowDefinition } from '../workflows/index.js'
 import { reviewCatalogs } from '../maintenance/compare.js'
-import { readProject, type Project } from './project.js'
-import { prepareSources, type Grants } from './sources.js'
+import { declarationKey, prepareSources, type Grants } from './sources.js'
 import { deploy, save } from './deploy.js'
-import { audit } from './audit.js'
+import { audit, lineage } from './audit.js'
+import { writeBatch, type Servers } from './batch.js'
+import {
+  compatible,
+  destination,
+  inspect,
+  snapshot,
+  type Inspection,
+  type Task,
+} from './inspect.js'
+import { rebind } from './rebind.js'
 
-async function destination(root: string, out: string) {
-  const parent = await realpath(dirname(resolve(out)))
-  const target = join(parent, basename(resolve(out)))
-  const rel = relative(root, target)
-  if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
-    throw new Error('REFRESH_OVERLAP')
-  if (
-    await lstat(target).catch((e) => {
-      if (e.code !== 'ENOENT') throw e
-      return null
+type Check = Awaited<ReturnType<typeof audit>>
+type Round = { relearned: string[]; verification: Check['summary']; interrupted: string[] }
+type State = Task & { initial: Check; check: Check; current: Capability[]; rounds: Round[] }
+type Updates = Map<string, Capability>
+type Options = Grants & { restore?: boolean; replaceDataset?: string[] }
+
+async function diagnose({ tasks, grants }: Inspection) {
+  const states: State[] = []
+  for (const task of tasks) {
+    const { graph, tools, team } = task.original
+    const initial = await audit(task.project, graph, team, task.directory, {
+      ...grants.scope(tools),
+      pin: task.pin,
     })
-  )
-    throw new Error('REFRESH_DESTINATION_EXISTS')
-  return { parent, target }
+    states.push({ ...task, initial, check: initial, current: tools, rounds: [] })
+  }
+  return states
 }
 
-async function snapshot(root: string, project: Project) {
-  const file = join(root, project.name + '.json')
-  if (!(await lstat(file)).isFile() || !(await lstat(join(root, 'tools'))).isDirectory())
-    throw new Error('REFRESH_BUNDLE')
-  const raw = await readFile(file, 'utf8')
-  let doc
-  try {
-    doc = JSON.parse(raw, (k, v) => {
-      if (k === '__proto__') throw new Error()
-      return v
-    })
-  } catch {
-    throw new Error('REFRESH_BUNDLE')
-  }
-  const team = !!doc && typeof doc === 'object' && Object.hasOwn(doc, 'workflow')
-  const parsed = workflowDefinition.safeParse(team ? doc.workflow : doc)
-  if (!parsed.success) throw new Error('REFRESH_GRAPH')
-  const graph = parsed.data
-  const tools = await loadTools(join(root, 'tools'))
-  const steps = graph.steps
-  if (
-    steps.length > 4 ||
-    steps.length !== tools.length ||
-    steps.some((s) => s.write || s.id !== s.tool) ||
-    tools.some(isWrite)
-  )
-    throw new Error('REFRESH_READ_ONLY')
-  // Confirm the exact source identities and any current handoff restrictions.
-  for (const t of tools) {
-    const source = project.sources.length
-      ? project.sources.find((s) => s.name === t.name)
-      : { kind: 'catalog' as const, name: t.name, from: undefined }
-    const step = steps.find((s) => s.tool === t.name)
-    if (
-      !source ||
-      !step ||
-      Object.values(step.args).some(
-        (ref) => typeof ref === 'string' && source.from && !source.from.includes(ref),
+// Only an exact capability revision can be shared across task directories.
+// A mismatched result implicates a path but does not prove a particular fault.
+function impact(states: State[], updates: Updates) {
+  const impacted = new Map<
+    string,
+    {
+      tool: string
+      fingerprint: string
+      interrupted: string[]
+      mismatched: string[]
+      snapshot: boolean
+    }
+  >()
+  for (const { name, original, initial, rounds } of states)
+    for (const t of original.tools) {
+      const fingerprint = t.evidence.fingerprint
+      const row = impacted.get(fingerprint) ?? {
+        tool: t.name,
+        fingerprint,
+        interrupted: [],
+        mismatched: [],
+        snapshot: updates.has(fingerprint),
+      }
+      if (
+        initial.interrupted.includes(t.name) ||
+        rounds.some((r) => r.interrupted.includes(t.name))
       )
-    )
-      throw new Error('REFRESH_SCOPE')
-    if (source.kind === 'catalog') continue
+        row.interrupted.push(name)
+      if (initial.cases.some((c) => c.contributors?.includes(t.name))) row.mismatched.push(name)
+      if (row.snapshot || row.interrupted.length || row.mismatched.length)
+        impacted.set(fingerprint, row)
+    }
+  return [...impacted.values()].map((item) => ({
+    ...item,
+    consumers: states.flatMap(({ name, original }) => {
+      if (!original.tools.some((t) => t.evidence.fingerprint === item.fingerprint)) return []
+      const outputs = Object.keys(original.graph.outputs).filter((field) =>
+        lineage(original.graph, [field]).includes(item.tool),
+      )
+      return [{ name, outputs }]
+    }),
+  }))
+}
+
+function interrupted(states: State[]) {
+  const failed = new Set<string>()
+  for (const { original, check } of states) {
+    if (check.ok) continue
     if (
-      source.kind !== t.contract.provider ||
-      ('url' in source && source.url !== t.origin + t.path) ||
-      (source.kind === 'spec' && source.origin !== t.origin) ||
-      ('operation' in source &&
-        (!('operation' in t.contract) || source.operation !== t.contract.operation))
+      !check.interrupted.length ||
+      check.cases.some((c) => c.status !== 'passed' && !c.interruptedAt)
     )
-      throw new Error('REFRESH_SOURCE')
+      throw new Error('REFRESH_REVIEW_RESULT')
+    for (const id of check.interrupted)
+      failed.add(original.tools.find((t) => t.name === id)!.evidence.fingerprint)
   }
-  if (!same(doc, team ? draftTeam(file, graph, tools) : graph)) throw new Error('REFRESH_GRAPH')
-  return { raw, graph, tools, team }
+  return failed
 }
 
-function compatible(old: Capability, fresh: Capability) {
-  const a = old.contract,
-    b = fresh.contract
-  if (
-    old.name !== fresh.name ||
-    old.origin !== fresh.origin ||
-    old.path !== fresh.path ||
-    a.provider !== b.provider ||
-    !('outputs' in a) ||
-    !('outputs' in b) ||
-    !same(a.inputs, b.inputs) ||
-    !same(a.outputs, b.outputs)
-  )
-    return false
-  if (a.provider === 'json' && b.provider === 'json')
-    return same(a.query, b.query) && same(a.pagination, b.pagination)
-  if (a.provider === 'spec' && b.provider === 'spec')
-    return a.route === b.route && same(a.parameters, b.parameters)
-  if (a.provider === 'graphql' && b.provider === 'graphql')
-    return a.operation === b.operation && same(a.parameters, b.parameters)
-  return a.provider === 'widget'
+async function relearn(states: State[], failed: Set<string>, base: Grants, changes: Updates) {
+  const pending = []
+  for (const fingerprint of failed) {
+    if (changes.has(fingerprint)) throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
+    let declaration: string | undefined
+    for (const state of states) {
+      const old = state.original.tools.find((t) => t.evidence.fingerprint === fingerprint)
+      if (!old) continue
+      const source = state.project.sources.find((s) => s.name === old.name)
+      if (!source || source.kind === 'catalog') throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
+      const key = declarationKey(source)
+      if (declaration !== undefined) {
+        if (key !== declaration) throw new Error('REFRESH_CONFLICTING_EVIDENCE')
+        continue
+      }
+      declaration = key
+      const { from, ...spec } = source
+      const learn = await prepareSources(
+        join(state.directory, 'tools'),
+        { ...state.project, sources: [spec] },
+        { ...base, only: [old.name] },
+      )
+      pending.push({ old, learn })
+    }
+  }
+  const updates: Updates = new Map()
+  for (const { old, learn } of pending) {
+    const [fresh] = (await learn()).approved
+    if (!fresh || !compatible(old, fresh)) throw new Error('REFRESH_INTERFACE_CHANGED')
+    if (old.evidence.fingerprint === fresh.evidence.fingerprint)
+      throw new Error('REFRESH_NO_CHANGE')
+    updates.set(old.evidence.fingerprint, fresh)
+  }
+  return updates
 }
 
-export async function refresh(file: string, bundle: string, policy: Grants, out?: string) {
-  if (!policy.pin || !/^[0-9a-f]{64}$/.test(policy.pin)) throw new Error('REFRESH_REQUIRES_PIN')
+async function apply(states: State[], updates: Updates, checked: Inspection, root: string) {
+  for (const state of states) {
+    const { graph, team, tools } = state.original
+    const affected = tools.filter((t) => updates.has(t.evidence.fingerprint)).map((t) => t.name)
+    if (!affected.length) continue
+    const round = join(root, state.folder)
+    const current = state.current.map((t) => updates.get(t.evidence.fingerprint) ?? t)
+    const doc = team ? draftTeam(state.name + '.json', graph, current) : graph
+    if (!same(doc, JSON.parse(state.original.raw))) throw new Error('REFRESH_HANDOFF_CHANGED')
+    for (const tool of current) await saveTool(join(round, 'tools'), tool)
+    await save(join(round, state.name + '.json'), doc)
+    const check = await audit(state.project, graph, team, round, {
+      ...checked.grants.scope(current),
+      pin: undefined,
+    })
+    state.current = current
+    state.check = check
+    state.rounds.push({
+      relearned: affected,
+      verification: check.summary,
+      interrupted: check.interrupted,
+    })
+  }
+}
+
+function diagnosis({ name, pin, initial }: State) {
+  return { name, previous: pin, diagnosis: initial }
+}
+function evidence(state: State) {
+  const diff = reviewCatalogs(state.original.tools, state.current)
+  return {
+    ...diagnosis(state),
+    rounds: state.rounds,
+    review: diff.review,
+    changes: diff.tools.map((t) => ({
+      name: t.name,
+      status: t.status,
+      risks: t.risks,
+      fields: t.changes.map((c) => c.field),
+    })),
+  }
+}
+
+export async function refresh(
+  file: string | string[],
+  bundle: string,
+  policy: Options,
+  out?: string,
+) {
+  const files = Array.isArray(file) ? file : [file]
+  const pairs = policy.replaceDataset ?? []
+  if ((policy.restore || pairs.length) && !out) throw new Error('REFRESH_REQUIRES_OUTPUT')
+  if (policy.restore && pairs.length) throw new Error('REFRESH_RESTORE_CONFLICT')
   const root = await realpath(bundle)
   const dest = out !== undefined ? await destination(root, out) : undefined
-  const project = await readProject(file)
-  const original = await snapshot(root, project)
-  const { graph, tools, team } = original
-  const base = { ...policy, pin: undefined }
-  const baseTools = join(root, 'tools')
-  // Never read command lines, authorization or file paths from a saved MCP config.
-  const grants = await prepareSources(
-    baseTools,
-    { ...project, sources: tools.map((t) => ({ kind: 'catalog', name: t.name })) },
-    base,
-  )
-  const { approved, scope } = await grants()
-  if (!same(approved, tools)) throw new Error('REFRESH_SOURCE_CHANGED')
-  const initial = await audit(project, graph, team, root, { ...scope(tools), pin: policy.pin })
-  const diagnosis = { name: project.name, previous: policy.pin, diagnosis: initial }
-  if (initial.ok) return { status: 'healthy', ...diagnosis }
-  if (!dest) return { status: 'drift', ...diagnosis }
+  const checked = await inspect(files, root, policy)
+  const { batch, pin, base, grants } = checked
+  const replacements = await rebind(checked, pairs)
+  const states = await diagnose(checked)
+  const affected = impact(states, replacements)
+  const healthy = states.every((s) => s.initial.ok)
+  if (policy.restore && !healthy) throw new Error('REFRESH_RESTORE_FAILED')
+  if (!dest || (healthy && !policy.restore && !replacements.size)) {
+    const status = healthy ? 'healthy' : 'drift'
+    return batch
+      ? { status, previous: pin, impact: affected, tasks: states.map(diagnosis) }
+      : { status, ...diagnosis(states[0]!) }
+  }
+
   const stage = await mkdtemp(join(dest.parent, '.any2mcp-refresh-'))
   try {
-    let check = initial,
-      current = tools
-    const changed = new Set<string>()
-    const rounds = []
-    while (!check.ok) {
-      // Relearn an interrupted read at most once. A wrong business answer alone
-      // is not evidence that its producing step is at fault.
-      if (
-        !check.interrupted.length ||
-        check.cases.some((c) => c.status !== 'passed' && !c.interruptedAt)
-      )
-        throw new Error('REFRESH_REVIEW_RESULT')
-      for (const id of check.interrupted) {
-        const s = project.sources.find((x) => x.name === id)
-        if (!s || s.kind === 'catalog' || changed.has(id))
-          throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
-        changed.add(id)
-      }
-      const sources = project.sources
-        .filter((s) => check.interrupted.includes(s.name))
-        .map(({ from, ...s }) => s)
-      const learn = await prepareSources(
-        baseTools,
-        { ...project, sources },
-        { ...base, only: sources.map((s) => s.name) },
-      )
-      const replacements = (await learn()).approved
-      current = current.map((t) => {
-        const update = replacements.find((r) => r.name === t.name)
-        if (!update) return t
-        if (!compatible(t, update)) throw new Error('REFRESH_INTERFACE_CHANGED')
-        if (t.evidence.fingerprint === update.evidence.fingerprint)
-          throw new Error('REFRESH_NO_CHANGE')
-        return update
-      })
-      const round = join(stage, 'round-' + rounds.length)
-      for (const tool of current) await saveTool(join(round, 'tools'), tool)
-      await save(
-        join(round, project.name + '.json'),
-        team ? draftTeam(project.name + '.json', graph, current) : graph,
-      )
-      check = await audit(project, graph, team, round, { ...scope(current), pin: undefined })
-      rounds.push({
-        relearned: sources.map((s) => s.name),
-        verification: check.summary,
-        interrupted: check.interrupted,
-      })
-    }
-    const diff = reviewCatalogs(tools, current)
-    const evidence = {
-      ...diagnosis,
-      rounds,
-      review: diff.review,
-      changes: diff.tools.map((t) => ({
-        name: t.name,
-        status: t.status,
-        risks: t.risks,
-        fields: t.changes.map((c) => c.field),
-      })),
+    // Never fix business mismatches by adjusting the expected results.
+    // Snapshot rotation and automatic interface repairs are separate approvals.
+    if (replacements.size && !healthy) throw new Error('REFRESH_SNAPSHOT_BASELINE')
+    const changes: Updates = new Map()
+    let failed = interrupted(states)
+    while (failed.size || (!changes.size && replacements.size)) {
+      const next = replacements.size ? replacements : await relearn(states, failed, base, changes)
+      if (!next.size || [...next.keys()].some((id) => changes.has(id)))
+        throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
+      await apply(states, next, checked, join(stage, 'round-' + changes.size))
+      for (const [id, t] of next) changes.set(id, t)
+      failed = interrupted(states)
     }
     const pending = join(stage, 'candidate')
-    const { report } = await deploy(project, graph, current, scope(current), pending, dest.target, {
-      maintenance: evidence,
-    })
-    if (!same(await snapshot(root, project), original)) throw new Error('REFRESH_SOURCE_CHANGED')
+    const reports = []
+    const servers: Servers = {}
+    for (const state of states) {
+      const { folder, project, original, current } = state
+      const { report, config } = await deploy(
+        project,
+        original.graph,
+        current,
+        grants.scope(current),
+        join(pending, folder),
+        join(dest.target, folder),
+        { maintenance: evidence(state) },
+      )
+      if (same(current, original.tools) && state.pin !== report.pin)
+        throw new Error('REFRESH_REVISION_CHANGED')
+      reports.push(report)
+      servers['any2mcp_' + state.name] = config
+    }
+    const status = policy.restore ? 'restored' : 'refreshed'
+    const result = batch
+      ? await writeBatch(pending, dest.target, base, servers, reports, {
+          maintenance: {
+            previous: pin,
+            action: status,
+            impact: impact(states, replacements),
+            revisions: [...changes].map(([previous, t]) => ({
+              name: t.name,
+              previous,
+              current: t.evidence.fingerprint,
+            })),
+          },
+        })
+      : reports[0]!
+    if (policy.restore && result.pin !== pin) throw new Error('REFRESH_REVISION_CHANGED')
+    for (const state of states) {
+      if (!same(await snapshot(state.directory, state.project), state.original))
+        throw new Error('REFRESH_SOURCE_CHANGED')
+    }
+    if (grants.datasets.size) {
+      const { loadDatasets } = await import('../dataset/index.js')
+      if (!same(await loadDatasets(base.allowDataset), grants.datasets))
+        throw new Error('REFRESH_SOURCE_CHANGED')
+    }
     await publish(pending, dest.target)
-    return { status: 'refreshed', ...report }
+    return { status, ...result }
   } finally {
     await rm(stage, { recursive: true, force: true })
   }

@@ -111,7 +111,7 @@ const sources = {
   pandoc: 'verified-conversion',
 } as const
 const limits = {
-  vim: 'Selected one fixed built-in text edit using temporary in-memory Vim buffers. Availability depends on the approved system Vim build.',
+  vim: 'Selected a fixed sequence of built-in text edits using temporary in-memory Vim buffers. Availability depends on the approved system Vim build.',
   dataset:
     'Exact lookup on one reviewed, content-bound local data file. Results are limited to the selected columns and the verified snapshot.',
   editor:

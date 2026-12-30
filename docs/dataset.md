@@ -2,6 +2,8 @@
 
 `learn-dataset` 从一份已审阅的本地数据文件生成只读 MCP 工具。调用方提供一个精确的 `key`，工具返回唯一匹配行中预先选择的列。适合非敏感的小型目录、时刻表或公开代码表。
 
+也支持可信的[单表 SQLite 离线快照](sqlite.md)。如果保留了旧表并且列结构没变，可[更新已有任务中的数据快照](portfolio.md)。
+
 ## 先运行演示
 
 在仓库根目录安装依赖后执行 `npm run dataset`。[示例](../examples/dataset/demo.mjs) 先查出包含逗号、引号和换行的中文导览备注，再执行[三个步骤](../examples/dataset/visit.json)组成的工作流。

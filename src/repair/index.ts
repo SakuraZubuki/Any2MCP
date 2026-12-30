@@ -76,7 +76,7 @@ function prepare(tools: Capability[], request: unknown, policy: Policy) {
     const tool = allowed.find((t) => t.name === name)
     if (!tool || !policy.only!.includes(name)) throw new RepairFailure('AUTHORIZATION')
     const contract = tool.contract
-    if (contract.provider !== 'table' && contract.provider !== 'search')
+    if ((contract.provider !== 'table' && contract.provider !== 'search') || 'cards' in contract)
       throw new RepairFailure('UNSUPPORTED_TOOL')
     if (url !== tool.origin + tool.path && !(tool.path === '/' && url === tool.origin))
       throw new RepairFailure('TARGET_CHANGED')

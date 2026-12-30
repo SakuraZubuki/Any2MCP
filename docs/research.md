@@ -10,6 +10,9 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
+| [W3C PROV-DM 5.2.2](https://www.w3.org/TR/prov-dm/#term-revision) 与 [W3C 表格数据模型](https://www.w3.org/TR/tabular-data-model/#tables) | 前者说明版本间的派生关系，后者强调列顺序的意义 | [多任务维护](portfolio.md)记录前版、依赖与验证证据。替换快照需复核规范化列名、次序和映射 |
+| [WHATWG 关联列表](https://html.spec.whatwg.org/multipage/grouping-content.html#the-dl-element) | `dt` 与 `dd` 可以组织成组的名称与值 | [卡片识别](cards.md)只接受每组一名一值且同级记录结构一致的子集 |
+| [Python sqlite3](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.deserialize) 和 [SQLite PRAGMA](https://www.sqlite.org/pragma.html#pragma_query_only) | 内存反序列化和只读检查 | [SQLite 适配器](sqlite.md)只接收受审离线字节，采用固定查询和长度限制 |
 | [W3C 表格教程](https://www.w3.org/WAI/tutorials/tables/) | 表头和标题描述行列关系 | 在可见表格中优先查找标识列，再检查实际唯一性。多种键均可行时报告歧义 |
 | [W3C PROV 数据模型](https://www.w3.org/TR/prov-dm/) | 显式区分实体、活动与派生关系 | 保留原版本摘要、步骤依赖、重学轮次和核验结果。这里使用本项目自己的 JSON 格式 |
 | [CSV Parse 同步 API](https://csv.js.org/parse/api/sync/) 与 [EPA AQS 计量单位表](https://aqs.epa.gov/aqsweb/documents/codetables/units.html) | 字符串解析及可对照的公开代码表 | 保留编号前导零和带换行的字段。按文件摘要授予精确读权限，运行时重新核对 |

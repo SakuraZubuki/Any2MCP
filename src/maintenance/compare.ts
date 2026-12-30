@@ -162,6 +162,7 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       break
     case 'table':
+      if ('cards' in c && c.cards) d['ui.cardsDigest'] = digest(c.cards)
       d['ui.columnsDigest'] = digest(c.columns)
       d['ui.headingsDigest'] = digest(c.headings ?? c.columns.map((i) => i.header))
       d['ui.captionDigest'] = digest(c.caption)
@@ -190,6 +191,10 @@ function details(tool: Capability | undefined): Detail {
       d['binary.bridgeDigest'] = c.bridgeDigest
       d['binary.version'] = c.version
       d['binary.operation'] = c.command
+      if (c.provider === 'vim' && c.chain) {
+        d['binary.secondOperation'] = c.chain.second
+        d['check.witnessDigest'] = c.chain.witnessDigest
+      }
       d['binary.commandsDigest'] = digest(c.available)
       d['evidence.candidates'] = c.candidates
       d['evidence.demonstrations'] = c.training + c.heldOut

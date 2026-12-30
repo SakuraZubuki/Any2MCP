@@ -1,0 +1,5 @@
+[
+  { "input": "Zulu\nalpha\nzulu\nBRAVO\nbravo", "output": "alpha\nbravo\nzulu" },
+  { "input": "Cloud\nLake\nCLOUD\nForest\nlake", "output": "cloud\nforest\nlake" },
+  { "input": "Tech\nMap\nTECH\nAI", "output": "ai\nmap\ntech" }
+]

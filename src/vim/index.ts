@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
-import { bridgeDigest, commands, withVim, type Command, type Environment } from './engine.js'
+import { search, replay, witness } from './search.js'
+import { bridgeDigest, commands, withVim, type Environment } from './engine.js'
 
 const sha = z.string().regex(/^[a-f0-9]{64}$/)
 const text = (min: 0 | 1) =>
@@ -33,17 +34,24 @@ export const vimContract = z
     programDigest: sha,
     bridgeDigest: sha,
     available: z.array(z.boolean()).length(commands.length),
-    candidates: z.int().min(1).max(commands.length),
+    candidates: z
+      .int()
+      .min(1)
+      .max(commands.length + commands.length ** 2),
     training: z.int().min(2).max(7),
     heldOut: z.literal(1),
     inputs: z.tuple([field(1)]),
     outputs: z.tuple([field(0)]),
+    chain: z.strictObject({ second: action, witnessDigest: sha }).optional(),
   })
-  .refine(
-    (c) =>
+  .refine((c) => {
+    const count = c.available.filter(Boolean).length
+    return (
       c.available[commands.indexOf(c.command)] &&
-      c.available.filter(Boolean).length === c.candidates,
-  )
+      (!c.chain || c.available[commands.indexOf(c.chain.second)]) &&
+      c.candidates === count + (c.chain ? count * count : 0)
+    )
+  })
 export type VimContract = z.infer<typeof vimContract>
 
 export function isVimIdentity(name: string, c: VimContract) {
@@ -53,6 +61,7 @@ export function describeVim(c: VimContract) {
   return (
     'Apply ' +
     action.parse(c.command) +
+    (c.chain ? ' then ' + action.parse(c.chain.second) : '') +
     ' in an isolated Vim buffer. Input and output are plain text with LF line breaks.'
   )
 }
@@ -61,37 +70,30 @@ function failure(err: unknown) {
   return err instanceof Error && /^VIM_[A-Z_]+$/.test(err.message) ? err.message : 'VIM_FAILED'
 }
 
-async function select(app: Environment, examples: z.infer<typeof samples>) {
+async function select(app: Environment, examples: z.infer<typeof samples>, maxSteps: number) {
   const training = examples.slice(0, -1)
-  let remaining = commands.filter((_, i) => app.available[i])
-  const candidates = remaining.length
-  for (const { input, output } of training) {
-    const kept: Command[] = []
-    for (const command of remaining) {
-      try {
-        if ((await app.apply(command, input)) === output) kept.push(command)
-      } catch (e) {
-        // A result beyond the public text bound cannot match a validated sample.
-        if (failure(e) !== 'VIM_OUTPUT') throw e
-      }
-    }
-    if (!kept.length) throw new Error('VIM_NO_MATCH')
-    remaining = kept
+  const selected = await search(app, training, maxSteps)
+  // Replay without the search cache. Holdouts never choose a route or resolve ties.
+  const last = examples.at(-1)!
+  if ((await replay(app, selected, last.input)) !== last.output)
+    throw new Error('VIM_HOLDOUT_FAILED')
+  const { command, second, candidates } = selected
+  return {
+    command,
+    candidates,
+    training: training.length,
+    heldOut: 1,
+    ...(second ? { chain: { second, witnessDigest: await witness(app, command, second) } } : {}),
   }
-  if (remaining.length !== 1) throw new Error('VIM_AMBIGUOUS')
-  // The final example is never available to resolve a tie.
-  const command = remaining[0]!,
-    last = examples.at(-1)!
-  if ((await app.apply(command, last.input)) !== last.output) throw new Error('VIM_HOLDOUT_FAILED')
-  return { command, candidates, training: training.length, heldOut: 1 }
 }
 
-export async function learnVim(name: string, raw: unknown) {
+export async function learnVim(name: string, raw: unknown, maxSteps = 1) {
+  if (maxSteps !== 1 && maxSteps !== 2) throw new Error('VIM_STEPS')
   const examples = samples.safeParse(raw)
   if (!identifier.safeParse(name).success || !examples.success) throw new Error('VIM_EXAMPLES')
   try {
     const contract = await withVim(async (app) => {
-      const selected = await select(app, examples.data)
+      const selected = await select(app, examples.data, maxSteps)
       return vimContract.parse({
         provider: 'vim',
         operation: name,
@@ -122,7 +124,11 @@ export async function runVim(
   if (!input.success) throw new ExecutionFailure('VIM_INPUT')
   if (c.bridgeDigest !== bridgeDigest) throw new ExecutionFailure('VIM_CHANGED')
   try {
-    const result = await withVim((app) => app.apply(c.command, input.data.text), c)
+    const result = await withVim(async (app) => {
+      if (c.chain && (await witness(app, c.command, c.chain.second)) !== c.chain.witnessDigest)
+        throw new Error('VIM_WITNESS_CHANGED')
+      return replay(app, { command: c.command, second: c.chain?.second }, input.data.text)
+    }, c)
     return { text: text(0).parse(result) }
   } catch (e) {
     throw new ExecutionFailure(failure(e))

@@ -4,7 +4,18 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.9 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.10 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 一次生成六个可调用的任务
+
+运行下面的命令，可以得到统一 MCP 配置、每个任务的独立配置和离线回放页。它使用本机命令、Vim、SQLite 及 TSV，包含清单去重与统计、数值排序、中文简化、零件编号整理和两种馆藏查询。需要兼容的本机程序，详见[依赖和输入示例](docs/portfolio.md)。
+
+```sh
+npm ci --ignore-scripts
+npm run workbench -- --out .any2mcp/workbench
+```
+
+打开 `.any2mcp/workbench/index.html` 查看 60 条新输入的回放。在 `bundle/gateway.json` 核对本机路径、授权和版本后，可用一个 MCP 服务访问六项任务。每次调用都会重新核对具体任务的版本，底层操作保持私有。仅需部分功能时可以单独取用各任务的配置。
 
 ## 运行演示
 
@@ -47,9 +58,10 @@ npm run profiles -- --out .any2mcp/profiles
 | --- | --- |
 | `npm run dispatch` | 从静态网页自动识别订单查询，联接 CSV 物料清单和真实 Vim，用 3 个角色生成 `packing_slip`。核对 10 个新订单，并检查源文件变化。需要浏览器和兼容的系统 Vim |
 | `npm run benchmark:discover -- --with-office` | 在本机可验证的命令中搜索一个能复现示例的操作，再用 20 组新输入测试。没有安装 LibreOffice 时省略 `-- --with-office` |
+| `npm run portfolio` | 三个任务共用 API 和本地快照。模拟接口升级，检查影响到的任务与输出，再更新运输表、恢复原版并核对结果。见[整包维护](docs/portfolio.md) |
 | `npm run refresh` | 模拟 API 投影变更和网页按钮移位，定位中断步骤，分别重新学习，复验新版本。原版本保持不变。见[升级与回归](docs/refresh.md) |
 
-也可以单独运行 `npm run site`、`npm run dataset` 或 `npm run vim`。这些演示只接触自建网站、合成样本和当前机器上明确支持的程序。`generate --discover` 的候选可以收到任务样例和中间数据，限于已审核、无副作用的操作与非敏感输入。
+也可以单独运行 `npm run site`、`npm run dataset` 或 `npm run vim`。`npm run cards`、`npm run sqlite` 和 `npm run vim-chain` 分别验证网页卡片、SQLite 离线导出和连续两步编辑。这些演示只接触自建网站、合成样本和当前机器上明确支持的程序。`generate --discover` 的候选可以收到任务样例和中间数据，限于已审核、无副作用的操作与非敏感输入。
 
 ## 从几组样例生成 MCP
 
@@ -227,9 +239,9 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
-| [网站能力发现](docs/site.md) | 识别指定静态页面上的可见表格和唯一查询键，报告可后续示范的操作 | 同批 1 至 8 个明确指定的同源页面，发现阶段不执行脚本、不跟随链接 |
-| [结构化文件](docs/dataset.md) | CSV、TSV 和 JSON 对象数组自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
-| [Vim](docs/vim.md) | 从 15 个固定文本动作候选中学习唯一操作 | 已在 macOS 系统 Vim 实测，必须通过独立输入管道探针 |
+| [网站能力发现](docs/site.md) | 识别指定静态页面上的可见表格、[键值卡片](docs/cards.md)和唯一查询键，报告可后续示范的操作 | 同批 1 至 8 个明确指定的同源页面，发现阶段不执行脚本、不跟随链接 |
+| [结构化文件](docs/dataset.md) | CSV、TSV、JSON 对象数组和 [SQLite 单表快照](docs/sqlite.md)自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
+| [Vim](docs/vim.md) | 从 15 个固定文本动作中学习单步或[两步序列](docs/vim-chain.md) | 已在 macOS 系统 Vim 实测，必须通过独立输入管道探针 |
 | 网页小工具 | 试验输入顺序、可见按钮与输出的组合 | 已审阅的单页本机纯计算工具，文档或控件结构变化时停止 |
 | GraphQL | 从 SDL 离线生成固定查询，支持受限输入对象和标量、枚举及根列表 | 本机可信只读服务，拒绝写入、订阅与部分响应 |
 | VS Code | 从纯文本样例推断已支持的内置变换 | macOS 正式版，临时测试窗口与临时文件 |

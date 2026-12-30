@@ -14,6 +14,12 @@ import {
 import type { createServer } from '../server.js'
 import { runWorkflow, workflowTool, type StepObserver } from './index.js'
 
+export function workflowPin(revision: string, documents: Map<string, unknown>) {
+  return createHash('sha256')
+    .update(JSON.stringify([revision, [...documents]]))
+    .digest('hex')
+}
+
 export async function compose(
   internal: ReturnType<typeof createServer>,
   files: string[],
@@ -42,9 +48,7 @@ export async function compose(
       tools.push(await workflowTool(client, name, document))
       documents.set(name, document)
     }
-    const pin = createHash('sha256')
-      .update(JSON.stringify([internal.revision, [...documents]]))
-      .digest('hex')
+    const pin = workflowPin(internal.revision, documents)
     checkPin(expected, pin)
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }))
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {

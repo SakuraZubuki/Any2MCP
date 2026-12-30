@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { identifier } from './capability.js'
 import type { Policy } from './server.js'
 
-export function transportOptions(directory: string, policy: Policy) {
+export function transportOptions(directory: string, policy: Policy, tasks?: string[]) {
   if (policy.writeJournal !== undefined && !policy.writeJournal.trim())
     throw new Error('Expected a journal directory')
   const env: Record<string, string> = {}
@@ -18,7 +18,7 @@ export function transportOptions(directory: string, policy: Policy) {
     command: process.execPath,
     args: [
       fileURLToPath(new URL('./cli.js', import.meta.url)),
-      'serve',
+      ...(tasks ? ['serve-batch', ...tasks] : ['serve']),
       '--tools',
       directory,
       ...(policy.allowDataset ?? []).flatMap((file) => ['--allow-dataset', resolve(file)]),

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { serveBatch } from './generate/gateway.js'
+import { batchPin } from './generate/batch.js'
 import { refresh } from './generate/refresh.js'
 import { generate } from './generate/index.js'
 import { readProject, projectSuite } from './generate/project.js'
@@ -192,7 +194,7 @@ cmd('learn-filter <profile>')
   })
 cmd('learn-dataset <file>')
   .description(
-    'Find a unique key in a reviewed CSV, TSV or JSON dataset and select output columns.',
+    'Find a unique key in a reviewed CSV, TSV, JSON or SQLite snapshot and select output columns.',
   )
   .requiredOption('--name <name>')
   .option('--key <name>', 'exact column header for lookup')
@@ -225,7 +227,7 @@ cmd('learn-dataset <file>')
   })
 cmd('learn-site <urls...>')
   .description(
-    'Discover lookup tables and demonstration opportunities on explicitly selected local pages.',
+    'Discover tables, cards and demonstration opportunities on explicitly selected local pages.',
   )
   .requiredOption(
     '--confirm-read',
@@ -354,13 +356,16 @@ cmd('learn-native <source>')
 cmd('learn-vim')
   .description('Select a built-in system Vim text transformation using offline examples.')
   .requiredOption('--confirm-vim', 'test the supported in-memory text operations')
+  .option('--max-steps <count>', 'try one or two consecutive built-in operations', '1')
   .requiredOption('--name <name>')
   .requiredOption('--examples <file>')
   .action(async (o) => {
     await ensureVacant(o.tools, o.name)
+    if (!['1', '2'].includes(o.maxSteps)) throw new Error('VIM_MAX_STEPS')
     const { name, contract } = await learnVim(
       o.name,
       JSON.parse(await readFile(o.examples, 'utf8')),
+      Number(o.maxSteps),
     )
     const file = await saveTool(
       o.tools,
@@ -369,7 +374,15 @@ cmd('learn-vim')
     const { command, training, heldOut, candidates } = contract
     console.log(
       JSON.stringify(
-        { file, command, training, heldOut, candidates, authorization: 'none' },
+        {
+          file,
+          command,
+          steps: contract.chain ? [command, contract.chain.second] : [command],
+          training,
+          heldOut,
+          candidates,
+          authorization: 'none',
+        },
         null,
         2,
       ),
@@ -573,6 +586,11 @@ runtime('config')
       ),
     )
   })
+runtime('serve-batch <tasks...>')
+  .description(
+    'Expose the public read tasks in one reviewed batch over stdio. Requires the batch --pin.',
+  )
+  .action((tasks, o) => serveBatch(o.tools, tasks, o))
 runtime('serve')
   .description('Serve approved tools over stdio.')
   .action((o) => serve(o.tools, o))
@@ -599,17 +617,35 @@ runtime('pipe <from> <to> <json>')
       ),
     ),
   )
-runtime('refresh <project>')
+program
+  .command('batch-pin <revisions...>')
+  .description('Combine 2–16 independently reviewed taskName=pin pairs into a batch pin.')
+  .action((items: string[]) => {
+    const rows = items.map((item) => {
+      const [name, pin, ...rest] = item.split('=')
+      if (!name || !pin || rest.length) throw new Error('BATCH_INVALID_REVISIONS')
+      return { name, pin }
+    })
+    console.log(batchPin(rows))
+  })
+runtime('refresh <project...>')
   .description(
     'Diagnose a pinned read-only bundle. Use --out to relearn interrupted sources in a new directory.',
   )
   .requiredOption(
     '--bundle <directory>',
-    'one generated task directory, with --pin from the reviewed configuration',
+    'one task or the complete batch root, with its independently reviewed --pin',
   )
   .requiredOption('--confirm-samples', 'replay all approved task examples')
   .option('--confirm-widget', 'exercise reviewed controls when relearning a widget')
   .option('--confirm-read', 'allow source demonstrations on the approved local read endpoint')
+  .option('--restore', 're-export the verified revision unchanged to a fresh --out directory')
+  .option(
+    '--replace-dataset <oldDigest=newDigest>',
+    'approve a pair of granted snapshots with identical columns (repeatable)',
+    add,
+    [],
+  )
   .option('--out <directory>', 'attempt selective relearning and publish a verified candidate')
   .action(async (file, o) => {
     const result = await refresh(file, o.bundle, o, o.out)

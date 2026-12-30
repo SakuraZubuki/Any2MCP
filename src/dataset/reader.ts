@@ -4,7 +4,7 @@ import { lstat, open } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { parse } from 'csv-parse/sync'
 
-export const formats = ['csv', 'tsv', 'json'] as const
+export const formats = ['csv', 'tsv', 'json', 'sqlite'] as const
 type Format = (typeof formats)[number]
 export type DatasetSource = Readonly<{ file: string; sourceDigest: string; format: Format }>
 export type Table = { headers: string[]; rows: string[][] }
@@ -85,29 +85,35 @@ function json(source: string): Table {
   return { headers, rows }
 }
 
-export function decode(bytes: Buffer, format: Format): Table {
+export async function decode(bytes: Buffer, format: Format): Promise<Table> {
   try {
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    if (source.includes('\0')) throw new DatasetError('INVALID_TEXT')
     let data: Table
-    if (format === 'json') data = json(source)
-    else {
-      const records = parse(source, {
-        delimiter: format === 'tsv' ? '\t' : ',',
-        record_delimiter: ['\r\n', '\n', '\r'],
-        columns: false,
-        cast: false,
-        relax_quotes: false,
-        relax_column_count: false,
-        on_record(record, context) {
-          if (context.records > maxRows + 1 || record.length > maxColumns)
-            throw new DatasetError('SIZE')
-          return record
-        },
-      })
-      const [headers, ...rows] = records
-      if (!headers) throw new DatasetError('SIZE')
-      data = { headers, rows }
+    if (format === 'sqlite') {
+      validateImage(bytes)
+      const { readSqlite } = await import('./sqlite.js')
+      data = await readSqlite(bytes)
+    } else {
+      const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      if (source.includes('\0')) throw new DatasetError('INVALID_TEXT')
+      if (format === 'json') data = json(source)
+      else {
+        const records = parse(source, {
+          delimiter: format === 'tsv' ? '\t' : ',',
+          record_delimiter: ['\r\n', '\n', '\r'],
+          columns: false,
+          cast: false,
+          relax_quotes: false,
+          relax_column_count: false,
+          on_record(record, context) {
+            if (context.records > maxRows + 1 || record.length > maxColumns)
+              throw new DatasetError('SIZE')
+            return record
+          },
+        })
+        const [headers, ...rows] = records
+        if (!headers) throw new DatasetError('SIZE')
+        data = { headers, rows }
+      }
     }
     checkSize(data.rows.length, data.headers.length)
     const headers = data.headers.map(normalized)
@@ -131,14 +137,45 @@ export function decode(bytes: Buffer, format: Format): Table {
   }
 }
 
+function validateImage(bytes: Buffer) {
+  if (
+    bytes.length < 512 ||
+    bytes.length > 512 * 1024 ||
+    !bytes.subarray(0, 16).equals(Buffer.from('SQLite format 3\0'))
+  )
+    throw new DatasetError('SQLITE_HEADER')
+  if (bytes[18] !== 1 || bytes[19] !== 1) throw new DatasetError('SQLITE_JOURNAL')
+  const size = bytes.readUInt16BE(16)
+  const page = size === 1 ? 65536 : size
+  if (
+    page < 512 ||
+    (page & (page - 1)) !== 0 ||
+    bytes.readUInt32BE(28) * page !== bytes.length ||
+    bytes.readUInt32BE(24) !== bytes.readUInt32BE(92) ||
+    bytes.readUInt32BE(56) !== 1
+  )
+    throw new DatasetError('SQLITE_HEADER')
+}
+
+async function standalone(file: string) {
+  for (const sidecar of ['-wal', '-shm', '-journal']) {
+    const absent = await lstat(file + sidecar).then(
+      () => false,
+      (e) => e.code === 'ENOENT',
+    )
+    if (!absent) throw new DatasetError('SQLITE_JOURNAL')
+  }
+}
+
 // Hash the very bytes that will be parsed. Reject links, non-regular files,
 // growth and concurrent replacement. Never pass a manifest field to open().
 export async function snapshot(path: string) {
   try {
     const file = resolve(path)
     const ext = extname(file).slice(1).toLowerCase()
-    const format = formats.find((f) => f === ext)
+    const format = ext === 'db' || ext === 'sqlite3' ? 'sqlite' : formats.find((f) => f === ext)
     if (!format) throw new DatasetError('FORMAT')
+    if (format === 'sqlite') await standalone(file)
     const before = await lstat(file)
     if (!before.isFile() || !before.size || before.size > 512 * 1024)
       throw new DatasetError('SOURCE')
@@ -162,6 +199,10 @@ export async function snapshot(path: string) {
       )
         throw new DatasetError('SOURCE')
       const data = bytes.subarray(0, total)
+      if (format === 'sqlite') {
+        await standalone(file)
+        validateImage(data)
+      }
       const sourceDigest = createHash('sha256').update(data).digest('hex')
       return { source: Object.freeze({ file, sourceDigest, format }), bytes: data }
     } finally {
@@ -178,7 +219,7 @@ export async function loadDatasets(paths: string[] = []) {
   for (const path of paths) {
     const { source, bytes } = await snapshot(path)
     if (result.has(source.sourceDigest)) throw new DatasetError('DUPLICATE_SOURCE')
-    decode(bytes, source.format)
+    await decode(bytes, source.format)
     result.set(source.sourceDigest, source)
   }
   return result

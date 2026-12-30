@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { Page } from 'playwright-core'
 import { identifier, localOrigin, pathName } from '../primitives.js'
+import { cardKeys, identityHeading, privateFields } from '../table/keys.js'
+import { inspectCards, type CardGroup } from '../table/cards.js'
 import { inspectTable } from '../table/dom.js'
-import { columnsFor, tableContract, type TableContract } from '../table/index.js'
+import { inferredTable, type TableContract } from '../table/index.js'
 import { inventory, SiteFailure, withDocument } from './page.js'
 
 type Tool = { name: string; origin: string; path: string; contract: TableContract }
@@ -29,6 +31,7 @@ type PageReport = {
   status: 'inspected' | 'rejected'
   reason?: string
   tables: TableReport[]
+  cards?: TableReport[]
   opportunities: { kind: string; count: number; argv: string[] }[]
 }
 
@@ -59,20 +62,13 @@ function targets(urls: string[], prefix: string) {
   })
 }
 
-function identityHeading(s: string) {
-  const key = s
-    .normalize('NFKC')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .toLowerCase()
-    .replace(/[._#\s-]+/g, ' ')
-    .trim()
-  return (
-    /(?:^| )(?:id|uid|uuid|sku|isbn|issn|ean|upc|key|code|ref|no|number)$/.test(key) ||
-    /(?:编号|货号|编码|书号|单号|序列号|代码|型号)$/.test(key)
-  )
-}
-
-function toolName(prefix: string, origin: string, path: string, caption: string | null) {
+function toolName(
+  prefix: string,
+  origin: string,
+  path: string,
+  caption: string | null,
+  cards = false,
+) {
   const slug = (caption || path)
     .normalize('NFKD')
     .toLowerCase()
@@ -80,10 +76,10 @@ function toolName(prefix: string, origin: string, path: string, caption: string 
     .replace(/^_+|_+$/g, '')
     .slice(0, 25)
   const suffix = createHash('sha256')
-    .update(JSON.stringify([origin, path, caption]))
+    .update(JSON.stringify([origin, path, caption, ...(cards ? ['cards'] : [])]))
     .digest('hex')
     .slice(0, 10)
-  return prefix + '_' + (slug || 'table') + '_' + suffix
+  return prefix + '_' + (slug || (cards ? 'cards' : 'table')) + '_' + suffix
 }
 
 async function inspect(
@@ -100,10 +96,7 @@ async function inspect(
   const { caption, headings, rows } = table
   if (rows < 2) return skip('SITE_TOO_FEW_ROWS')
   if (!headings.length || headings.some((h) => !h || h.length > 120)) return skip('TABLE_HEADER')
-  const sensitive =
-    /password|passwd|passphrase|secret|authenticat|credential|api.?key|private.?key|(?:access|refresh|session).?token|^token$|密码|密钥|口令|令牌|凭据|验证码/i
-  if ([caption ?? '', ...headings].some((h) => sensitive.test(h.normalize('NFKC'))))
-    return skip('SITE_PRIVATE_FIELDS')
+  if (privateFields(caption, headings)) return skip('SITE_PRIVATE_FIELDS')
   const recognized = headings.filter(identityHeading)
   const keys: string[] = []
   // A duplicate ID does not justify silently switching to a coincidentally
@@ -123,19 +116,7 @@ async function inspect(
   }
   if (!keys.length) return skip('SITE_NO_UNIQUE_KEY')
   const name = toolName(prefix, origin, path, caption)
-  const columns = columnsFor(headings)
-  const candidates = keys.map((header) => {
-    const key = columns.find((c) => c.header === header)!.alias
-    const input = { name: key, min: 1, max: 256 }
-    return tableContract.safeParse({
-      provider: 'table',
-      caption,
-      key,
-      columns,
-      inputs: [input],
-      outputs: columns.map((c) => (c.alias === key ? input : { name: c.alias, min: 0, max: 4096 })),
-    })
-  })
+  const candidates = keys.map((header) => inferredTable(headings, caption, header))
   if (candidates.some((c) => !c.success)) return skip('TABLE_STRUCTURE')
   if (keys.length > 1)
     return {
@@ -170,8 +151,40 @@ async function inspect(
     caption,
     rows,
     key: contract.key,
-    columns,
+    columns: contract.columns,
     reason: recognized.length ? 'IDENTIFIER_HEADER' : 'SOLE_UNIQUE_COLUMN',
+  }
+}
+
+function cardReport(
+  group: CardGroup,
+  index: number,
+  origin: string,
+  path: string,
+  prefix: string,
+  tools: Tool[],
+): TableReport {
+  const skip = (reason: string): TableReport => ({ index, status: 'skipped', reason })
+  if ('error' in group) return skip(group.error)
+  const { caption, headings, rows, cards } = group
+  if (privateFields(caption, headings)) return skip('SITE_PRIVATE_FIELDS')
+  const keys = cardKeys(headings, group.unique)
+  if (!keys.length) return skip('SITE_NO_UNIQUE_KEY')
+  if (keys.length > 1) return skip('SITE_AMBIGUOUS_KEY')
+  const candidate = inferredTable(headings, caption, keys[0]!, cards)
+  if (!candidate.success) return skip('CARD_STRUCTURE')
+  const name = toolName(prefix, origin, path, caption, true)
+  const contract = candidate.data
+  tools.push({ name, origin, path, contract })
+  return {
+    index,
+    status: 'ready',
+    tool: name,
+    rows,
+    caption,
+    key: contract.key,
+    columns: contract.columns,
+    reason: headings.some(identityHeading) ? 'IDENTIFIER_HEADER' : 'SOLE_UNIQUE_COLUMN',
   }
 }
 
@@ -194,6 +207,12 @@ export async function discoverSite(urls: string[], prefix: string) {
           const tables: TableReport[] = []
           for (const table of layout.descriptors)
             tables.push(await inspect(page, origin, path, prefix, table, pending))
+          const groups = await page.evaluate(inspectCards, null)
+          if (groups.some((group) => 'error' in group && group.error === 'CARD_GROUP_LIMIT'))
+            throw new SiteFailure('CARD_GROUP_LIMIT')
+          const cards = groups.map((group, i) =>
+            cardReport(group, i + 1, origin, path, prefix, pending),
+          )
           const opportunities: PageReport['opportunities'] = []
           const suggest = (kind: string, count: number, command: string) => {
             if (count)
@@ -216,7 +235,13 @@ export async function discoverSite(urls: string[], prefix: string) {
           }
           suggest('search', layout.getForms, 'learn-search')
           suggest('widget', layout.buttons, 'learn-widget')
-          return { path, status: 'inspected', tables, opportunities }
+          return {
+            path,
+            status: 'inspected',
+            tables,
+            ...(cards.length ? { cards } : {}),
+            opportunities,
+          }
         })
         tools.push(...pending)
         pages.push(report)
@@ -236,14 +261,16 @@ export async function discoverSite(urls: string[], prefix: string) {
   if (new Set(tools.map((t) => t.name)).size !== tools.length)
     throw new Error('SITE_NAME_COLLISION')
   const tables = pages.reduce((n, p) => n + p.tables.length, 0)
+  const cards = pages.reduce((n, p) => n + (p.cards?.length ?? 0), 0)
   const rejected = pages.filter((p) => p.status === 'rejected').length
   const summary = {
     requested: pages.length,
     inspected: pages.length - rejected,
     rejected,
     tables,
+    ...(cards ? { cards } : {}),
     generated: tools.length,
-    skipped: tables - tools.length,
+    skipped: tables + cards - tools.length,
   }
   return { tools, report: { origin: list[0]!.origin, summary, pages } }
 }

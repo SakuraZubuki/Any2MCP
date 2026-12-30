@@ -1,0 +1,176 @@
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { resolve, dirname, basename, join, relative, sep, isAbsolute } from 'node:path'
+import { isDeepStrictEqual as same } from 'node:util'
+import { loadTools, type Capability } from '../capability.js'
+import { isWrite } from '../catalog.js'
+import { draftTeam, assignTeam, catalogPin } from '../team/contract.js'
+import { workflowDefinition } from '../workflows/index.js'
+import { identifier } from '../primitives.js'
+import { workflowPin } from '../workflows/serve.js'
+import { resolveGrants } from '../grants.js'
+import { readProject, type Project } from './project.js'
+import { requireReadOnly, type Grants } from './sources.js'
+import { batchPin } from './batch.js'
+
+export async function destination(root: string, out: string) {
+  const parent = await realpath(dirname(resolve(out)))
+  const target = join(parent, basename(resolve(out)))
+  const rel = relative(root, target)
+  if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
+    throw new Error('REFRESH_OVERLAP')
+  if (
+    await lstat(target).catch((e) => {
+      if (e.code !== 'ENOENT') throw e
+      return null
+    })
+  )
+    throw new Error('REFRESH_DESTINATION_EXISTS')
+  return { parent, target }
+}
+
+type Identity = Pick<Project, 'name' | 'sources'>
+export async function snapshot(root: string, project: Identity) {
+  if (!(await lstat(root)).isDirectory()) throw new Error('REFRESH_BUNDLE')
+  const file = join(root, project.name + '.json')
+  if (!(await lstat(file)).isFile() || !(await lstat(join(root, 'tools'))).isDirectory())
+    throw new Error('REFRESH_BUNDLE')
+  if ((await lstat(file)).size > 512 * 1024) throw new Error('REFRESH_BUNDLE')
+  const raw = await readFile(file, 'utf8')
+  let doc
+  try {
+    doc = JSON.parse(raw, (k, v) => {
+      if (k === '__proto__') throw new Error()
+      return v
+    })
+  } catch {
+    throw new Error('REFRESH_BUNDLE')
+  }
+  const team = !!doc && typeof doc === 'object' && Object.hasOwn(doc, 'workflow')
+  const parsed = workflowDefinition.safeParse(team ? doc.workflow : doc)
+  if (!parsed.success) throw new Error('REFRESH_GRAPH')
+  const graph = parsed.data
+  const tools = await loadTools(join(root, 'tools'))
+  const steps = graph.steps
+  if (
+    steps.length > 4 ||
+    steps.length !== tools.length ||
+    steps.some((s) => s.write || s.id !== s.tool) ||
+    tools.some(isWrite)
+  )
+    throw new Error('REFRESH_READ_ONLY')
+  // Confirm the exact source identities and any current handoff restrictions.
+  for (const t of tools) {
+    const source = project.sources.length
+      ? project.sources.find((s) => s.name === t.name)
+      : { kind: 'catalog' as const, name: t.name, from: undefined }
+    const step = steps.find((s) => s.tool === t.name)
+    if (
+      !source ||
+      !step ||
+      Object.values(step.args).some(
+        (ref) => typeof ref === 'string' && source.from && !source.from.includes(ref),
+      )
+    )
+      throw new Error('REFRESH_SCOPE')
+    if (source.kind === 'catalog') continue
+    if (
+      source.kind !== t.contract.provider ||
+      ('url' in source && source.url !== t.origin + t.path) ||
+      (source.kind === 'spec' && source.origin !== t.origin) ||
+      ('operation' in source &&
+        (!('operation' in t.contract) || source.operation !== t.contract.operation))
+    )
+      throw new Error('REFRESH_SOURCE')
+  }
+  if (!same(doc, team ? draftTeam(file, graph, tools) : graph)) throw new Error('REFRESH_GRAPH')
+  return { raw, graph, tools, team }
+}
+
+export function compatible(old: Capability, fresh: Capability) {
+  const a = old.contract,
+    b = fresh.contract
+  if (
+    old.name !== fresh.name ||
+    old.origin !== fresh.origin ||
+    old.path !== fresh.path ||
+    a.provider !== b.provider ||
+    !('outputs' in a) ||
+    !('outputs' in b) ||
+    !same(a.inputs, b.inputs) ||
+    !same(a.outputs, b.outputs)
+  )
+    return false
+  if (a.provider === 'json' && b.provider === 'json')
+    return same(a.query, b.query) && same(a.pagination, b.pagination)
+  if (a.provider === 'spec' && b.provider === 'spec')
+    return a.route === b.route && same(a.parameters, b.parameters)
+  if (a.provider === 'graphql' && b.provider === 'graphql')
+    return a.operation === b.operation && same(a.parameters, b.parameters)
+  return a.provider === 'widget'
+}
+
+export async function inspect(files: string[], root: string, policy: Grants) {
+  if (!policy.pin || !/^[a-f0-9]{64}$/.test(policy.pin)) throw new Error('REFRESH_REQUIRES_PIN')
+  if (!files.length || files.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
+  const projects = await Promise.all(files.map(readProject))
+  requireReadOnly({ ...policy, pin: undefined })
+  return bindProjects(projects, root, policy)
+}
+
+export async function bindProjects<T extends Identity>(
+  projects: T[],
+  root: string,
+  policy: Grants,
+) {
+  const base = { ...policy, pin: undefined }
+  requireReadOnly(base, false)
+  if (
+    !projects.length ||
+    projects.length > 16 ||
+    projects.some((p) => !identifier.safeParse(p.name).success)
+  )
+    throw new Error('BATCH_INVALID_REVISIONS')
+  if (new Set(projects.map((p) => p.name.toLowerCase())).size !== projects.length)
+    throw new Error('GENERATE_DUPLICATE_NAME')
+  const grants = await resolveGrants(base)
+  const batch = projects.length > 1
+  const tasks = []
+  const required = new Set<string>()
+  // Recompute revisions directly from the same declarations the server uses.
+  // A saved report, config or executable path is never a trust anchor.
+  for (const project of projects) {
+    const folder = batch ? project.name : ''
+    const directory = join(root, folder)
+    const original = await snapshot(directory, project)
+    const { tools, team, raw } = original
+    const names = tools.map((t) => t.name)
+    for (const name of names) required.add(name)
+    const approved = grants.authorize(tools, names)
+    if (!same(approved, tools)) throw new Error('REFRESH_SOURCE_CHANGED')
+    const pin = team
+      ? (
+          await assignTeam(
+            project.name + '.json',
+            tools,
+            base,
+            grants.profilePaths,
+            grants.nativePaths,
+            raw,
+            grants.datasetPaths,
+          )
+        ).pin
+      : workflowPin(catalogPin(tools), new Map([[project.name, JSON.parse(raw)]]))
+    tasks.push({ project, name: project.name, folder, directory, original, pin })
+  }
+  if (
+    base.only?.length &&
+    (base.only.some((n) => !required.has(n)) || [...required].some((n) => !base.only!.includes(n)))
+  )
+    throw new Error('GENERATE_SCOPE')
+  const pin = batch ? batchPin(tasks) : tasks[0]!.pin
+  if (pin !== policy.pin)
+    throw new Error('TEAM_REVISION_CHANGED: review the assigned tools and plan again.')
+  return { tasks, base, grants, batch, pin }
+}
+export type Inspection = Awaited<ReturnType<typeof inspect>>
+export type Task = Inspection['tasks'][number]

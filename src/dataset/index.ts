@@ -126,7 +126,7 @@ export async function learnDataset(
   const parsed = settings.safeParse(options)
   if (!identifier.safeParse(name).success || !parsed.success) throw new DatasetError('OPTIONS')
   const { source, bytes } = await snapshot(file)
-  const data = decode(bytes, source.format)
+  const data = await decode(bytes, source.format)
   const { key, columns } = parsed.data
   const automatic = key === undefined || key === 'auto'
   const { keyColumn } = automatic ? infer(data) : explicit(data, position(data, key))
@@ -178,7 +178,7 @@ export async function runDataset(
   )
     throw new ExecutionFailure('DATASET_CHANGED')
   try {
-    const table = decode(current.bytes, c.format)
+    const table = await decode(current.bytes, c.format)
     if (table.rows.length !== c.rows || table.headers.length !== c.columns)
       throw new DatasetError('CONTRACT')
     const { keyColumn, index } = c.automatic ? infer(table) : explicit(table, c.keyColumn)
