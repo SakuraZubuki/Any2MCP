@@ -1,10 +1,34 @@
 # Any2MCP
 
-从网页示范、接口文档和本机程序中学习一项操作，让 MCP 客户端可以用新参数再次执行它。
+为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
+**v0.27.0 私有原型**　[自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
-**v0.26.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+## 给 AI 一个目标
+
+> 请读取 VS Code 里的清单，每一行在网页中新增一项待办。只勾选第二项，告诉我还有几项没做。
+
+本机模型连接两个服务。它先从真实 VS Code 读出三行文字，然后在 Chrome 中逐条输入，勾选第二条。客户端另外从网页读取状态并保存截图，看到两项未完成。提示词没有提供任何待办名称。
+
+- [为 VS Code 生成 MCP](docs/live-code.md)　检查本机编辑器，实际试用命令，生成读取、选区、改写、排序、去重、撤销等工具。一次连接共用一份临时文档。
+- [为网页生成 MCP](docs/live-web.md)　从可见控件试出新增、勾选、撤回和筛选动作。目前支持本机空白待办应用，已验证 TodoMVC 及两种不同结构的页面。
+- [让本机模型自主操作](docs/live.md)　可直接用生成的 `mcp.json` 接入已有 AI 客户端，也可让本机模型同时调用两个独立服务。原始文件不变，网页运行在新会话里。
+
+### 生成第一个服务
+
+需要 macOS、标准安装的 VS Code 和 Node.js 20.19+。准备一份允许 AI 读取的纯文本，例如 `notes.txt`，输出到新目录。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node dist/cli.js live-code ./notes.txt --confirm-open --confirm-edit --out .any2mcp/editor
+```
+
+把 `.any2mcp/editor/mcp.json` 中的服务加入 MCP 客户端。试着说“请先读文档，保留标题，只把正文去重并按字母顺序排列”。只需读取时省略 `--confirm-edit`。完整的[跨应用示例](examples/live/demo.mjs)还会核对最终状态。
+
+## 示范学习与工具库
+
+其他场景还可以先示范一项操作，把已经验证的参数映射和协作流程发布成单独的业务工具。
 
 ## 用同一份示范换软件
 

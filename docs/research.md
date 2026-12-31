@@ -6,6 +6,14 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 让 AI 根据软件反馈自主行动
+
+[VS Code 扩展 API](https://code.visualstudio.com/api/references/vscode-api)提供了查看当前编辑器、选择文本、列举和执行命令的入口。[扩展测试文档](https://code.visualstudio.com/api/working-with-extensions/testing-extension)介绍了在独立应用实例中运行扩展测试。我们让一次 MCP 连接持有同一份临时编辑器文档，只有候选清单内且在当前版本试用通过的变换会被暴露。
+
+[Playwright 定位器](https://playwright.dev/docs/locators)支持按用户可见角色和标签定位。对[官方演示的 TodoMVC](https://demo.playwright.dev/todomvc/)与不同语言、控件的本地清单，先观察输入框，尝试插入不同标签，再用每行实际变化判断勾选和筛选。与 [REA](rea.md) 的证据分层思路一致，动作身份和可观察结果分别记录。每次连接都会重新核对应用。
+
+[llama.cpp 服务端](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)和 [Qwen3 的 GGUF 发行版](https://huggingface.co/Qwen/Qwen3-4B-GGUF)让动作选择可以在本机真实运行。客户端从 MCP 获取工具，模型根据观察选择下一次调用。输出 JSON 符合格式仍可能选错输入，所以在命令结束时独立读回软件状态。
+
 ### 如何判断换了一种软件后是否仍能交付同一任务
 
 [W3C PROV-DM](https://www.w3.org/TR/prov-dm/) 将溯源信息组织为实体、活动、参与者及其关系。结合 [REA 的声明证据](rea.md)，我们把“观察到了哪个来源”“哪次试算选中了哪条路线”“哪份服务实际通过了什么验证”分别保存。`adapt.json` 只用于本地对照，不宣称实现完整 PROV 标准。旧记录不能自行批准新程序。

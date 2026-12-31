@@ -1,5 +1,29 @@
 # 验证记录
 
+## v0.27.0
+
+本次重点验证[软件与网页的自主操作](live.md)。在 macOS、VS Code 1.151.0、Chrome、Node.js 20.20.2 和本机 Qwen3-4B-Q4_K_M 上，源码与独立安装包分别完成三个任务。独立安装包 SHA-256 是 `e88d1541d3b5c0ea68953528f1391fcba6c4ea436508ace7b00c313dcc56b92a`。第三方网页和模型均未打包。
+
+| 对象 | 模型实际选择 | 应用回读 |
+| --- | --- | --- |
+| VS Code → TodoMVC | 读文档，逐行添加三次，按精确标题完成第二项 | 三项标题均来自文档。仅第二项完成，尚有两项 |
+| VS Code | 读文档，选第 2–5 行，去重，再升序排序 | 中间变为 apple、banana、kiwi，标题和末尾 END 保持原样 |
+| TodoMVC | 两次添加，完成第一项，选择全部 | “检查文档”完成，“整理截图”未完成 |
+
+另一次将文档换为四行，目标改为勾选第一项和最后一项。模型先读文档、查看全部，再连续添加四次并完成两项。客户端核对结果与文档完全一致。两次跨应用的提示词里都没有任何实际任务名称。这些是少量真实执行样本，不能外推任意任务的成功率。
+
+早期试跑曾出现把三行合在一个标题、算错未完成数量的问题。网页标题模式现在明确拒绝换行，编辑器同时返回逐行内容，网页按实际可见项目提供计数。最终验收按实际界面和编辑器回读判断，保留模型原始答复供对照。
+
+```sh
+npm ci --ignore-scripts
+npm run benchmark:web
+ANY2MCP_EDITOR_TEST=1 ANY2MCP_EDITOR_CHAIN_TEST=1 ANY2MCP_TODOMVC_TEST=1 \
+  node --test --test-concurrency=2 test/live*.test.mjs test/editor*.test.mjs
+npm run live:local -- --mode all --out .any2mcp/proof
+```
+
+上面的针对性测试共 33 项，全部通过，含真实软件、权限和变更拒绝，以及用仿真模型检查错误分支的用例。真实推理任务用最后一条命令独立运行，需先准备[本机模型](live.md)。安装包还通过了 `npm run test:package`。
+
 ## v0.26.0
 
 在 macOS arm64、Node.js 20.20.2 和本地 Chrome 上，启用下列外部程序后完成 620 项回归。补齐网页及文档示例后，重新执行统一入口 15 项测试，包含前一轮的 7 项。两轮覆盖 628 项不同测试，均无失败、取消或跳过。新入口覆盖三类网页、六种文件数据集、公式模板、Python、JavaScript 和 WebAssembly。网页来自本地测试服务，未测试任意公网应用。

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { liveCommands } from './live/cli.js'
 import { previewAdapt, adapt } from './adapt/index.js'
 import { discover } from './discover/index.js'
 import { previewDiscovery } from './discover/graph/flow.js'
@@ -85,6 +86,7 @@ const program = new Command()
   .name('any2mcp')
   .version(VERSION)
   .description('Learn, inspect and operate local software capabilities over MCP.')
+liveCommands(program)
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]

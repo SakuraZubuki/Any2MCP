@@ -10,7 +10,7 @@ function hash(...parts: (Buffer | string)[]) {
   for (const part of parts) h.update(String(part.length) + ':').update(part)
   return h.digest('hex')
 }
-const scriptDigest = (script: string) =>
+export const scriptDigest = (script: string) =>
   hash(JSON.stringify(metadata), JSON.stringify(settings), extension, script)
 export const bridgeDigest = scriptDigest(runner)
 export const chainBridgeDigest = scriptDigest(chainRunner)
@@ -59,7 +59,7 @@ export async function installation() {
 }
 type Installation = Awaited<ReturnType<typeof installation>>
 
-async function launch(app: Installation, root: string) {
+export function spawnEditor(app: Installation, root: string) {
   const sub = (path: string) => join(root, path)
   const args = [
     '--new-window',
@@ -79,20 +79,23 @@ async function launch(app: Installation, root: string) {
     '--extensionTestsPath=' + sub('lab/suite.cjs'),
     sub('workspace'),
   ]
+  return spawn(app.binary, args, {
+    cwd: root,
+    shell: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      HOME: sub('home'),
+      CFFIXED_USER_HOME: sub('home'),
+      TMPDIR: sub('tmp') + '/',
+      PATH: '/usr/bin:/bin',
+      LANG: 'en_US.UTF-8',
+      SHELL: '/bin/sh',
+    },
+  })
+}
+async function launch(app: Installation, root: string) {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(app.binary, args, {
-      cwd: root,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        HOME: sub('home'),
-        CFFIXED_USER_HOME: sub('home'),
-        TMPDIR: sub('tmp') + '/',
-        PATH: '/usr/bin:/bin',
-        LANG: 'en_US.UTF-8',
-        SHELL: '/bin/sh',
-      },
-    })
+    const child = spawnEditor(app, root)
     // VS Code helpers may keep inherited pipes open. Wait only for our exact
     // newly spawned process, never locate or signal any other editor process.
     child.stdout.resume()
@@ -124,11 +127,7 @@ async function launch(app: Installation, root: string) {
   })
 }
 
-export async function session(
-  app: Installation,
-  request: unknown,
-  chain = false,
-): Promise<unknown> {
+export async function editorRoot(suite: string) {
   // Short private path avoids IPC socket path length limits in macOS GUI sessions.
   const root = await realpath(await mkdtemp('/tmp/a2e-'))
   try {
@@ -138,10 +137,27 @@ export async function session(
       'data/User/settings.json': JSON.stringify(settings),
       'lab/package.json': JSON.stringify(metadata),
       'lab/extension.cjs': extension,
-      'lab/suite.cjs': chain ? chainRunner : runner,
-      'request.json': JSON.stringify(request),
+      'lab/suite.cjs': suite,
     }))
       await writeFile(join(root, name), content, { flag: 'wx', mode: 0o600 })
+    return root
+  } catch (error) {
+    await rm(root, { recursive: true, force: true })
+    throw error
+  }
+}
+
+export async function session(
+  app: Installation,
+  request: unknown,
+  chain = false,
+): Promise<unknown> {
+  const root = await editorRoot(chain ? chainRunner : runner)
+  try {
+    await writeFile(join(root, 'request.json'), JSON.stringify(request), {
+      flag: 'wx',
+      mode: 0o600,
+    })
     try {
       await launch(app, root)
     } catch (e) {

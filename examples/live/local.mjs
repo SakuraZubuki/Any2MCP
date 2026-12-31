@@ -1,0 +1,79 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as wait } from 'node:timers/promises'
+
+// This convenience launcher only uses the reviewed local model. Other
+// compatible models can be selected by passing an endpoint to demo.mjs.
+const model = fileURLToPath(new URL('../../.any2mcp/models/Qwen3-4B-Q4_K_M.gguf', import.meta.url))
+const digest = createHash('sha256')
+for await (const chunk of createReadStream(model)) digest.update(chunk)
+if (digest.digest('hex') !== '7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5')
+  throw new Error('MODEL_CHANGED')
+const socket = createServer()
+socket.listen(0, '127.0.0.1')
+await once(socket, 'listening')
+const port = socket.address().port
+await new Promise((done) => socket.close(done))
+const endpoint = 'http://127.0.0.1:' + port
+const child = spawn(
+  'llama-server',
+  [
+    '--model',
+    model,
+    '--alias',
+    'local-operator',
+    '--host',
+    '127.0.0.1',
+    '--port',
+    String(port),
+    '--no-webui',
+    '--parallel',
+    '1',
+    '--ctx-size',
+    '16384',
+    '--reasoning',
+    'off',
+  ],
+  {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'en_US.UTF-8' },
+  },
+)
+const exited = new Promise((done) => child.once('close', done))
+const stop = () => {
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+}
+let started = false,
+  failed = false
+child.on('error', () => {
+  failed = true
+})
+function status(chunk) {
+  if (chunk.toString().includes('listening on ' + endpoint)) started = true
+}
+child.stdout.on('data', status)
+child.stderr.on('data', status)
+process.once('exit', stop)
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.once(signal, () => {
+    stop()
+    process.exit(130)
+  })
+try {
+  for (let i = 0; i < 300 && !started && !failed && child.exitCode === null; i++) await wait(200)
+  if (!started || failed || child.exitCode !== null) throw new Error('LOCAL_MODEL_START')
+  console.log('本机模型已就绪。任务结束后会关闭服务。')
+  process.argv.push('--endpoint', endpoint)
+  await import('./demo.mjs')
+} finally {
+  stop()
+  const timer = setTimeout(() => {
+    if (child.exitCode === null) child.kill('SIGKILL')
+  }, 5000)
+  await exited
+  clearTimeout(timer)
+}

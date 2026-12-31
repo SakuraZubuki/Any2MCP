@@ -21,6 +21,36 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 安装时不会启动学习、读取用户目录或修改 MCP 客户端配置。
 
+## 让 AI 操作一个真实软件窗口
+
+`live-code` 可以把本机 macOS 稳定版 VS Code 的一份临时纯文本文档交给 AI 连续操作。下面的命令生成服务，核对可用命令并真实启动验证。使用新的输出目录。
+
+```sh
+sample=$(mktemp)
+printf '标题\npear\napple\npear\n结束' > "$sample"
+./node_modules/.bin/any2mcp live-code "$sample" \
+  --confirm-open --confirm-edit --out editor-service
+```
+
+把生成的 `editor-service/mcp.json` 里的服务添加到支持 stdio 的 MCP 客户端。告诉 AI “请读取文档，只整理标题和结束之间的行，去重后升序排列”。它可以在一次连接内选择范围、编辑和读取结果。原文件只用于创建副本，断开连接会关闭临时窗口。
+
+`live-web` 支持指定的本机空白待办网页，可从可见控件学习添加、勾选、撤回和筛选。页面必须可信且允许在隔离副本中运行。只允许本机回环地址或明确点名的 HTML 和静态资源，不能接管已登录页面。用 `--visible` 显示浏览器窗口。
+
+```sh
+./node_modules/.bin/any2mcp live-web http://127.0.0.1:8787/ \
+  --confirm-open --confirm-edit --visible --out board-service
+```
+
+有本机 llama-server 时，还可用 `live-agent` 直接发送自然语言任务。以下命令假定服务别名为 `local-operator`。将 `EDITOR_PIN` 换为生成时核对的摘要。本机模型将看到文档和工具返回值。`editor-result` 包含 `session.json` 记录和从 VS Code 回读的 `result.txt`。
+
+```sh
+./node_modules/.bin/any2mcp live-agent editor-service --pin EDITOR_PIN \
+  --confirm-open --confirm-edit --endpoint http://127.0.0.1:18742 \
+  --model local-operator --goal '先读取文档，只给中间三行去重、排序。' --out editor-result
+```
+
+使用 `--with 另一份服务目录 --with-pin 另一份摘要 --confirm-share` 可以将网页和编辑器同时交给同一个模型。只给它处理任务所需的权限。若只需要从编辑器抽取文本，创建编辑器服务时省略 `--confirm-edit`。安装包不附带模型、VS Code、Chrome 或网页源码。
+
 ## 用同一入口接入表格和程序
 
 在安装目录创建两份文件。第一份 `lanes.csv` 包含四行记录，第四行保留给客户端试用。
