@@ -37,6 +37,12 @@ function spec(c: DesktopControl) {
   return fixed
 }
 type Spec = ReturnType<typeof spec>
+function title(c: Spec) {
+  return [...(c.groups ?? []), c.label].join(' › ')
+}
+function displayKey(c: Spec) {
+  return title(c).normalize('NFC')
+}
 function key(c: Spec) {
   const symbol = Object.hasOwn(names, c.label) ? names[c.label] : undefined
   const slug = (s: string) =>
@@ -47,34 +53,79 @@ function key(c: Spec) {
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 31)
-  const label =
+  const item =
     slug(c.identifier) || symbol || slug(c.label) || c.kind + '_' + digest(c.label).slice(0, 7)
-  return 'desktop_' + (c.kind === 'press' || c.kind === 'radio' ? 'press' : 'set') + '_' + label
+  const prefix =
+    c.kind === 'menu' ? 'menu' : c.kind === 'press' || c.kind === 'radio' ? 'press' : 'set'
+  const path = c.groups?.map((g) => slug(g) || digest(g).slice(0, 7)) ?? []
+  const label = [...path, item].join('_')
+  return (
+    'desktop_' +
+    prefix +
+    '_' +
+    (label.length <= 39 ? label : label.slice(0, 30) + '_' + digest(label).slice(0, 8))
+  )
 }
-function inspect(view: DesktopView) {
+type Candidate = { name: string; title: string; control: Spec }
+export function inspect(view: DesktopView) {
   const candidates: Candidate[] = []
   const seen = new Set<string>()
   for (const c of view.controls) {
-    if (
-      view.controls.filter((other) => other.label.normalize('NFC') === c.label.normalize('NFC'))
-        .length !== 1
-    )
-      continue
+    // A position or generated identifier alone cannot disambiguate what
+    // the human approved. Reject even a literal label that looks like a path.
+    if (view.controls.filter((other) => displayKey(c) === displayKey(other)).length !== 1) continue
     const control = spec(c)
     const base = key(control)
     const name = seen.has(base) ? base + '_' + digest(control).slice(0, 7) : base
     check(!seen.has(name), 'COLLISION')
     seen.add(name)
-    candidates.push({ name, control })
+    candidates.push({ name, title: title(c), control })
   }
   return candidates
 }
-type Candidate = { name: string; control: Spec }
-function locate(view: DesktopView, control: Spec) {
-  const matches = view.controls.filter(
-    (c) => c.label.normalize('NFC') === control.label.normalize('NFC'),
-  )
+export function locate(view: DesktopView, control: Spec) {
+  const matches = view.controls.filter((c) => displayKey(c) === displayKey(control))
   return matches.length === 1 && same(spec(matches[0]!), control) ? matches[0] : undefined
+}
+function choose(source: DesktopSource, view: DesktopView, candidates: Candidate[]) {
+  if (source.selected) {
+    check(source.approval && !source.controls.length, 'SCOPE')
+    const chosen = source.selected.map((name) => {
+      const c = candidates.find((c) => c.name === name)
+      check(c, 'SCOPE')
+      return c
+    })
+    // Never try a menu command on the strength of a shared caption or a
+    // blanket approval. The reviewed path and explicit trial grant are mandatory.
+    check(
+      chosen.every(
+        (c) =>
+          c.control.kind !== 'menu' ||
+          (source.trials && c.control.groups && source.menus?.includes(c.control.groups[0]!)),
+      ),
+      'TRIAL_SCOPE',
+    )
+    return chosen
+  }
+  if (source.approval) {
+    check(
+      candidates.length &&
+        !source.menus?.length &&
+        candidates.every((c) => c.control.kind !== 'menu'),
+      'SCOPE',
+    )
+    return candidates
+  }
+  for (const label of source.controls)
+    check(
+      view.controls.filter((c) => c.label.normalize('NFC') === label.normalize('NFC')).length === 1,
+      'SCOPE',
+    )
+  const chosen = candidates.filter(
+    (c) => c.control.kind !== 'menu' && source.controls.includes(c.control.label),
+  )
+  check(chosen.length === source.controls.length, 'SCOPE')
+  return chosen
 }
 function schema(c: Spec): Record<string, z.ZodType> {
   switch (c.kind) {
@@ -100,7 +151,7 @@ function schema(c: Spec): Record<string, z.ZodType> {
 }
 type Value = string | number | boolean
 function matches(control: DesktopControl, value?: Value) {
-  if (control.kind === 'press') return false
+  if (control.kind === 'press' || control.kind === 'menu') return false
   if (control.kind === 'radio') return control.value === true
   if (control.kind === 'range') return Number(control.value) === value
   return control.value === value
@@ -126,6 +177,15 @@ async function perform(
   value?: Value,
 ) {
   const observed = (after: DesktopView) => {
+    if (target.kind === 'menu') {
+      // Ignore menu validation, shortcut state and transient highlight changes.
+      const content = (v: DesktopView) => [
+        v.title,
+        v.lines,
+        v.controls.filter((c) => c.kind !== 'menu').map((c) => [title(c), c.value]),
+      ]
+      return !same(content(before), content(after))
+    }
     if (target.kind === 'press') return !same(before, after)
     const current = locate(after, spec(target))
     return current !== undefined && matches(current, value)
@@ -169,9 +229,10 @@ async function exercise(host: DesktopHost, start: DesktopView, chosen: Candidate
       revealed: after.controls
         .filter(
           (v) =>
-            !v.disabled && !view.controls.some((prev) => prev.label === v.label && !prev.disabled),
+            !v.disabled &&
+            !view.controls.some((prev) => displayKey(prev) === displayKey(v) && !prev.disabled),
         )
-        .map((v) => v.label),
+        .map((v) => title(v)),
     })
     view = after
   }
@@ -200,13 +261,11 @@ export async function openDesktop(
       initial,
       bridgeDigest,
       candidates,
+      ...(source.menus ? { menuScope: source.menus } : {}),
     })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
-    const chosen = candidates.filter(
-      (x) => source.approval || source.controls.includes(x.control.label),
-    )
-    check(source.approval ? chosen.length > 0 : chosen.length === source.controls.length, 'SCOPE')
+    const chosen = choose(source, start, candidates)
     let trials: Trial[] = []
     if (source.trials) {
       if (expected) {
@@ -250,7 +309,15 @@ export async function openDesktop(
         (!source.trials || trials.some((t) => t.name === name && t.changed)),
     )
     if (chosen.length && !expected) check(enabled.length, 'UNVERIFIED')
-    const identity = { bundle, bridgeDigest, initial, approval, candidates, trials }
+    const identity = {
+      bundle,
+      bridgeDigest,
+      initial,
+      approval,
+      candidates,
+      trials,
+      ...(start.menus ? { menus: start.menus } : {}),
+    }
     function read(view: DesktopView) {
       return {
         title: view.title,
@@ -259,7 +326,7 @@ export async function openDesktop(
           const entry = enabled.find((candidate) => locate(view, candidate.control) === c)
           return {
             kind: c.kind,
-            label: c.label,
+            label: title(c),
             ...(c.value === undefined ? {} : { value: c.value }),
             ...(c.disabled ? { disabled: true } : entry ? { tool: entry.name } : {}),
           }
@@ -303,13 +370,18 @@ export async function openDesktop(
     }
     const action = ({ name, control }: Candidate): LiveTool => {
       const inputSchema = schema(control)
-      const verb = ['press', 'radio'].includes(control.kind) ? 'Press' : 'Set'
+      const verb =
+        control.kind === 'menu'
+          ? 'Choose menu item'
+          : ['press', 'radio'].includes(control.kind)
+            ? 'Press'
+            : 'Set'
       return {
         name,
         description:
           verb +
           ' ' +
-          JSON.stringify(control.label) +
+          JSON.stringify(title(control)) +
           ' (' +
           control.kind +
           ') in the desktop window. Returns current window text and values.',
@@ -317,7 +389,7 @@ export async function openDesktop(
         mutates: true,
         run: async (input) => {
           check(z.strictObject(inputSchema).safeParse(input).success, 'INPUT')
-          return run({ name, control }, input.value as Value | undefined)
+          return run({ name, control, title: title(control) }, input.value as Value | undefined)
         },
       }
     }

@@ -53,12 +53,28 @@ function distinctPages(file: string, pages: string[]) {
   const entry = basename(file)
   return pagePath.safeParse(entry).success && new Set([entry, ...pages]).size === pages.length + 1
 }
+export const desktopLabel = z
+  .string()
+  .min(1)
+  .max(120)
+  .refine((s) => s === s.trim() && !/[\p{Cc}\p{Cf}]/u.test(s))
+export const desktopMenus = z
+  .array(desktopLabel)
+  .max(6)
+  .refine((list) => new Set(list.map((s) => s.normalize('NFC'))).size === list.length)
+export const desktopSelection = z
+  .array(z.string().regex(/^desktop_[a-z0-9_]{1,55}$/))
+  .min(1)
+  .max(64)
+  .refine((a) => !a.includes('desktop_read') && new Set(a).size === a.length)
 export const desktopSource = z.strictObject({
   type: z.literal('desktop'),
   file: absolute,
   digest,
   controls: z.array(z.string().trim().min(1).max(120)).max(64),
   approval: digest.optional(),
+  selected: desktopSelection.optional(),
+  menus: desktopMenus.optional(),
   trials: z.boolean(),
 })
 export type DesktopSource = z.infer<typeof desktopSource>

@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 
 const run = promisify(execFile)
-const { values } = parseArgs({ options: { out: { type: 'string' } } })
+const { values } = parseArgs({ options: { out: { type: 'string' }, review: { type: 'boolean' } } })
 if (process.platform !== 'darwin' || !values.out)
-  throw new Error('On macOS, run node examples/desktop-live/build.mjs --out <new directory>')
+  throw new Error(
+    'On macOS, run node examples/desktop-live/build.mjs --out <new directory> [--review]',
+  )
 
 const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
 const root = resolve(values.out)
@@ -16,7 +18,7 @@ await mkdir(root, { mode: 0o700 })
 const scratch = await mkdtemp(join(root, '.compile-'))
 const apps = {}
 try {
-  for (const name of ['TitleLab', 'TripLedger']) {
+  for (const name of values.review ? ['ReviewDesk'] : ['TitleLab', 'TripLedger']) {
     const app = join(root, name + '.app')
     const contents = join(app, 'Contents')
     const binary = join(contents, 'MacOS', name)
@@ -48,6 +50,7 @@ try {
         join(scratch, 'modules'),
         '-framework',
         'AppKit',
+        ...(values.review ? ['-parse-as-library'] : []),
         source,
         '-o',
         binary,

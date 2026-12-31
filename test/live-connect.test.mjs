@@ -1,9 +1,114 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+
+// Isolate the interactive wrapper. No application, model or GUI is needed.
+const approval = 'a'.repeat(64)
+const edit = ['--confirm-edit', '--approve-visible', approval]
+async function desktopPreview(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'any2mcp-connect-window-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const installed = join(dir, 'node_modules/any2mcp/dist')
+  await mkdir(installed, { recursive: true })
+  await mkdir(join(dir, 'Board.app'))
+  await writeFile(join(dir, 'index.html'), '<title>Test</title>')
+  await writeFile(
+    join(installed, 'cli.js'),
+    `const fs = require('node:fs')
+    const args = process.argv.slice(2)
+    fs.appendFileSync('calls', JSON.stringify(args) + '\\n')
+    if (args[0] !== 'live-desktop') process.exit(1)
+    const candidates = ['North', 'South'].map(group => ({
+      name: 'desktop_press_' + group.toLowerCase(),
+      title: group + ' › Reset', control: { label: 'Reset', groups: [group], kind: 'press' }
+    }))
+    if (args.includes('--menu=Review')) candidates.push({
+      name: 'desktop_menu_reset', title: 'Review › North › Reset',
+      control: { label: 'Reset', groups: ['Review', 'North'], kind: 'menu' }
+    })
+    const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
+    console.log(JSON.stringify({actions:['desktop_read'],identity:{approval:'${approval}',candidates,menus}}))`,
+  )
+  return async (input, flags, target = 'Board.app') => {
+    const file = join(dir, 'calls')
+    await writeFile(file, '')
+    const result = spawnSync(
+      process.execPath,
+      [resolve('examples/live/connect.mjs'), target, '--installed', ...flags],
+      { cwd: dir, env: { HOME: dir, PATH: dir }, input, encoding: 'utf8', timeout: 10000 },
+    )
+    const calls = (await readFile(file, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    for (const args of calls) {
+      assert.equal(args[0], 'live-desktop')
+      assert.deepEqual(args.slice(2, 4), ['--confirm-open', '--out'])
+    }
+    return { ...result, grants: calls.map((args) => args.slice(5)) }
+  }
+}
+
+test('connect desktop lists menu roots only on request and limits ordinary controls by tool', async (t) => {
+  const run = await desktopPreview(t)
+  const html = await run('OPEN\n', ['--menus'], 'index.html')
+  assert.notEqual(html.status, 0)
+  assert.deepEqual(html.grants, [])
+  assert.deepEqual((await run('\n', ['--menu', 'Review'])).grants, [])
+  const roots = await run('OPEN\n\n\n', ['--menus'])
+  assert.equal(roots.status, 0, roots.stderr)
+  assert.deepEqual(roots.grants, [['--menus']])
+  assert.match(roots.stdout, /Review.*窗口 工具/)
+  assert.doesNotMatch(roots.stdout, /Review › North|TRIAL/)
+
+  for (const [flags, scope] of [
+    [['--window'], []],
+    [['--menu', 'Review'], ['--menu=Review']],
+  ]) {
+    const selected = await run('OPEN\n2\n\n', flags)
+    assert.equal(selected.status, 0, selected.stderr)
+    assert.match(selected.stdout, /South › Reset/)
+    assert.doesNotMatch(selected.stdout, /TRIAL/)
+    assert.deepEqual(selected.grants, [
+      scope,
+      [...scope, ...edit, '--allow-tool', 'desktop_press_south'],
+    ])
+  }
+})
+
+test('connect desktop requires explicit trials only for selected menu items', async (t) => {
+  const run = await desktopPreview(t)
+  const flags = ['--menu', 'Review', '--menu', '窗口 工具']
+  const scope = ['--menu=Review', '--menu=窗口 工具']
+  const invalid = await run('OPEN\n4\n', flags)
+  assert.notEqual(invalid.status, 0)
+  assert.deepEqual(invalid.grants, [scope])
+  for (const confirmation of ['', 'TEST']) {
+    const declined = await run('OPEN\n3\n' + confirmation + '\n', flags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [scope])
+    assert.match(declined.stdout, /Review › North › Reset/)
+    assert.match(declined.stdout, /真实执行.*重新启动应用两次/)
+    assert.match(declined.stdout, /TRIAL/)
+  }
+  const accepted = await run('OPEN\n1，3 3\nTRIAL\n\n', flags)
+  assert.equal(accepted.status, 0, accepted.stderr)
+  assert.deepEqual(accepted.grants, [
+    scope,
+    [
+      ...scope,
+      ...edit,
+      '--allow-tool',
+      'desktop_press_north',
+      '--allow-tool',
+      'desktop_menu_reset',
+      '--confirm-trials',
+    ],
+  ])
+})
 
 test('connect previews exactly the declared site and only publishes links with a second grant', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'any2mcp-connect-'))

@@ -5,12 +5,23 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
-import { desktopSource, hash, regular, type DesktopSource } from './local.js'
+import {
+  desktopSource,
+  desktopMenus,
+  desktopSelection,
+  desktopLabel,
+  hash,
+  regular,
+  type DesktopSource,
+} from './local.js'
 import { parseJson } from '../strict-json.js'
 
 type Options = {
   confirmEdit?: boolean
   allowControl?: string[]
+  allowTool?: string[]
+  menus?: boolean
+  menu?: string[]
   approveVisible?: string
   confirmTrials?: boolean
   only?: string[]
@@ -67,12 +78,20 @@ async function fingerprint(file: string) {
 export async function getDesktopSource(target: string, options: Options) {
   const labels = options.allowControl ?? []
   const whole = options.approveVisible !== undefined
+  const selected = options.allowTool ?? []
+  const menus = options.menu ?? []
+  ensureDesktop(desktopMenus.safeParse(menus).success, 'SCOPE')
+  ensureDesktop(
+    !selected.length || (whole && desktopSelection.safeParse(selected).success),
+    'SCOPE',
+  )
+  ensureDesktop(!whole || !menus.length || selected.length > 0, 'SCOPE')
   ensureDesktop(!options.asset?.length && !options.visible, 'SCOPE')
   ensureDesktop(!whole || !labels.length, 'SCOPE')
   ensureDesktop(
-    labels.every(
-      (s) => s.trim() === s && s.length > 0 && s.length <= 120 && !/[\p{Cc}]/u.test(s),
-    ) && new Set(labels).size === labels.length,
+    labels.length <= 64 &&
+      labels.every((s) => desktopLabel.safeParse(s).success) &&
+      new Set(labels.map((s) => s.normalize('NFC'))).size === labels.length,
     'SCOPE',
   )
   ensureDesktop(!!options.confirmEdit === (whole || labels.length > 0), 'SCOPE')
@@ -88,6 +107,8 @@ export async function getDesktopSource(target: string, options: Options) {
     digest: await fingerprint(file),
     controls: labels.slice().sort(),
     ...(whole ? { approval: options.approveVisible } : {}),
+    ...(selected.length ? { selected } : {}),
+    ...(options.menus || menus.length ? { menus } : {}),
     trials: !!options.confirmTrials,
   })
 }
@@ -95,17 +116,45 @@ export async function getDesktopSource(target: string, options: Options) {
 export async function verifyApp(source: DesktopSource) {
   ensureDesktop((await fingerprint(source.file)) === source.digest, 'CHANGED')
 }
-const control = z.strictObject({
-  label: z.string().min(1).max(120),
-  path: z.array(z.int().nonnegative()).max(18),
-  role: z.string().min(1).max(64),
-  kind: z.enum(['text', 'multiline', 'press', 'check', 'radio', 'range']),
-  identifier: z.string().max(96),
-  disabled: z.boolean(),
-  value: z.union([z.boolean(), z.string().max(4096)]).optional(),
-  min: z.number().optional(),
-  max: z.number().optional(),
-})
+const roles = {
+  text: 'AXTextField',
+  multiline: 'AXTextArea',
+  press: 'AXButton',
+  check: 'AXCheckBox',
+  radio: 'AXRadioButton',
+  range: 'AXSlider',
+  menu: 'AXMenuItem',
+} as const
+export const control = z
+  .strictObject({
+    label: desktopLabel,
+    path: z.array(z.int().nonnegative()).max(18),
+    role: z.string().min(1).max(64),
+    kind: z.enum(['text', 'multiline', 'press', 'check', 'radio', 'range', 'menu']),
+    groups: z.array(desktopLabel).min(1).max(6).optional(),
+    identifier: z.string().max(96),
+    disabled: z.boolean(),
+    value: z.union([z.boolean(), z.string().max(4096)]).optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+  })
+  .refine((c) => {
+    if (roles[c.kind] !== c.role) return false
+    if (c.kind === 'range')
+      return (
+        c.min !== undefined &&
+        c.max !== undefined &&
+        c.min < c.max &&
+        typeof c.value === 'string' &&
+        c.value.trim() !== '' &&
+        Number(c.value) >= c.min &&
+        Number(c.value) <= c.max
+      )
+    if (c.min !== undefined || c.max !== undefined) return false
+    if (c.kind === 'check' || c.kind === 'radio') return typeof c.value === 'boolean'
+    if (c.kind === 'text' || c.kind === 'multiline') return typeof c.value === 'string'
+    return c.value === undefined && (c.kind !== 'menu' || c.groups !== undefined)
+  })
 export type DesktopControl = z.infer<typeof control>
 const response = z.strictObject({
   bundle: z
@@ -116,6 +165,7 @@ const response = z.strictObject({
     title: z.string().max(240),
     lines: z.array(z.string().max(16384)).max(180),
     controls: z.array(control).max(64),
+    menus: z.array(desktopLabel).max(64).optional(),
   }),
 })
 export type DesktopView = z.infer<typeof response>['view']
@@ -130,7 +180,8 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
   const swift = join(root, 'Session.swift')
   try {
     await writeFile(swift, bridge, { mode: 0o600, flag: 'wx' })
-    const processChild = spawn('/usr/bin/swift', [swift, source.file, root], {
+    const menuArgs = source.menus === undefined ? [] : [JSON.stringify(source.menus)]
+    const processChild = spawn('/usr/bin/swift', [swift, source.file, root, ...menuArgs], {
       cwd: root,
       env: {
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
@@ -187,6 +238,17 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         if (error.success) throw new Error(error.data.error)
         const parsed = response.safeParse(raw)
         ensureDesktop(parsed.success, 'RESPONSE')
+        const { view } = parsed.data
+        ensureDesktop((source.menus !== undefined) === (view.menus !== undefined), 'RESPONSE')
+        for (const c of view.controls) {
+          if (c.kind === 'menu')
+            ensureDesktop(
+              c.groups?.length &&
+                source.menus?.includes(c.groups[0]!) &&
+                view.menus?.includes(c.groups[0]!),
+              'RESPONSE',
+            )
+        }
         return parsed.data
       } catch (e) {
         invalid = true

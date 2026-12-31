@@ -10,12 +10,15 @@ const command = new Command()
   .argument('<app-or-entry>', 'macOS 应用或本机 HTML 入口')
   .option('--installed', '使用当前目录安装的 Any2MCP')
   .option('--window', '跳过静态接口检查，使用 macOS 窗口接入')
+  .option('--menus', '使用窗口接入并列出顶层菜单名称，不展开菜单')
+  .option('--menu <名称>', '使用窗口接入并读取指定顶层菜单的项目，可重复', collect, [])
   .option('--headless', '在后台操作网页')
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
   .allowExcessArguments(false)
   .parse()
-const { installed, headless, page, asset, window: windowOnly } = command.opts()
+const { installed, headless, page, asset, window, menus, menu } = command.opts()
+const windowOnly = window || menus || menu.length > 0
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
 const terminal = createInterface({ input: process.stdin, output: process.stdout })
 const lines = terminal[Symbol.asyncIterator]()
@@ -78,13 +81,45 @@ async function chooseInterface(target) {
   ]
 }
 
+async function chooseControls({ approval, candidates, menus: roots }) {
+  if (roots) {
+    console.log('可用顶层菜单', pretty(roots))
+    if (roots.length && !menu.length) console.log('可用 --menu <名称> 重新预览指定菜单的项目。')
+  }
+  if (!candidates.length) return []
+  candidates.forEach(({ title, control }, i) =>
+    console.log(i + 1, pretty(title || control.label), control.kind),
+  )
+  console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
+  const selection = await prompt('输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。')
+  if (!selection) return []
+  const chosen = [...new Set(selection.split(/[\s,，]+/))].map((n) => {
+    const item = candidates[Number(n) - 1]
+    if (!/^[1-9][0-9]?$/.test(n) || !item?.name) throw Error('控件编号无效。只读预览已保留。')
+    return item
+  })
+  if (!approval) throw Error('缺少窗口预览摘要。只读预览已保留。')
+  const scope = ['--confirm-edit', '--approve-visible', approval]
+  for (const item of chosen) scope.push('--allow-tool', item.name)
+  if (chosen.some(({ control }) => control.kind === 'menu')) {
+    console.log('所选菜单项需要试验。将在应用内真实执行两轮所选动作，并重新启动应用两次。')
+    console.log(
+      '请仅在获准试用且无外部影响的应用中继续。所选动作',
+      pretty(chosen.map((c) => c.title || c.control.label)),
+    )
+    if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL') return
+    scope.push('--confirm-trials')
+  }
+  return scope
+}
+
 async function run() {
   const target = realpathSync(command.args[0])
   const desktop = target.endsWith('.app')
   if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或本机 HTML 入口。')
   if (desktop && (page.length || asset.length || headless))
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
-  if (!desktop && windowOnly) throw Error('--window 只适用于 macOS 应用。')
+  if (!desktop && windowOnly) throw Error('--window、--menus 和 --menu 只适用于 macOS 应用。')
   const mode = desktop && !windowOnly ? await chooseInterface(target) : 'window'
   if (!mode) return
   const native = Array.isArray(mode)
@@ -97,6 +132,8 @@ async function run() {
     )
     if (page.length) console.log('允许访问的附页', pretty(page))
     if (asset.length) console.log('允许载入的资源', pretty(asset))
+    if (menu.length) console.log('允许读取项目的菜单', pretty(menu))
+    else if (menus) console.log('只列出顶层菜单名称，不展开菜单。')
     if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   }
   const parent = installed ? process.cwd() : resolve('.any2mcp')
@@ -112,6 +149,8 @@ async function run() {
       ...(desktop || headless ? [] : ['--visible']),
       ...page.map((path) => '--page=' + path),
       ...asset.map((path) => '--asset=' + path),
+      ...(menus ? ['--menus'] : []),
+      ...menu.map((name) => '--menu=' + name),
       ...args,
     )
   let dir = join(out, native ? 'service' : 'view')
@@ -119,25 +158,9 @@ async function run() {
   if (!native) {
     const preview = report
     console.log('预览报告', join(dir, 'report.json'))
-    const scope = []
-    const candidates = preview.identity.candidates
-    if (desktop) {
-      candidates.forEach(({ control: c }, i) => console.log(i + 1, pretty(c.label), c.kind))
-      if (candidates.length) {
-        console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
-        const selection = await prompt(
-          '输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。',
-        )
-        if (selection) {
-          const numbers = [...new Set(selection.split(/[\s,，]+/))]
-          for (const n of numbers) {
-            if (!/^[1-9][0-9]?$/.test(n) || !candidates[Number(n) - 1])
-              throw Error('控件编号无效。只读预览已保留。')
-            scope.push('--allow-control=' + candidates[Number(n) - 1].control.label)
-          }
-        }
-      }
-    } else {
+    const scope = desktop ? await chooseControls(preview.identity) : []
+    if (!scope) return
+    if (!desktop) {
       console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
       console.log(
         '使用 STORE 时会把应用内的 localStorage 和受支持的 IndexedDB 数据以明文保存在服务目录。不要用于敏感内容。',
@@ -150,7 +173,6 @@ async function run() {
       else if (choice) throw Error('没有授权。只读预览已保留。')
     }
     if (scope.length) {
-      if (desktop) scope.push('--confirm-edit')
       dir = join(out, 'service')
       report = create(dir, scope)
       const key = desktop ? 'approval' : 'resourceDigest'

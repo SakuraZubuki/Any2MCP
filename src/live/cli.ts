@@ -198,7 +198,20 @@ export function liveCommands(program: Command) {
         )
         .option(
           '--approve-visible <digest>',
-          'approve the complete previewed set of visible controls instead of --allow-control',
+          'pin the reviewed window and optionally restrict approval with --allow-tool',
+        )
+        .option(
+          '--allow-tool <name>',
+          'select an exact previewed desktop tool with --approve-visible (repeatable)',
+          repeat,
+          [],
+        )
+        .option('--menus', 'list application menu headings without inspecting menu contents')
+        .option(
+          '--menu <heading>',
+          'inspect a specific application menu (repeatable). Invoking leaves requires named tool approval and trials',
+          repeat,
+          [],
         )
         .option(
           '--confirm-trials',

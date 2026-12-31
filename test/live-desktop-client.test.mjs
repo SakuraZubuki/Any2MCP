@@ -10,6 +10,105 @@ import test from 'node:test'
 import { Command } from 'commander'
 import { runAgent } from '../dist/live/agent.js'
 import { liveCommands, readBack } from '../dist/live/cli.js'
+import { inspect, locate } from '../dist/live/desktop.js'
+
+// Synthetic bridge snapshots, before the agent-facing control projection.
+const snapshot = (...controls) => ({ title: 'Studio', controls, lines: [], menus: ['Review'] })
+const apply = {
+  kind: 'press',
+  role: 'AXButton',
+  groups: ['Left'],
+  label: 'Apply',
+  identifier: 'apply',
+  path: [0, 1],
+  disabled: false,
+}
+const menu = {
+  kind: 'menu',
+  role: 'AXMenuItem',
+  groups: ['Review', 'Draft'],
+  label: 'Apply',
+  identifier: '',
+  path: [2, 0, 3, 0, 1],
+  disabled: false,
+}
+
+test('desktop projections distinguish identical captions by group and menu ancestry', () => {
+  const right = { ...apply, groups: ['Right'], path: [1, 1] }
+  const proof = { ...menu, groups: ['Review', 'Proof'], path: [2, 0, 4, 0, 1] }
+  const controls = [apply, right, menu, proof]
+  const candidates = inspect(snapshot(...controls))
+  assert.deepEqual(
+    candidates.map(({ name, title }) => [name, title]),
+    [
+      ['desktop_press_left_apply', 'Left › Apply'],
+      ['desktop_press_right_apply', 'Right › Apply'],
+      ['desktop_menu_review_draft_apply', 'Review › Draft › Apply'],
+      ['desktop_menu_review_proof_apply', 'Review › Proof › Apply'],
+    ],
+  )
+  const reread = snapshot(proof, menu, right, apply)
+  candidates.forEach(({ control }, i) => assert.equal(locate(reread, control), controls[i]))
+})
+
+test('desktop projections reject duplicate captions even if identifiers, paths or roles differ', () => {
+  for (const original of [apply, menu]) {
+    const [{ control }] = inspect(snapshot(original))
+    for (const duplicate of [
+      { ...original },
+      { ...original, path: [8], identifier: 'other' },
+      { ...original, path: [1], disabled: true },
+      { ...apply, groups: original.groups, role: 'AXRadioButton', kind: 'radio', value: false },
+      { ...apply, groups: undefined, label: [...original.groups, original.label].join(' › ') },
+    ]) {
+      const ambiguous = snapshot(original, duplicate)
+      assert.deepEqual(inspect(ambiguous), [])
+      assert.equal(locate(ambiguous, control), undefined)
+    }
+  }
+})
+
+test('desktop projections bind the full structure even when displayed text is unchanged', () => {
+  const [{ control }] = inspect(snapshot(menu))
+  assert.equal(locate(snapshot(), control), undefined)
+  for (const changed of [
+    { path: [2, 0, 3, 0, 2] },
+    { label: 'Accept' },
+    { identifier: 'apply' },
+    { groups: ['Review', 'Final'] },
+    { groups: ['Review › Draft'] },
+    { groups: undefined },
+    { role: 'AXButton' },
+    { kind: 'press' },
+    { role: 'AXButton', kind: 'press' },
+    { path: [] },
+    { min: 0, max: 100 },
+  ])
+    assert.equal(locate(snapshot({ ...menu, ...changed }), control), undefined)
+  const slider = { ...apply, kind: 'range', role: 'AXSlider', min: 1, max: 10, value: '2' }
+  const [range] = inspect(snapshot(slider))
+  const next = { ...slider, disabled: true, value: '3' }
+  assert.equal(locate(snapshot(next), range.control), next)
+  assert.equal(locate(snapshot({ ...slider, max: 100 }), range.control), undefined)
+})
+
+test('desktop projections block NFC ambiguity in both labels and groups without rebinding', () => {
+  for (const original of [
+    { ...apply, label: 'Café' },
+    { ...menu, groups: ['Review', 'Café'] },
+  ]) {
+    const equivalent = {
+      ...original,
+      label: original.label.normalize('NFD'),
+      groups: original.groups.map((s) => s.normalize('NFD')),
+    }
+    const [{ control }] = inspect(snapshot(original))
+    const both = snapshot(original, { ...equivalent, path: [5, 0, 1] })
+    assert.deepEqual(inspect(both), [])
+    assert.equal(locate(both, control), undefined)
+    assert.equal(locate(snapshot(equivalent), control), undefined)
+  }
+})
 
 // Only parse command options. No desktop app, model or real user data is used.
 test('only live-desktop offers control approvals and never accepts browser flags', () => {

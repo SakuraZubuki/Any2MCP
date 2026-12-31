@@ -1,18 +1,57 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, writeFile, rm, symlink, readFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, writeFile, rm, symlink, readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createLive, liveRuntime, withLive, loadLive } from '../dist/live/index.js'
-import { getDesktopSource, startApp, script } from '../dist/live/desktop-host.js'
+import { control, getDesktopSource, startApp, script } from '../dist/live/desktop-host.js'
 import { call } from '../dist/client.js'
 
 const grant = { confirmOpen: true, confirmEdit: true }
+test('desktop bridge accepts only the declared role, value type and scope for each action', () => {
+  const menu = {
+    label: 'Swap',
+    identifier: '',
+    path: [1, 0, 0],
+    role: 'AXMenuItem',
+    kind: 'menu',
+    groups: ['Review'],
+    disabled: false,
+  }
+  const slider = { ...menu, role: 'AXSlider', kind: 'range', min: -1, max: 9, value: '2.5' }
+  for (const target of [menu, slider, { ...menu, role: 'AXButton', kind: 'press' }])
+    assert.ok(control.safeParse(target).success)
+  for (const change of [
+    { groups: undefined },
+    { groups: [] },
+    { value: false },
+    { role: 'AXButton' },
+    { kind: 'press' },
+  ])
+    assert.ok(!control.safeParse({ ...menu, ...change }).success)
+  for (const change of [
+    { min: undefined },
+    { max: 0 },
+    { value: '' },
+    { value: '19' },
+    { value: 'NaN' },
+  ])
+    assert.ok(!control.safeParse({ ...slider, ...change }).success)
+})
 test('desktop grants require exact controls or a complete preview; checks precede opening or reading an app', async () => {
   for (const opts of [
     { allowControl: ['Amount'] },
+    { menu: [' Review'] },
+    { menu: ['Review', 'Review'] },
+    { menu: ['Café', 'Cafe\u0301'] },
+    { menu: ['Review\u202e'] },
+    { confirmEdit: true, allowTool: ['desktop_press_apply'] },
+    { confirmEdit: true, approveVisible: 'a'.repeat(64), menu: ['Review'] },
+    { confirmEdit: true, approveVisible: 'a'.repeat(64), allowTool: ['desktop_read'] },
+    { confirmEdit: true, approveVisible: 'a'.repeat(64), allowTool: ['desktop_x', 'desktop_x'] },
     { confirmEdit: true },
     { confirmEdit: true, allowControl: ['X', 'X'] },
     { confirmEdit: true, allowControl: [' X'] },
@@ -146,3 +185,141 @@ test(
     await assert.rejects(loadLive(out, report.pin, grant), /LIVE_PIN/)
   },
 )
+
+// The production CLI never selects a test driver. Give this test its own
+// package so the stdio server and generator see the same offscreen AppKit tree.
+async function offscreenPackage(root) {
+  const runtime = join(root, 'runtime/macos')
+  const fixture = await readFile('examples/desktop-live/fixtures/ReviewDesk.swift', 'utf8')
+  const [factory, main] = fixture.split('#if !OFFSCREEN')
+  assert.match(main, /@main/)
+  assert.doesNotMatch(factory, /NSWindow|\.run\(\)/)
+  await mkdir(runtime, { recursive: true })
+  await writeFile(
+    join(runtime, 'Session.swift'),
+    factory + '\n' + (await readFile('test/desktop-appkit.swift', 'utf8')),
+  )
+  await cp('dist', join(root, 'dist'), { recursive: true })
+  await copyFile('package.json', join(root, 'package.json'))
+  await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'))
+  return import(pathToFileURL(join(root, 'dist/live/index.js')).href)
+}
+
+for (const [mode, flag] of [
+  ['in-process AppKit', 'ANY2MCP_APPKIT_TEST'],
+  ['cross-process AX', 'ANY2MCP_AX_TEST'],
+]) {
+  test(
+    mode + ' distinguishes grouped fields and limits menu trials and stdio calls to named items',
+    {
+      skip: process.platform !== 'darwin' || process.env[flag] !== '1',
+      timeout: 240000,
+    },
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'any2mcp-review-test-'))
+      t.after(() => rm(root, { recursive: true, force: true }))
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ['examples/desktop-live/build.mjs', '--review', '--out', join(root, 'apps')],
+        { timeout: 150000 },
+      )
+      const { ReviewDesk } = JSON.parse(stdout)
+      const api =
+        flag === 'ANY2MCP_AX_TEST' ? { createLive, withLive } : await offscreenPackage(root)
+      const generate = (name, opts) =>
+        api.createLive('desktop', ReviewDesk, {
+          out: join(root, name),
+          confirmOpen: true,
+          ...opts,
+        })
+      const headings = await generate('headings', { menus: true })
+      assert.ok(headings.identity.menus.includes('Review'))
+      assert.ok(!headings.identity.candidates.some((c) => c.control.kind === 'menu'))
+      const menu = ['Review']
+      const preview = await generate('preview', { menu })
+      assert.deepEqual(preview.actions, ['desktop_read'])
+      assert.notEqual(preview.identity.approval, headings.identity.approval)
+      const { candidates, approval } = preview.identity
+      const find = (title) => {
+        const matches = candidates.filter((c) => c.title === title)
+        assert.equal(matches.length, 1, title)
+        return matches[0].name
+      }
+      const selected = [
+        'North › Title',
+        'North › Apply',
+        'South › Title',
+        'South › Apply',
+        'Review › Swap results',
+        'Review › South › Reset',
+      ].map(find)
+      const unapproved = find('Review › North › Reset')
+      const opts = { ...grant, menu, approveVisible: approval, allowTool: selected }
+      await assert.rejects(
+        generate('ambiguous', { ...grant, allowControl: ['Apply'] }),
+        /DESKTOP_SCOPE/,
+      )
+      await assert.rejects(generate('untried', opts), /DESKTOP_TRIAL_SCOPE/)
+      await assert.rejects(
+        generate('changed', {
+          ...opts,
+          confirmTrials: true,
+          approveVisible: headings.identity.approval,
+        }),
+        /DESKTOP_APPROVAL/,
+      )
+      const report = await generate('service', { ...opts, confirmTrials: true })
+      assert.deepEqual(
+        report.identity.trials.map((t) => t.name),
+        selected,
+      )
+      assert.ok(report.identity.trials.every((t) => t.changed && t.before !== t.after))
+      assert.deepEqual(report.actions, ['desktop_read', ...selected])
+      const connect = (run) => api.withLive(join(root, 'service'), report.pin, grant, run)
+      await connect(async (client) => {
+        const invoke = (name, value) => call(client, name, value === undefined ? {} : { value })
+        const tools = (await client.listTools()).tools
+        assert.ok(!tools.some((t) => t.name === unapproved))
+        assert.deepEqual(tools.find((t) => t.name === selected[4]).inputSchema.properties, {})
+        const read = () => invoke('desktop_read')
+        const init = await read()
+        assert.match(init.text, /North result = Pine/)
+        assert.match(init.text, /South result = Reef/)
+        for (const args of [{ value: 'North' }, { path: [0] }]) {
+          assert.equal(
+            (await client.callTool({ name: selected[4], arguments: args })).isError,
+            true,
+          )
+        }
+        assert.deepEqual(await read(), init)
+        let previous = 'Lagoon'
+        for (const [a, b] of [
+          ['杉林', 'Field 42'],
+          ['云海', 'Peak 09'],
+        ]) {
+          await invoke(selected[0], a)
+          const north = await invoke(selected[1])
+          assert.ok(north.text.includes('North result = ' + a))
+          assert.equal(north.controls.find((c) => c.label === 'South › Title').value, previous)
+          await invoke(selected[2], b)
+          previous = b
+          await invoke(selected[3])
+          const swapped = await invoke(selected[4])
+          assert.equal(swapped.applied, true)
+          const state = await read()
+          assert.ok(state.text.includes('North result = ' + b))
+          assert.ok(state.text.includes('South result = ' + a))
+        }
+        assert.equal((await invoke(selected[5])).applied, true)
+        const after = await read()
+        assert.match(after.text, /North result = Peak 09/)
+        assert.doesNotMatch(after.text, /云海/)
+        assert.equal(after.controls.find((c) => c.label === 'South › Title').value, '')
+        assert.equal(after.controls.find((c) => c.label === 'North › Title').value, '云海')
+      })
+      await connect(async (client) =>
+        assert.match((await call(client, 'desktop_read', {})).text, /North result = Pine/),
+      )
+    },
+  )
+}

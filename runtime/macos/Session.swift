@@ -47,6 +47,43 @@ func checkOwner(_ el: AXUIElement, _ owner: pid_t) throws {
   var pid: pid_t = 0
   guard AXUIElementGetPid(el, &pid) == .success && pid == owner else { throw Failure.session }
 }
+func validName(_ value: String) -> Bool {
+  return !value.isEmpty && value.utf16.count <= 120
+    && value == value.trimmingCharacters(in: .whitespacesAndNewlines)
+    && value.rangeOfCharacter(from: .controlCharacters) == nil
+}
+func identifierOf(_ el: AXUIElement) -> String {
+  let raw = string(el, "AXIdentifier")
+  return raw.range(of: "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$", options: .regularExpression) != nil
+    ? raw : ""
+}
+func menuScope(_ raw: String) throws -> Set<String> {
+  guard raw.utf8.count <= 24576,
+    let names = try? JSONDecoder().decode([String].self, from: Data(raw.utf8)),
+    names.count <= 6, names.allSatisfy(validName), Set(names).count == names.count
+  else { throw Failure.input }
+  return Set(names)
+}
+// A transient AX read failure cannot turn a submenu into a pressable leaf.
+func menuChildren(_ el: AXUIElement, leaf: Bool = false) throws -> [AXUIElement] {
+  var length = 0
+  let status = AXUIElementGetAttributeValueCount(el, "AXChildren" as CFString, &length)
+  if leaf && (status == .attributeUnsupported || status == .noValue) { return [] }
+  guard status == .success else { throw Failure.read }
+  guard length >= 0, length <= 128 else { throw Failure.limit }
+  if length == 0 { return [] }
+  var value: CFArray?
+  guard AXUIElementCopyAttributeValues(el, "AXChildren" as CFString, 0, length, &value) == .success,
+    let items = value as? [AXUIElement], items.count == length
+  else { throw Failure.read }
+  return items
+}
+// System actions and recent-document lists must not become application tools.
+let systemMenus: Set<String> = [
+  "Apple", "", "Services", "Window", "Windows", "Help", "Share", "Recent Items", "Open Recent",
+  "服务", "服務", "窗口", "视窗", "視窗", "帮助", "輔助說明", "說明", "共享", "分享",
+  "最近使用的项目", "最近使用的項目", "打开最近使用", "打开最近使用的文件", "打開最近使用的檔案",
+]
 func nameOf(_ e: AXUIElement, _ pid: pid_t) throws -> String {
   for key in ["AXTitle", "AXDescription"] {
     let value = string(e, key)
@@ -71,8 +108,27 @@ struct Snapshot {
   let title: String
   var targets: [Target] = []
   var lines: [String] = []
+  var menus: [String]?
   var payload: [String: Any] {
-    return ["title": title, "controls": targets.map { $0.description }, "lines": lines]
+    var data: [String: Any] = [
+      "title": title, "controls": targets.map { $0.description }, "lines": lines,
+    ]
+    if let menus { data["menus"] = menus }
+    return data
+  }
+  func unique(_ before: [String: Any]) throws -> Target {
+    // A path is checked for drift, never used to break a semantic tie.
+    func title(_ info: [String: Any]) -> String {
+      let groups = info["groups"] as? [String] ?? []
+      return (groups + [info["label"] as? String ?? ""]).joined(separator: " › ")
+    }
+    let matches = targets.filter { title($0.description) == title(before) }
+    guard matches.count == 1, let item = matches.first,
+      item.description["disabled"] as? Bool == false,
+      try JSONSerialization.data(withJSONObject: item.description, options: [.sortedKeys])
+        == JSONSerialization.data(withJSONObject: before, options: [.sortedKeys])
+    else { throw Failure.control }
+    return item
   }
 }
 final class Session {
@@ -81,8 +137,9 @@ final class Session {
   let url: URL
   let bundleID: String
   let executable: URL
+  let requestedMenus: Set<String>?
   var originalWindow: AXUIElement?
-  init(_ url: URL, _ home: String) throws {
+  init(_ url: URL, _ home: String, _ requestedMenus: Set<String>?) throws {
     guard AXIsProcessTrusted() else { throw Failure.permission }
     guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier,
       !identifier.isEmpty,
@@ -115,6 +172,7 @@ final class Session {
       let date = fresh.launchDate, date.timeIntervalSince(started) >= -0.15
     else { throw Failure.launch }
     app = fresh
+    self.requestedMenus = requestedMenus
     bundleID = identifier
     executable = binary
     self.url = url
@@ -136,7 +194,7 @@ final class Session {
     let deadline = Date().addingTimeInterval(3)
     while !app.isTerminated && Date() < deadline { pause(0.04) }
   }
-  func inspect() throws -> Snapshot {
+  func checkedWindow() throws -> AXUIElement {
     try verify()
     let windows = children(root, "AXWindows")
     guard windows.count == 1, let window = windows.first else { throw Failure.window }
@@ -144,9 +202,81 @@ final class Session {
     if let first = originalWindow, !CFEqual(first, window) { throw Failure.window }
     guard string(window, "AXRole") == "AXWindow",
       ["AXStandardWindow", ""].contains(string(window, "AXSubrole")),
+      !app.isHidden, (get(window, "AXHidden") as? Bool) != true,
       (get(window, "AXMinimized") as? Bool) != true,
       (get(window, "AXModal") as? Bool) != true
     else { throw Failure.window }
+    return window
+  }
+  func inspectMenus(_ scope: Set<String>, _ view: inout Snapshot, _ count: inout Int) throws {
+    view.menus = []
+    guard let raw = get(root, "AXMenuBar") else { return }
+    guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Failure.read }
+    let bar = raw as! AXUIElement
+    let pid = app.processIdentifier
+    try checkOwner(bar, pid)
+    guard string(bar, "AXRole") == "AXMenuBar", get(bar, "AXHidden") as? Bool != true else {
+      return
+    }
+    func eligible(_ el: AXUIElement, _ role: String) throws -> Bool {
+      count += 1
+      guard count <= 480 else { throw Failure.limit }
+      try checkOwner(el, pid)
+      return string(el, "AXRole") == role && get(el, "AXHidden") as? Bool != true
+        && get(el, "AXProtectedContent") as? Bool != true
+    }
+    func descend(_ parent: AXUIElement, _ path: [Int], _ groups: [String], _ blocked: Bool)
+      throws
+    {
+      let branch = try menuChildren(parent, leaf: true)
+      if branch.isEmpty {
+        // Roots are never actions. Only a named AXMenuItem without a submenu
+        // can be exposed, and enumeration does not perform AXPress.
+        guard groups.count > 1, pressable(parent) else { return }
+        guard view.targets.count < 64 else { throw Failure.limit }
+        let info: [String: Any] = [
+          "kind": "menu", "role": "AXMenuItem", "identifier": identifierOf(parent),
+          "label": groups.last!, "groups": Array(groups.dropLast()), "path": path,
+          "disabled": blocked || get(parent, "AXEnabled") as? Bool != true,
+        ]
+        view.targets.append(Target(node: parent, description: info))
+        return
+      }
+      guard groups.count <= 6, branch.count == 1, let menu = branch.first,
+        try eligible(menu, "AXMenu")
+      else { return }
+      let disabled = blocked || get(menu, "AXEnabled") as? Bool == false
+      for (index, item) in try menuChildren(menu).enumerated() {
+        guard try eligible(item, "AXMenuItem") else { continue }
+        let title = string(item, "AXTitle")
+        guard validName(title), !systemMenus.contains(title) else { continue }
+        try descend(
+          item, path + [0, index], groups + [title],
+          disabled || get(item, "AXEnabled") as? Bool == false)
+      }
+    }
+    var available: [(index: Int, node: AXUIElement, name: String)] = []
+    var applicationIndex = 0
+    for (index, item) in try menuChildren(bar).enumerated() {
+      guard try eligible(item, "AXMenuBarItem") else { continue }
+      let name = string(item, "AXTitle")
+      if index == 0 && (name.isEmpty || name == "Apple" || name == "") { applicationIndex = 1 }
+      guard index > applicationIndex, validName(name), name != app.localizedName,
+        !systemMenus.contains(name)
+      else { continue }
+      available.append((index, item, name))
+    }
+    guard available.count <= 32 else { throw Failure.limit }
+    for (index, item, name) in available {
+      guard available.filter({ $0.name == name }).count == 1,
+        get(item, "AXEnabled") as? Bool != false
+      else { continue }
+      view.menus?.append(name)
+      if scope.contains(name) { try descend(item, [index], [name], false) }
+    }
+  }
+  func inspect() throws -> Snapshot {
+    let window = try checkedWindow()
     var view = Snapshot(window: window, title: string(window, "AXTitle"))
     var count = 0
     var length = 0
@@ -156,7 +286,7 @@ final class Session {
       guard length <= 16384, view.lines.count < 180 else { throw Failure.limit }
       view.lines.append(line)
     }
-    func visit(_ el: AXUIElement, _ path: [Int]) throws {
+    func visit(_ el: AXUIElement, _ path: [Int], _ groups: [String], _ disabled: Bool) throws {
       count += 1
       guard count <= 480, path.count <= 18 else { throw Failure.limit }
       try checkOwner(el, app.processIdentifier)
@@ -170,7 +300,9 @@ final class Session {
       if sub == "AXSecureTextField" || (get(el, "AXProtectedContent") as? Bool) == true {
         throw Failure.protected
       }
-      if ["AXToolbar", "AXMenu", "AXMenuBar", "AXLink", "AXScrollBar"].contains(role)
+      if [
+        "AXToolbar", "AXMenu", "AXMenuItem", "AXMenuBar", "AXMenuBarItem", "AXLink", "AXScrollBar",
+      ].contains(role)
         || [
           "AXCloseButton", "AXZoomButton", "AXMinimizeButton", "AXFullScreenButton",
           "AXToolbarButton",
@@ -178,10 +310,7 @@ final class Session {
       {
         return
       }
-      let raw = string(el, "AXIdentifier")
-      let id =
-        raw.range(of: "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$", options: .regularExpression) != nil
-        ? raw : ""
+      let id = identifierOf(el)
       if role == "AXStaticText" {
         let label = string(el, "AXDescription")
         let v = string(el, "AXValue")
@@ -213,14 +342,13 @@ final class Session {
       if !kind.isEmpty {
         var label = try nameOf(el, app.processIdentifier)
         if label.isEmpty { label = id }
-        guard !label.isEmpty, label.utf16.count <= 120,
-          label.rangeOfCharacter(from: .controlCharacters) == nil
-        else { return }
+        guard validName(label) else { return }
         let enabled = (get(el, "AXEnabled") as? Bool) ?? false
         var info: [String: Any] = [
           "kind": kind, "role": role, "label": label, "identifier": id, "path": path,
-          "disabled": !enabled,
+          "disabled": disabled || !enabled,
         ]
+        if !groups.isEmpty { info["groups"] = groups }
         if kind == "text" || kind == "multiline" {
           guard let text = get(el, "AXValue") as? String, text.utf16.count <= 4096 else { return }
           info["value"] = text
@@ -244,9 +372,23 @@ final class Session {
         view.targets.append(Target(node: el, description: info))
         return
       }
-      for (index, child) in children(el).enumerated() { try visit(child, path + [index]) }
+      var ancestry = groups
+      if ["AXGroup", "AXSplitGroup", "AXRadioGroup", "AXTabGroup"].contains(role) {
+        // Only explicit names, never AXValue, placeholders or sibling text.
+        let title = string(el, "AXTitle")
+        let name = title.isEmpty ? string(el, "AXDescription") : title
+        if !name.isEmpty {
+          guard validName(name), ancestry.count < 6 else { return }
+          ancestry.append(name)
+        }
+      }
+      let blocked = disabled || (get(el, "AXEnabled") as? Bool) == false
+      for (index, child) in children(el).enumerated() {
+        try visit(child, path + [index], ancestry, blocked)
+      }
     }
-    try visit(window, [])
+    try visit(window, [], [], false)
+    if let requestedMenus { try inspectMenus(requestedMenus, &view, &count) }
     guard view.title.utf16.count <= 240 else { throw Failure.limit }
     return view
   }
@@ -257,7 +399,7 @@ final class Session {
       if app.isFinishedLaunching && !children(root, "AXWindows").isEmpty {
         pause(0.17)
         let view = try inspect()
-        if !view.targets.isEmpty || !view.lines.isEmpty {
+        if !view.targets.isEmpty || !view.lines.isEmpty || view.menus?.isEmpty == false {
           originalWindow = view.window
           return view
         }
@@ -267,16 +409,28 @@ final class Session {
     throw Failure.window
   }
   func act(_ msg: [String: Any], _ view: Snapshot) throws {
-    guard let before = msg["target"] as? [String: Any], let key = before["label"] as? String else {
+    guard let before = msg["target"] as? [String: Any], let kind = before["kind"] as? String else {
       throw Failure.input
     }
-    let matches = view.targets.filter { $0.description["label"] as? String == key }
-    guard matches.count == 1, let item = matches.first,
-      (item.description as NSDictionary).isEqual(to: before),
-      before["disabled"] as? Bool == false, let kind = before["kind"] as? String
-    else { throw Failure.control }
-    try verify()
-    try checkOwner(item.node, app.processIdentifier)
+    let previous = try view.unique(before)
+    func recheck() throws -> Target {
+      let fresh = try inspect()
+      let current = try fresh.unique(before)
+      guard CFEqual(previous.node, current.node), CFEqual(fresh.window, view.window),
+        fresh.title == view.title
+      else { throw Failure.control }
+      if kind == "menu" {
+        guard (view.payload as NSDictionary).isEqual(to: fresh.payload) else {
+          throw Failure.control
+        }
+      }
+      try checkOwner(current.node, app.processIdentifier)
+      guard get(current.node, "AXHidden") as? Bool != true,
+        get(current.node, "AXEnabled") as? Bool == true
+      else { throw Failure.control }
+      return current
+    }
+    let item = try recheck()
     let status: AXError
     if kind == "text" || kind == "multiline" {
       guard let text = msg["value"] as? String, text.utf16.count <= 512, writable(item.node) else {
@@ -290,7 +444,7 @@ final class Session {
           AXUIElementSetAttributeValue(item.node, "AXFocused" as CFString, kCFBooleanTrue)
             == .success
         else { throw Failure.action }
-        try checkOwner(item.node, app.processIdentifier)
+        _ = try recheck()
       }
       status = AXUIElementSetAttributeValue(item.node, "AXValue" as CFString, text as CFString)
     } else if kind == "range" {
@@ -301,6 +455,19 @@ final class Session {
       status = AXUIElementSetAttributeValue(item.node, "AXValue" as CFString, val)
     } else {
       guard pressable(item.node) else { throw Failure.control }
+      if kind == "menu" {
+        guard msg["value"] == nil, let groups = before["groups"] as? [String], let top = groups.first,
+          requestedMenus?.contains(top) == true, string(item.node, "AXRole") == "AXMenuItem",
+          string(item.node, "AXTitle") == before["label"] as? String,
+          identifierOf(item.node) == before["identifier"] as? String,
+          try menuChildren(item.node, leaf: true).isEmpty
+        else { throw Failure.control }
+        let window = try checkedWindow()
+        guard CFEqual(window, view.window), string(window, "AXTitle") == view.title,
+          children(window, "AXSheets").isEmpty
+        else { throw Failure.window }
+        try checkOwner(item.node, app.processIdentifier)
+      }
       status = AXUIElementPerformAction(item.node, "AXPress" as CFString)
     }
     guard status == .success else { throw Failure.action }
@@ -309,24 +476,21 @@ final class Session {
 }
 
 func run() throws {
-  guard CommandLine.arguments.count == 3 else { throw Failure.input }
+  guard (3...4).contains(CommandLine.arguments.count) else { throw Failure.input }
+  let menus = CommandLine.arguments.count == 4 ? try menuScope(CommandLine.arguments[3]) : nil
   let url = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     .resolvingSymlinksInPath()
-  let session = try Session(url, CommandLine.arguments[2])
+  let session = try Session(url, CommandLine.arguments[2], menus)
   defer { session.finish() }
-  let start = try session.begin()
-  try reply(["bundle": session.bundleID, "view": start.payload])
+  var view = try session.begin()
+  try reply(["bundle": session.bundleID, "view": view.payload])
   while let line = readLine() {
     guard line.utf8.count <= 65536,
       let req = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
     else { throw Failure.input }
-    let view = try session.inspect()
-    if req["target"] != nil {
-      try session.act(req, view)
-      try reply(["view": try session.inspect().payload])
-    } else {
-      try reply(["view": view.payload])
-    }
+    if req["target"] != nil { try session.act(req, view) }
+    view = try session.inspect()
+    try reply(["view": view.payload])
   }
 }
 do { try run() } catch let failure as Failure {
