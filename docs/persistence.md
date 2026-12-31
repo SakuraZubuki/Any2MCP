@@ -37,7 +37,7 @@ node dist/cli.js live-explore .any2mcp/persistence/pages/index.html \
 
 > 上次保存的集合通知是什么？
 
-最后一轮可以只用 `.any2mcp/notebook/read-only.mcp.json`。该配置只发布 `web_read` 和视口截图，读到的数据也可能敏感。要限定助手只能读取，请只提供这一份配置。直接给第三方客户端完整配置会开放已发布的所有编辑工具。
+最后一轮可以只用 `.any2mcp/notebook/read-only.mcp.json`。该配置发布 `web_read` 和视口截图，已验证文档切换时也发布 `web_open_document`，读到的数据也可能敏感。要限定助手只能读取，请只提供这一份配置。直接给第三方客户端完整配置会开放已发布的所有编辑工具。
 
 ### 用本机模型继续
 
@@ -90,6 +90,6 @@ npm run persistence:local -- --mode all --out .any2mcp/continue-all
 
 - `--confirm-store` 只对 `live-explore` 和 `live-web` 的本地 HTML 来源开放，同时要求允许打开和操作。服务初始状态为空。每个生成物有自己的标识，数据与该服务的授权摘要绑定。试验和发布前的校验不会把样本写入应用数据。
 - 每次打开重新核对原应用和已学控件。使用全新的离线浏览器环境，只恢复本服务保存的 `localStorage` 和支持的 IndexedDB 数据。不会导入日常浏览器、登录态或 Cookie。临时 DOM、`sessionStorage`、远程内容、文件与二进制对象不在持久化范围内。IndexedDB 只支持部分 JSON 记录和简单索引，不承诺保留删除后的自增键计数器。
-- 运行时两次观察到相同的存储变化才写入。`appData.revision` 是本服务数据版本，`changed` 指应用存储是否改变。仅有输入框变化或 `applied: true` 不保证重新打开后还能看到。延迟写入、后台计时器和依赖远程保存的应用可能不适用。QuickNotes 的侧栏切换还未识别，验收只覆盖其当前选中的一条笔记。
+- 运行时两次观察到相同的存储变化才写入。`appData.revision` 是本服务数据版本，`changed` 指应用存储是否改变。仅有输入框变化或 `applied: true` 不保证重新打开后还能看到。延迟写入、后台计时器和依赖远程保存的应用可能不适用。此示例只用一条 QuickNotes 笔记。另有[多条记录的验收](documents.md)，会切换到此前未打开的笔记。
 - 文件 `data.json` 和回读记录在本机以明文保存。存储上限 2 MiB。请用非敏感内容并保管目录。多步任务逐次保存，后续失败时先重新查看，不能假定前面的步骤已经撤销。
 - 两个连接并发写入时，旧版本会收到 `LIVE_WEB_DATA_CONFLICT`，正在写入时可能收到 `LIVE_WEB_DATA_BUSY`。重新打开查看后再决定下一步。若进程异常中断并遗留 `.data-writing` 目录，请先停止所有该服务的进程，备份整个目录并核对 `data.json`，再将遗留目录移出服务目录。数据缺失、内容损坏、服务摘要或源文件变化会导致拒绝打开，不能把其他服务的数据直接移来。

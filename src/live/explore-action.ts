@@ -112,7 +112,27 @@ export const evidence = observation
     },
   )
 export type Evidence = z.infer<typeof evidence>
+const documents = z.strictObject({
+  key: hash,
+  titleKey: hash,
+  bodyKey: hash,
+  createKey: hash,
+  draft: label.optional(),
+  trials: z
+    .array(
+      z.strictObject({
+        from: label,
+        to: label,
+        before: hash,
+        after: hash,
+        body: hash,
+      }),
+    )
+    .length(2),
+})
+export type DocumentEvidence = z.infer<typeof documents>
 export const profile = z.strictObject({
+  documents: documents.optional(),
   resourceDigest: hash,
   initial: hash,
   actions: z.array(evidence).max(MAX_PROBES),

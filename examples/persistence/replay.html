@@ -278,12 +278,25 @@
         parent.append(node)
         return node
       }
-      const apps = { quick: 'QuickNotes', mdn: 'MDN 笔记', tasks: 'TodoMVC' }
+      const apps = { quick: 'QuickNotes', scribble: 'Scribble', mdn: 'MDN 笔记', tasks: 'TodoMVC' }
       function card(box, app, view, after) {
         const div = el(box, 'div', undefined, after ? 'card after' : 'card')
         el(div, 'h3', apps[app] + ' · ' + (after ? '重开' : '起始'))
         el(div, 'small', '数据版本 ' + view.appData.revision)
-        if (view.items) {
+        if (view.documents) {
+          el(div, 'div', '选中　' + view.documents.active, 'field')
+          if (view.records) {
+            for (const record of view.records) {
+              const row = el(div, 'div', undefined, 'field')
+              el(row, 'small', record.title)
+              el(row, 'div', record.body || '空')
+            }
+          } else {
+            el(div, 'div', '侧栏　' + view.documents.titles.join(' · '), 'field')
+            const body = view.controls.filter((c) => c.kind === 'text').at(-1)
+            el(div, 'div', body?.value || '空白正文', 'field')
+          }
+        } else if (view.items) {
           for (const item of view.items)
             el(div, 'div', (item.completed ? '☑　' : '☐　') + item.text, 'field')
           if (!view.items.length) el(div, 'div', '暂无待办', 'field')
@@ -308,7 +321,8 @@
         for (const [i, b] of [...$('tasks').children].entries())
           b.setAttribute('aria-pressed', String(n === i))
         $('title').textContent = t.label
-        $('goal').textContent = t.goal
+        $('goal').textContent =
+          t.goal + (t.readingTarget ? '　模型按主题选中「' + t.readingTarget + '」' : '')
         $('answer').textContent = '模型回答　' + t.answer
         $('session').href = t.mode + '/session.json'
         $('read').href = t.mode + '/reopened.json'
@@ -337,6 +351,7 @@
           )
           const call = el($('steps'), 'details', undefined, 'call')
           const what =
+            (control?.kind === 'document' && '切换笔记') ||
             control?.label ||
             { web_add: '新增待办', web_complete: '完成待办', web_read: '查看记录' }[
               step.tool.replace(/^(first_|second_)/, '')
@@ -374,7 +389,8 @@
         el(b, 'span', t.label)
         b.onclick = () => select(i)
       }
-      select(Math.min(1, data.length - 1))
+      const edited = data.findIndex((t) => t.mode === 'reschedule')
+      select(edited < 0 ? Math.min(1, data.length - 1) : edited)
     </script>
   </body>
 </html>

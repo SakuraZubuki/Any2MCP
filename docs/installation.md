@@ -53,10 +53,16 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
   --confirm-open --confirm-edit --confirm-store --out notebook
 ```
 
-- `notebook/mcp.json` 可以读写。`notebook/read-only.mcp.json` 只发布 `web_read` 和当前视口截图。复用同一份配置，先读取已有内容。只做查看时请只接入只读配置。
+- `notebook/mcp.json` 可以读写。`notebook/read-only.mcp.json` 提供 `web_read` 和当前视口截图。如果生成器独立验证了文档切换，还会提供 `web_open_document`。复用同一份配置，先读取已有内容。只做查看时请只接入只读配置。
 - `notebook/data.json` 在本机明文存放应用数据。每次成功操作后如观察到支持的存储发生稳定变化，返回的 `appData.changed` 为真并更新 `appData.revision`。仅填写表单可能没有写入存储。重开应用核对界面才知道任务是否完成。
 - 数据不能跨服务挪用。试用页面、读取界面和截图都不保存工作数据。服务不用已有浏览器配置，不接入登录态。纯 DOM、标签页 `sessionStorage` 和需要远程接口的数据不保留。默认省略 `--confirm-store` 时仍使用临时连接。
 - 并发客户端遇到 `LIVE_WEB_DATA_CONFLICT` 后，应重新连接并查看现状。多步任务中已保存的修改会保留，遇到中断时请先核对。不要把数据文件、配置或任务记录提交到版本库。
+
+### 在同一应用中切换笔记
+
+若生成报告有 `identity.documents`，先用 `web_read` 查看 `documents.titles` 和 `documents.active`。例如用 `web_open_document({"row":"周末安排"})` 切到另一条可见笔记。核对返回的选中标题和编辑区。多条笔记时，修改和删除工具都要求 `document` 填当前完整标题。改名后随即使用新标题。只读连接可以切换，不会写入服务的应用数据。创建、改名和删除需要可写连接及对应工具。
+
+仅对本机单页、单个标题框和一个正文编辑框、单个可见列表进行验证。列表标题必须完整可见且互不重复，最多 32 项。搜索框需要为空。切换不支持路径、滚动查找、富文本或依赖网络的应用。切换后若检测到应用存储变动，服务会停止该会话。
 
 ### 接入包含多个 HTML 文件的本机网站
 

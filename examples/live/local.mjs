@@ -123,6 +123,9 @@ try {
   } else if (process.argv[2] === '--desktop') {
     process.argv.splice(2, 1)
     await import('../desktop-live/demo.mjs')
+  } else if (process.argv[2] === '--documents') {
+    process.argv.splice(2, 1)
+    await import('../documents/demo.mjs')
   } else if (process.argv[2] === '--persistence') {
     process.argv.splice(2, 1)
     await import('../persistence/demo.mjs')

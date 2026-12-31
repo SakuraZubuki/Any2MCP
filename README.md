@@ -2,7 +2,7 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.33.0 私有原型**　[跨连接保存](docs/persistence.md) · [多页网站](docs/navigation.md) · [弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.34.0 私有原型**　[跨文档操作](docs/documents.md) · [跨连接保存](docs/persistence.md) · [多页网站](docs/navigation.md) · [弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 先试自己的应用
 
@@ -15,6 +15,20 @@ npm run connect -- examples/navigation/desk/index.html --page edit.html --page r
 ```
 
 使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许临时操作，输入 `STORE` 可以让后续连接接着使用本机应用保存的数据，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+
+## 让 AI 自己找到并编辑另一篇笔记
+
+> 打开森林徒步这篇笔记，把正文中的九点改成十点，保留原来的标题和其他文字。
+
+应用启动时显示的是“读书会”。AI 从生成的服务看到另外两个标题，打开“森林徒步”，读出集合地点，再写回修改后的正文。即使只问“去看照片作品的活动安排在什么时候、什么地方”，它也要自己判断该查哪篇笔记、打开并读取正文。另一次任务让它把森林徒步复制到另一款应用 Scribble。每轮关闭原进程后，独立的只读客户端会逐篇检查内容，连不该修改的笔记也一起核对。
+
+```sh
+node examples/persistence/fetch.mjs --out .any2mcp/persistence/pages
+node examples/documents/fetch.mjs --out .any2mcp/documents/scribble
+npm run documents:local -- --out .any2mcp/multi-notes
+```
+
+先审阅 [QuickNotes](docs/persistence-sources.md) 和 [Scribble](docs/document-sources.md) 原件，并备好[本机模型](docs/live.md)。只想生成服务时，使用上面的 `connect` 命令即可。检查 `report.json` 中的 `identity.documents`，确认生成器实际验证了切换。当前支持一屏可见、标题唯一的单页笔记应用。详见[九项任务、证据回放与限制](docs/documents.md)。
 
 ## 让 AI 下次打开软件时接着做
 

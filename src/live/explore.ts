@@ -16,7 +16,9 @@ import {
   type Evidence,
   type Step,
 } from './explore-action.js'
-import type { WebData } from './web-data.js'
+import { readPanel, rejectedEdit, settleBody, verifyEdit } from './document-proof.js'
+import { selectDocument } from './documents.js'
+import { storageSample, verifyStorage, type WebData } from './web-data.js'
 import type { Surface } from './surface.js'
 import type { LiveApp, LiveTool } from './types.js'
 
@@ -31,11 +33,19 @@ function session(
   start: Surface,
   closeBrowser: () => Promise<void>,
   scope?: string[],
+  workspace?: WebData,
 ): LiveApp {
   let focus = initialFocus(start)
   const names = toolNames(identity.actions)
   const learned = new Map(identity.actions.map((action) => [action.control.key, action]))
-  const allowed = (key: string) => !scope?.length || scope.includes(names.get(key)!)
+  const proof = identity.documents
+  const navigate = 'web_open_document'
+  const canOpen = !!proof && (!scope?.length || scope.includes(navigate))
+  const allowed = (key: string) =>
+    (!scope?.length || scope.includes(names.get(key)!)) &&
+    (!proof ||
+      [proof.titleKey, proof.bodyKey, proof.createKey].includes(key) ||
+      learned.get(key)?.control.kind === 'press')
   function inScope(e: Evidence) {
     if (!allowed(e.control.key)) return false
     // An editor might have been learned before a second record existed.
@@ -46,7 +56,8 @@ function session(
       family === e.dialogOpener && (!family || !learned.get(family)?.secondRow || !!e.secondDialog)
     )
   }
-  function view(s: Surface) {
+  async function view(s: Surface) {
+    const panel = proof && (await readPanel(b, s, proof))
     verifyFocus(s, focus)
     const controls = s.controls.map((c) => {
       const key = c.family ?? c.key
@@ -80,7 +91,20 @@ function session(
         : {}),
       ...(s.highlights ? { highlights: s.highlights } : {}),
       text: s.text,
-      controls,
+      ...(panel ? { documents: { active: panel.active, titles: panel.titles } } : {}),
+      controls: [
+        ...controls,
+        ...(panel && canOpen
+          ? panel.titles
+              .filter((t) => t !== panel.active)
+              .map((row) => ({
+                kind: 'document',
+                label: 'Open document',
+                row,
+                tool: navigate,
+              }))
+          : []),
+      ],
     }
   }
   let closed = false,
@@ -109,6 +133,19 @@ function session(
     const c = e.control,
       name = names.get(c.key)!
     const inputSchema = schemaFor(c)
+    const targeted = proof && c.key !== proof.createKey
+    if (targeted)
+      inputSchema.document = z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe('Exact active title. Required for multiple documents.')
+    const remove =
+      c.kind === 'press' &&
+      !e.dialogEffect &&
+      (e.rowEffect === 'unavailable' ||
+        /\b(delete|remove|erase|clear|discard|trash)\b|删除|清空|移除|丢弃/iu.test(c.label))
     const verb =
       c.kind === 'link'
         ? 'Follow link'
@@ -131,6 +168,8 @@ function session(
         (c.multiline ? 'multiline ' : '') +
         c.kind +
         ').',
+      targeted &&
+        'Use document=documents.active when multiple titles are visible. Open the intended document first.',
       e.sourcePage && 'Available on ' + e.sourcePage + '.',
       e.arrivedAt &&
         'Opens ' + e.arrivedAt + ' in the same window. Read the returned page before continuing.',
@@ -164,12 +203,11 @@ function session(
       mutates: true,
       // A disappearing row may also be a move or filter. Treat it as a
       // possible removal when planning a task on saved application data.
-      ...(c.kind === 'press' &&
-      !e.dialogEffect &&
-      (e.rowEffect === 'unavailable' ||
-        /\b(delete|remove|erase|clear|discard|trash)\b|删除|清空|移除|丢弃/iu.test(c.label))
+      ...(remove
         ? { storeHint: 'remove' as const }
-        : c.kind === 'press' && /\b(new|add|create|insert)\b|新增|新建|添加|创建/iu.test(c.label)
+        : proof?.createKey === c.key ||
+            (c.kind === 'press' &&
+              /\b(new|add|create|insert)\b|新增|新建|添加|创建/iu.test(c.label))
           ? { storeHint: 'create' as const }
           : {}),
       run: (input) =>
@@ -183,6 +221,9 @@ function session(
           )
           const before = await settle(b)
           verifyFocus(before, focus)
+          const panel = proof && (await readPanel(b, before, proof))
+          const reason = proof && rejectedEdit(proof, panel, c.key, input.document, value)
+          if (reason) return { applied: false, reason, ...(await view(before)) }
           const matches = before.controls.filter(
             (x) => (x.family ?? x.key) === c.key && x.row === input.row,
           )
@@ -191,21 +232,23 @@ function session(
             return {
               applied: false,
               reason: 'Control unavailable. Check current tools.',
-              ...view(before),
+              ...(await view(before)),
             }
           if (
             (value !== undefined && current.value === value) ||
             (c.kind === 'radio' && current.value === true)
           )
-            return { applied: false, reason: 'Already set.', ...view(before) }
+            return { applied: false, reason: 'Already set.', ...(await view(before)) }
           try {
             const origin = focus?.origin
             const {
-              after,
+              after: immediate,
               effect,
               focus: next,
               returned,
             } = await perform(b, before, { key: current.key, value }, focus)
+            const after =
+              proof?.bodyKey === current.key ? await settleBody(b, immediate) : immediate
             requireWeb(effect.rowEffect === e.rowEffect, 'ROW_EFFECT')
             const unchanged = effect.dialogEffect === 'unchanged' && e.dialogEffect === 'updated'
             requireWeb(
@@ -213,6 +256,8 @@ function session(
                 (unchanged || effect.dialogEffect === e.dialogEffect),
               'DIALOG_EFFECT',
             )
+            if (proof)
+              verifyEdit(proof, panel, await readPanel(b, after, proof), c.key, value, remove)
             focus = next
             const lines = (s: Surface) =>
               s.text
@@ -245,7 +290,7 @@ function session(
               ...(unchanged ? { reason: 'Dialog closed. No row change was observed.' } : {}),
               ...(changedValues.length ? { changedValues } : {}),
               ...(addedLines.length ? { addedLines } : {}),
-              ...view(after),
+              ...(await view(proof ? await settle(b) : after)),
             }
           } catch (error) {
             // A repeated press can be a no-op in a different state. Read it back,
@@ -253,9 +298,44 @@ function session(
             if (error instanceof WebFailure && error.message === 'LIVE_WEB_UNVERIFIED') {
               const now = await settle(b)
               if (digest(before) === digest(now))
-                return { applied: false, reason: 'No observed change. Do not retry.', ...view(now) }
+                return {
+                  applied: false,
+                  reason: 'No observed change. Do not retry.',
+                  ...(await view(now)),
+                }
             }
             throw error
+          }
+        }),
+    }
+  }
+  function openDocument(): LiveTool {
+    const inputSchema = { row: z.string().min(1).max(120) }
+    return {
+      name: navigate,
+      mutates: false,
+      inputSchema,
+      description:
+        'Open another document by its exact sidebar title (row). Read documents.active and its current fields before editing. Does not save.',
+      run: (input) =>
+        use(async () => {
+          const { row } = z.strictObject(inputSchema).parse(input)
+          const before = await settle(b)
+          const panel = await readPanel(b, before, proof!)
+          if (!panel || row === panel.active || !panel.titles.includes(row))
+            return {
+              applied: false,
+              reason: 'Choose a different visible document by exact title.',
+              ...(await view(before)),
+            }
+          const saved = workspace ? undefined : await storageSample(b)
+          const { after } = await selectDocument(b, before, panel, row)
+          if (workspace) await workspace.verifyUnchanged(b)
+          else await verifyStorage(b, saved)
+          return {
+            applied: true,
+            switched: { from: panel.active, to: row },
+            ...(await view(after)),
           }
         }),
     }
@@ -273,6 +353,7 @@ function session(
           return view(await settle(b))
         }),
     },
+    ...(canOpen ? [openDocument()] : []),
     ...identity.actions.filter((a) => allowed(a.control.key)).map(action),
   ]
   return {
@@ -323,7 +404,7 @@ export async function openExplorer(
       start = await settle(b)
     }
     return {
-      ...session(b, identity, start, close, scope),
+      ...session(b, identity, start, close, scope, workspace),
       ...(workspace ? { saveData: () => workspace.capture(b) } : {}),
     }
   } catch (e) {

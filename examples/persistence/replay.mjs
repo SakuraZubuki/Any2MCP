@@ -3,6 +3,15 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const labels = {
+  hike: '新建森林徒步',
+  photo: '添加摄影展',
+  club: '添加读书会',
+  reschedule: '找到旧笔记并改时间',
+  inspect: '按主题找到活动',
+  rename: '改名并保留正文',
+  recipe: '编辑另一款应用',
+  copy: '跨应用复制笔记',
+  revise: '核对后修改菜谱',
   start: '新建集合通知',
   amend: '修改原笔记',
   transfer: '复制到另一款应用',
@@ -22,9 +31,21 @@ export async function replay(root) {
   for (const { mode, stateVerified } of checks) {
     if (!Object.hasOwn(labels, mode) || stateVerified !== true) throw Error('Unverified recording')
     const folder = join(root, mode)
-    const { goal, initial, steps, answer, dataIntents } = await json(join(folder, 'session.json'))
+    const { goal, initial, steps, answer, dataIntents, readingTarget } = await json(
+      join(folder, 'session.json'),
+    )
     const reopened = await json(join(folder, 'reopened.json'))
-    tasks.push({ mode, label: labels[mode], goal, initial, steps, answer, dataIntents, reopened })
+    tasks.push({
+      mode,
+      label: labels[mode],
+      goal,
+      initial,
+      steps,
+      answer,
+      dataIntents,
+      readingTarget,
+      reopened,
+    })
   }
   if (!tasks.length) throw Error('No tasks')
   const template = await readFile(new URL('replay.html', import.meta.url), 'utf8')

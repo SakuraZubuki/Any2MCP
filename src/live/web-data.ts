@@ -76,6 +76,22 @@ async function read(dir: string, pin: string): Promise<Revision> {
 function byName(a: { name: string }, b: { name: string }) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
 }
+export async function storageSample(b: Board) {
+  await b.check()
+  try {
+    return await collect(b.page.context(), b.page.url())
+  } catch {
+    throw new WebFailure('LIVE_WEB_DATA_UNSUPPORTED')
+  }
+}
+
+export async function verifyStorage(b: Board, baseline: Content | undefined) {
+  requireWeb(isDeepStrictEqual(await storageSample(b), baseline), 'DOCUMENT_DATA')
+  await wait(100)
+  requireWeb(isDeepStrictEqual(await storageSample(b), baseline), 'DOCUMENT_DATA')
+  await b.check()
+}
+
 async function collect(ctx: BrowserContext, url: string) {
   const { origins } = await ctx.storageState({ indexedDB: true })
   const origin = origins[0] as ((typeof origins)[number] & { indexedDB?: unknown }) | undefined
@@ -169,6 +185,12 @@ export class WebData {
     } finally {
       await rm(lock, { recursive: true, force: true }).catch(() => {})
     }
+  }
+
+  async verifyUnchanged(b: Board) {
+    await this.check()
+    await verifyStorage(b, this.baseline)
+    await this.check()
   }
 
   async capture(b: Board): Promise<boolean> {

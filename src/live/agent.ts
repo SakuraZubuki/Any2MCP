@@ -1,3 +1,4 @@
+import { DocumentChoices, opener } from './agent-documents.js'
 import { savedScope, type StoredTool, type DataIntent } from './agent-data.js'
 import { verifyRoute, reviewReturn, onArrival, type RouteReview } from './agent-site.js'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -97,7 +98,12 @@ export function desktopState(view: ObjectValue) {
 
 // Keep llama.cpp's grammar simple. The original MCP input schema, including
 // bounds omitted from this grammar, is always checked before dispatch.
-function grammar(schema: unknown, rows?: Set<string>, recordNames?: Set<string>): ObjectValue {
+function grammar(
+  schema: unknown,
+  rows?: Set<string>,
+  recordNames?: Set<string>,
+  document?: string,
+): ObjectValue {
   if (!record(schema)) return {}
   if (Array.isArray(schema.enum)) return { enum: schema.enum }
   if (schema.const !== undefined) return { enum: [schema.const] }
@@ -107,14 +113,19 @@ function grammar(schema: unknown, rows?: Set<string>, recordNames?: Set<string>)
       Object.fromEntries(
         Object.entries(properties).map(([k, v]) => [
           k,
-          k === 'row' && rows
-            ? { enum: [...rows] }
-            : k === 'value' && recordNames
-              ? { enum: [...recordNames] }
-              : grammar(v),
+          k === 'document' && document
+            ? { enum: [document] }
+            : k === 'row' && rows
+              ? { enum: [...rows] }
+              : k === 'value' && recordNames
+                ? { enum: [...recordNames] }
+                : grammar(v),
         ]),
       ),
-      Array.isArray(schema.required) ? schema.required : [],
+      [
+        ...(Array.isArray(schema.required) ? schema.required : []),
+        ...(document ? ['document'] : []),
+      ],
     )
   }
   if (schema.type === 'array') return { type: 'array', items: grammar(schema.items) }
@@ -145,8 +156,8 @@ async function catalog(client: Peer) {
       name,
       validate,
       summary: { name, description, input: input.properties ?? {}, required: input.required ?? [] },
-      action: (rows?: Set<string>, recordNames?: Set<string>) =>
-        strict({ tool: { enum: [name] }, input: grammar(input, rows, recordNames) }),
+      action: (rows?: Set<string>, recordNames?: Set<string>, document?: string) =>
+        strict({ tool: { enum: [name] }, input: grammar(input, rows, recordNames, document) }),
     }
   })
   const stored: StoredTool[] = []
@@ -154,9 +165,14 @@ async function catalog(client: Peer) {
     const action = tool._meta?.['any2mcp/stored-action']
     if (action === undefined) continue
     if (
-      (action !== 'create' && action !== 'change' && action !== 'remove' && action !== 'read') ||
+      (action !== 'create' &&
+        action !== 'change' &&
+        action !== 'remove' &&
+        action !== 'read' &&
+        action !== 'navigate') ||
       !webPrefix.test(tool.name) ||
-      (action === 'read') !== (tool.annotations?.readOnlyHint === true) ||
+      (action === 'navigate') !== opener.test(tool.name) ||
+      (action === 'read' || action === 'navigate') !== (tool.annotations?.readOnlyHint === true) ||
       (action === 'read' && !/^(?:first_|second_)?web_read$/.test(tool.name))
     )
       throw new Error('LIVE_AGENT_CATALOG')
@@ -181,11 +197,12 @@ async function catalog(client: Peer) {
       allowed: (name: string) => boolean,
       rows: Map<string, Set<string>>,
       recordNames: Map<string, Set<string>>,
+      documents: Map<string, string>,
     ) => ({
       anyOf: [
         ...entries
           .filter((e) => allowed(e.name))
-          .map((e) => e.action(rows.get(e.name), recordNames.get(e.name))),
+          .map((e) => e.action(rows.get(e.name), recordNames.get(e.name), documents.get(e.name))),
         finalAnswer,
       ],
     }),
@@ -235,6 +252,7 @@ export async function runAgent(
   steps: Step[]
   initial?: Record<string, ObjectValue>
   dataIntents?: Record<string, DataIntent>
+  readingTarget?: string
   pendingForms?: string[]
   pendingDialogs?: Record<string, Dialog>
 }> {
@@ -259,6 +277,12 @@ export async function runAgent(
   // Discover availability from each verified local view, never by parsing
   // model prose. Reading is independent of the model's action budget.
   const initial: Record<string, ObjectValue> = {}
+  const documents = new DocumentChoices(
+    goal,
+    intents,
+    tools,
+    new Set(stored.filter((t) => t.action === 'create').map((t) => t.name)),
+  )
   const active = new Map<string, Set<string>>()
   const rows = new Map<string, Set<string>>()
   const recordNames = new Map<string, Set<string>>()
@@ -308,6 +332,7 @@ export async function runAgent(
       }
       names.add(item.tool)
     }
+    if (webPrefix.test(prefix)) documents.update(prefix, output, rows, invoked)
     active.set(prefix, names)
     const submit = pending.get(prefix)
     if (submit && !names.has(submit)) pending.delete(prefix)
@@ -348,9 +373,11 @@ export async function runAgent(
       onEvent?.({ type: 'initial', tool: reader, output: structuredClone(output) })
     }
   }
+  const readingTarget = await documents.chooseReading(rows, port, model)
+  if (readingTarget) onEvent?.({ type: 'reading', title: readingTarget })
   const observedAll = tools.every(({ name }) => Object.hasOwn(initial, name))
   const allowed = (name: string, input?: ObjectValue) => {
-    if (blocked.has(name)) return false
+    if (blocked.has(name) || !documents.permits(name, input)) return false
     if (
       removals.has(name) &&
       input?.row !== undefined &&
@@ -381,6 +408,8 @@ export async function runAgent(
   const site = Object.values(initial).some((view) => typeof view.path === 'string')
   const hasInitial = Object.keys(initial).length > 0
   const pageGuide = [
+    tools.some((t) => opener.test(t.name)) &&
+      'A sidebar lists document titles. The fields only show documents.active. To access another document open its exact title using row, then read its fields. For edits copy the current active title into document. After renaming use the new title. New creates a draft once. Set its title and body, which save automatically.',
     stored.length &&
       'This app keeps data between connections. Existing records are already loaded. When updating, change only requested fields on the existing item. Use the original values from controls. Never repeat a successful edit.',
     site &&
@@ -416,6 +445,16 @@ export async function runAgent(
           const { tool: ignored, ...rest } = c
           return rest
         }),
+      }
+    }
+    // A sidebar can show creation dates and previews for unrelated items.
+    // In a single read-only task the only content evidence is the editor.
+    if (intents.app === 'read' && record(output.documents) && Array.isArray(output.controls)) {
+      return {
+        documents: output.documents,
+        controls: output.controls,
+        switched: output.switched,
+        applied: output.applied,
       }
     }
     if (webPrefix.test(tool) && (output.dialog !== undefined || output.path !== undefined))
@@ -466,6 +505,11 @@ export async function runAgent(
           JSON.stringify(
             Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, present(k, v)])),
           ) +
+          (readingTarget
+            ? '\nRead the full editor content of the relevant document ' +
+              JSON.stringify(readingTarget) +
+              ' before answering. Only the active editor contains its body.'
+            : '') +
           '\nRequest: ' +
           goal
         : goal,
@@ -493,7 +537,7 @@ export async function runAgent(
       port,
       model,
       route?.messages ?? review ?? messages,
-      done ? finalAnswer : actions(permitted, rows, recordNames),
+      done ? finalAnswer : actions(permitted, rows, recordNames, documents.active),
     )
     if (
       record(choice) &&
@@ -501,6 +545,19 @@ export async function runAgent(
       typeof choice.answer === 'string' &&
       choice.answer.trim()
     ) {
+      const missing = documents.pending()
+      if (missing.length) {
+        if (done || checkedInitial || !missing.some((p) => allowed(p.tool)))
+          throw new Error('LIVE_AGENT_DOCUMENT')
+        checkedInitial = true
+        messages.push({
+          role: 'user',
+          content:
+            'The requested document has not been opened. Select the target from these available titles before reporting its content or editing: ' +
+            JSON.stringify(missing),
+        })
+        continue
+      }
       // A read-only catalog may already have been fully observed. Otherwise
       // no model action means no evidence of work. Ask once, never act for it.
       if (!steps.length && hasInitial && !observedAll) {
@@ -616,7 +673,7 @@ export async function runAgent(
       ) {
         const visibleRows = Object.fromEntries(
           [...rows]
-            .filter(([, titles]) => titles.size)
+            .filter(([name, titles]) => !opener.test(name) && titles.size)
             .map(([name, titles]) => [name, [...titles]]),
         )
         if (
@@ -668,6 +725,7 @@ export async function runAgent(
         steps,
         ...(hasInitial ? { initial } : {}),
         ...(stored.length ? { dataIntents: intents } : {}),
+        ...(readingTarget ? { readingTarget } : {}),
         ...(pendingForms.length ? { pendingForms } : {}),
         ...(dialogs.size ? { pendingDialogs } : {}),
       }

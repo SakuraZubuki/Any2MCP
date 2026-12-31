@@ -291,13 +291,16 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
           workspace
             ? {
                 _meta: {
-                  ...(!a.mutates && (m.explore || m.source.type === 'desktop')
+                  ...((m.explore && a.name === 'web_read') ||
+                  (m.source.type === 'desktop' && a.name === 'desktop_read')
                     ? { 'any2mcp/visible-controls': true }
                     : {}),
                   ...(workspace
                     ? {
                         'any2mcp/stored-action': !a.mutates
-                          ? 'read'
+                          ? a.name === 'web_open_document'
+                            ? 'navigate'
+                            : 'read'
                           : (tool.storeHint ?? (a.name === 'web_add' ? 'create' : 'change')),
                       }
                     : {}),

@@ -1,3 +1,4 @@
+import { learnDocuments } from './document-proof.js'
 import type { Browser } from 'playwright-core'
 import { board, digest, requireWeb, WebFailure } from './web-page.js'
 import type { Surface, Control } from './surface.js'
@@ -286,11 +287,18 @@ export async function learn(
       enqueue(a.after, path)
     }
   }
+  const sidebar =
+    edit && !limited && attempted.size < MAX_PROBES
+      ? await learnDocuments(browser, target, start, known)
+      : undefined
+  if (sidebar && !sidebar.evidence)
+    rejected.set('documents', { label: 'Open document', reason: 'unavailable' })
   return profile.parse({
+    ...(sidebar?.evidence ? { documents: sidebar.evidence } : {}),
     resourceDigest: target.resourceDigest,
     initial,
     actions: [...known.values()],
-    attempted: attempted.size,
+    attempted: attempted.size + Number(!!sidebar),
     views: seen.size,
     limited,
     skipped: [...rejected.values()],

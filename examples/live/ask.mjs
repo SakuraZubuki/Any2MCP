@@ -16,6 +16,7 @@ export async function ask(cli, args, root = process.cwd()) {
     for await (const line of log) {
       try {
         const event = JSON.parse(line)
+        if (event.type === 'reading') console.log('模型按主题选中', event.title)
         if (event.type === 'scope') console.log('本轮应用操作范围', event.intents)
         if (event.type === 'call') console.log('AI →', event.tool, JSON.stringify(event.input))
         if (event.type === 'review')

@@ -2,7 +2,7 @@ import { completion, record } from './agent-model.js'
 
 const modes = ['read', 'update', 'create', 'remove'] as const
 export type DataIntent = (typeof modes)[number]
-export type StoredAction = 'read' | 'change' | 'create' | 'remove'
+export type StoredAction = 'read' | 'navigate' | 'change' | 'create' | 'remove'
 export type StoredTool = { name: string; action: StoredAction; window: string }
 
 // This pass only narrows an already approved catalog. The model receives
@@ -12,7 +12,7 @@ export async function savedScope(stored: StoredTool[], goal: string, port: numbe
   const blocked = new Set<string>()
   const removals = new Set<string>()
   const intents: Record<string, DataIntent> = {}
-  if (stored.length && stored.every((t) => t.action === 'read')) {
+  if (stored.length && stored.every((t) => t.action === 'read' || t.action === 'navigate')) {
     for (const w of windows) intents[w] = 'read'
     return { blocked, removals, intents }
   }
@@ -62,7 +62,7 @@ export async function savedScope(stored: StoredTool[], goal: string, port: numbe
     }
     for (const t of stored) {
       const intent = intents[t.window]
-      if (t.action === 'read') continue
+      if (t.action === 'read' || t.action === 'navigate') continue
       if (t.action === 'remove') removals.add(t.name)
       if (
         intent === 'read' ||

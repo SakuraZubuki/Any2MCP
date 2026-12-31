@@ -68,14 +68,14 @@ async function generate(key) {
   )
   assert.equal(report.store, true)
   console.log('生成服务', key, report.actions.join(' · '))
-  const app = { key, folder, pin: report.pin }
+  const app = { key, folder, pin: report.pin, actions: report.actions }
   apps.set(key, app)
   return app
 }
 
 // A second process has no editing tools. It checks application data through
 // visible controls alone, never by opening the service's data file.
-async function reopen({ folder, pin }) {
+async function reopen({ folder, pin, actions }) {
   const client = new Client({ name: 'independent-reopen', version: '1.0.0' })
   try {
     await client.connect(
@@ -95,7 +95,7 @@ async function reopen({ folder, pin }) {
     )
     assert.deepEqual(
       (await client.listTools()).tools.map((t) => t.name),
-      ['web_read'],
+      actions.includes('web_open_document') ? ['web_read', 'web_open_document'] : ['web_read'],
     )
     const r = await client.callTool({ name: 'web_read', arguments: {} })
     assert.ok(!r.isError && r.structuredContent)

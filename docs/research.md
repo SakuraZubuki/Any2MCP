@@ -2,6 +2,12 @@
 
 调研日期为 2026-12-30 至 2026-12-31 UTC。以下是对一手文档、仓库和论文的比较。引用的方案没有在本机逐一部署，性能与可靠性由本项目独立测试。链接指向上游，版本会随时间变化。
 
+## 如何识别侧栏真正打开了哪一篇
+
+[MDN 对 aria-current 的说明](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-current)解释了当前项的语义。[QuickNotes](persistence-sources.md) 和 [Scribble](document-sources.md) 的列表项使用普通元素和激活样式，后者还包含正文预览。只有标题、当前项标记、编辑区三者吻合时，才将该列表作为候选。两篇合成正文用于检验切换的实际含义。试验报告与运行时回读分别保留，延续 [REA 的证据设计](rea.md)。
+
+[Playwright 的操作检查](https://playwright.dev/docs/actionability)可以确认元素可见、可点击且没有被遮挡。应用也可能在编辑后延迟重绘预览，使之前定位的元素失效。实测 Scribble 在正文已更新、侧栏尚未更新时可能打断下一次点击。因此生成器增加正文复读，并在真实点击前重新检查侧栏与编辑区。检测到目标变化就停止，避免在另一个元素上重试。详见[多文档验证](documents.md)。
+
 ## 如何让 AI 下次接着使用本地应用
 
 [QuickNotes](persistence-sources.md) 在输入时更新 [localStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)，[MDN 笔记](explore-sources.md) 在提交时通过 [IndexedDB 事务](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)写入。两者都可能在用户填完正文时显示相同的文本，却需要不同的操作才会保存。测试中将编辑框变化、应用存储变化、退出并重开后可见的内容分别核对。

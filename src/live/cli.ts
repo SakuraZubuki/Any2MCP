@@ -155,7 +155,7 @@ export function liveCommands(program: Command) {
   }
   base('live-serve <bundle>')
     .description('Start one verified application session over MCP stdio.')
-    .option('--read-only', 'publish only web_read on a stored application connection')
+    .option('--read-only', 'allow reading and verified document navigation without editing tools')
     .option('--confirm-store', 'allow access to the service’s stored local application data')
     .requiredOption('--pin <digest>')
     .action(async (dir, o) => serveLive(dir, o.pin, o))
