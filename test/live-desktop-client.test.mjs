@@ -193,12 +193,12 @@ async function fixture(t, tools, result, decisions) {
     server.close()
     server.closeAllConnections()
   })
-  const run = (goal = 'Read the name.') =>
+  const run = (goal = 'Read the name.', maxSteps = 4) =>
     runAgent(client, {
       endpoint: 'http://127.0.0.1:' + server.address().port,
       model: 'test',
       goal,
-      maxSteps: 4,
+      maxSteps,
       observeLivePages: true,
     })
   const schema = (i) => JSON.stringify(requests[i].response_format.json_schema.schema)
@@ -390,4 +390,75 @@ test('an early answer after only one edit gets one review, never an automatic ed
     [desktop, web],
   )
   assert.equal(f.calls.length, 4)
+})
+
+test('an invalid numeric continuation never reaches the app, and a second display read must agree before handoff', async (t) => {
+  const key = (label) => 'first_desktop_press_' + label
+  const editor = 'second_desktop_set_document'
+  const choices = ['2', '8', '4', '7', 'add', 'result']
+  const controls = [...'0123456789', 'add', 'result'].map((label) => ({
+    label,
+    kind: 'press',
+    ...(choices.includes(label) ? { tool: key(label) } : {}),
+  }))
+  const buttons = choices.map((label) => ({
+    name: key(label),
+    annotations: { readOnlyHint: false },
+    inputSchema: { type: 'object', properties: {} },
+  }))
+  const tools = [
+    reader('first_desktop_read'),
+    reader('second_desktop_read'),
+    ...buttons,
+    setter(editor),
+  ]
+  for (const [acknowledged, actual] of [
+    ['75', '75'],
+    ['2894', '2894'],
+    ['75', '2894'],
+  ]) {
+    let text = '',
+      written
+    const fake = await fixture(
+      t,
+      tools,
+      (name, input) => {
+        if (name === 'second_desktop_read') return view('Blank', [field(editor)])
+        if (name === editor) {
+          written = input.value
+          return { ...view('Draft', [field(editor, written)]), applied: true }
+        }
+        if (name === 'first_desktop_read')
+          return { title: 'Pad', controls, text: text === acknowledged ? actual : text }
+        if (name === key('result')) text = acknowledged
+        else text += name === key('add') ? '+' : name.slice(-1)
+        return { title: 'Pad', controls, applied: true, text }
+      },
+      [
+        ...['2', '8', '4', 'add', '4', '7', 'result'].map((label) => ({
+          tool: key(label),
+          input: {},
+        })),
+        { tool: editor, input: { value: '75' } },
+        answer,
+      ],
+    )
+    const attempt = fake.run('在第一个窗口计算 28 加 47，将屏幕结果写入第二个文档。', 10)
+    if (acknowledged === '75' && actual === '75') {
+      const result = await attempt
+      assert.deepEqual(result.checkedDisplay, { reader: 'first_desktop_read', text: '75' })
+      assert.equal(written, '75')
+      assert.deepEqual(
+        fake.calls.slice(-2).map((c) => c.name),
+        ['first_desktop_read', editor],
+      )
+    } else {
+      await assert.rejects(attempt, /LIVE_AGENT_RESULT/)
+      assert.equal(written, undefined)
+    }
+    assert.deepEqual(
+      fake.calls.filter((c) => c.name.includes('_press_')).map((c) => c.name),
+      ['2', '8', 'add', '4', '7', 'result'].map(key),
+    )
+  }
 })

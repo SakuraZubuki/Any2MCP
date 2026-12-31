@@ -1,3 +1,4 @@
+import { keypadCheck } from './agent-keypad.js'
 import { checkText } from '../lsp/text.js'
 import { Replacement } from './agent-replace.js'
 import { DocumentQuery, finder } from './agent-query.js'
@@ -288,6 +289,7 @@ export async function runAgent(
   options: Options,
 ): Promise<{
   answer: string
+  checkedDisplay?: { reader: string; text: string }
   steps: Step[]
   initial?: Record<string, ObjectValue>
   dataIntents?: Record<string, DataIntent>
@@ -419,6 +421,7 @@ export async function runAgent(
   if (search) onEvent?.({ type: 'search', tool: search.name, query: search.query })
   const readingTarget = search ? undefined : await documents.chooseReading(rows, port, model)
   if (readingTarget) onEvent?.({ type: 'reading', title: readingTarget })
+  const keypad = keypadCheck(goal, initial)
   const observedAll = tools.every(({ name }) => Object.hasOwn(initial, name))
   const allowed = (name: string, input?: ObjectValue) => {
     if (blocked.has(name) || !documents.permits(name, input)) return false
@@ -587,6 +590,8 @@ export async function runAgent(
   let rowReview: Message[] | undefined
   let routeReview: RouteReview | undefined
   let corrections = 0
+  let rejectedKey = false
+  let checkedDisplay: { reader: string; text: string } | undefined
   for (;;) {
     const done = steps.length >= maxSteps
     const review: Message[] | undefined = rowReview
@@ -594,7 +599,10 @@ export async function runAgent(
     const route: RouteReview | undefined = routeReview
     routeReview = undefined
     const permitted = (name: string, input?: ObjectValue) =>
-      allowed(name, input) && (!review || rows.has(name)) && (!route || route.names.has(name))
+      allowed(name, input) &&
+      (!review || rows.has(name)) &&
+      (!route || route.names.has(name)) &&
+      (!rejectedKey || !keypad || keypad.permits(name))
     const choice = await completion(
       port,
       model,
@@ -607,6 +615,7 @@ export async function runAgent(
       typeof choice.answer === 'string' &&
       choice.answer.trim()
     ) {
+      if (keypad?.pending()) throw Error('LIVE_AGENT_KEYPAD')
       if (search?.pending) {
         const next = search.pending
         if (done || checkedSearch.has(next.tool) || !allowed(next.tool))
@@ -810,6 +819,7 @@ export async function runAgent(
       }
       return {
         answer: choice.answer.trim(),
+        ...(checkedDisplay ? { checkedDisplay } : {}),
         steps,
         ...(hasInitial ? { initial } : {}),
         ...(stored.length ? { dataIntents: intents } : {}),
@@ -843,6 +853,20 @@ export async function runAgent(
       continue
     }
     if (done) throw new Error('LIVE_AGENT_LIMIT')
+    // Let the model propose a tool first. A rejected key has never reached
+    // the server. Only constrain the retry, never replay a dispatched action.
+    if (keypad && !keypad.permits(tool)) {
+      if (++corrections > 2) throw Error('LIVE_AGENT_KEYPAD')
+      rejectedKey = true
+      onEvent?.({ type: 'invalid-key', tool })
+      messages.push({
+        role: 'user',
+        content:
+          'No action was sent. That choice conflicts with the requested calculation. Keep the two input numbers separate. Check the operator and read the result before using it elsewhere.',
+      })
+      continue
+    }
+    rejectedKey = false
     onEvent?.(structuredClone({ type: 'call', tool, input }))
     const output = await invoke(client, tool, input)
     let hint = ''
@@ -870,6 +894,13 @@ export async function runAgent(
         )
         if (ready.length === 1) pending.set(prefix, ready[0]!)
       }
+    if (keypad?.observe(tool, output)) {
+      const display = await invoke(client, keypad.reader, {})
+      keypad.verify(display)
+      checkedDisplay = { reader: keypad.reader, text: display.text as string }
+      update(keypad.reader.slice(0, -4), display)
+      onEvent?.({ type: 'checked-display', tool: keypad.reader, text: display.text })
+    }
     replacement?.observe(tool, output, recordNames)
     if (search) hint += '\n' + (search.observe(tool, output, rows) ?? '')
     const progress = onArrival(webPrefix.exec(tool)?.[0], output, initial, steps, goal)
