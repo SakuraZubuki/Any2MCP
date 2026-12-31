@@ -16,6 +16,7 @@ const linked = []
 const commands = new Set()
 const examples = new Set()
 const samples = []
+const shellSources = new Map()
 let shellExamples = 0
 let checked = 0
 
@@ -52,6 +53,12 @@ for (const file of [
     for (const [, code] of raw.matchAll(/^```sh[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {
       const result = spawnSync('/bin/sh', ['-n'], { input: code, env: {}, encoding: 'utf8' })
       assert.equal(result.status, 0, context + ' invalid sh example\n' + result.stderr)
+      // Report copies for review. A self-contained recipe may need one.
+      const key = code.trim()
+      const first = shellSources.get(key)
+      if (first && first !== context)
+        console.warn('Repeated shell example in ' + first + ' and ' + context)
+      else shellSources.set(key, context)
       shellExamples++
     }
   }

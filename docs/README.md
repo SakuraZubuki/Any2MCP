@@ -27,8 +27,8 @@
 
 - 工具目录　[批量发现与选择](tools/kit.md) · [从工具库学习任务](tools/library.md) · [本机命令行工具包](tools/toolpacks.md)
 - 命令行　[读取帮助](tools/help.md) · [学习标准输入输出](tools/filter.md) · [ICU 文本转换](tools/icu.md) · [单位换算](tools/units.md)
-- Python　[接入函数](tools/python.md) · [教学窗口](tools/python-desk.md) · [标准库批量学习](tools/python-library.md) · [工位费用试算](tools/python-demo.md) · [计算引擎](tools/python-engine.md)
-- JavaScript　[从 JSDoc 生成工具](tools/jsdoc.md) · [教学窗口](tools/jsdoc-desk.md) · [双库实测](tools/jsdoc-demo.md) · [静态解析](tools/jsdoc-parse.md) · [核对文档与源码](tools/jsdoc-reference.md)
+- Python　[接入函数、教学窗口与运行限制](tools/python.md) · [标准库批量学习](tools/python-library.md)
+- JavaScript　[从 JSDoc 生成工具与核对源码](tools/jsdoc.md) · [教学窗口与双库实测](tools/jsdoc-demo.md)
 - 模块与服务　[WebAssembly 计算](tools/wasm.md) · [接入只读 MCP](tools/peer.md) · [升级 MCP 插件](tools/peer-upgrade.md)
 
 ## 处理办公文件与图片
@@ -44,7 +44,7 @@
 - 结构化查询　[站点发现](web/site.md) · [表格查行](web/table.md) · [卡片查找](web/cards.md) · [示范选列与路线发现](web/table-examples.md)
 - 表单　[跨页只读查询](web/search.md) · [单页多步提交](web/flows.md) · [跨页确认提交](web/journey.md)
 - 计算器　[手动示范](web/show.md) · [从样例推断](web/widget.md) · [重新定位控件](web/relocate.md)
-- 多步计算　[推断页面操作](web/wizard.md) · [教学窗口](web/wizard-desk.md) · [控件约定](web/wizard-dom.md) · [印刷报价](web/wizard-demo.md)
+- 多步计算　[推断页面操作与印刷报价](web/wizard.md) · [教学窗口](web/wizard-desk.md)
 
 ## 接入查询接口
 

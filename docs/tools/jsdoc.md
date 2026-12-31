@@ -1,8 +1,10 @@
 # 从 JSDoc 生成可核对的 MCP 工具
 
-当软件自带示例时，可以先用示例提出候选签名，再核对函数实际行为。下例使用开发依赖锁定的 Inflection 3.0.2。项目根目录需要 Node.js 20.19+ 和 npm。无需浏览器。若只想使用窗口，可先试[命名转换](jsdoc-desk.md)。
+下面把 Inflection 3.0.2 的英文复数函数变成 `item_plural`。先从源码提取示例，和 README 对照，再用独立输入验收。命令行无需浏览器。也可以直接试[教学窗口](jsdoc-demo.md#教学窗口)或[双库实验](jsdoc-demo.md#双库实验)。
 
-## 先看证据
+## 检查示例
+
+需要 Node.js 20.19+ 和 npm。在仓库根目录运行。
 
 ```sh
 npm ci --ignore-scripts
@@ -12,13 +14,16 @@ node dist/cli.js inspect-jsdoc "$LIB"
 node dist/cli.js compare-jsdoc "$LIB" --reference node_modules/inflection/README.md
 ```
 
-[静态解析](jsdoc-parse.md)只认能明确读出参数和答案的示例。`groups` 按方法和输入类型序列区分签名。`pluralize` 的单字符串签名有三组不同输入，调用和答案均在第 608 至 610 行。每组需要 2 至 32 条不同示范。重复记录不能增加证据数量，同一输入有两个答案或返回类型不一致会使整组无效。失败行见 `rejected`。
+两条检查命令只读本地文件，不导入模块、不执行示例、不跟随链接，报告中的 `authorization` 为 `none`。默认隐藏参数和答案。使用非敏感资料并确认可以显示值后，才加 `--show-examples`。
 
-两条命令都不运行模块，默认省略参数和答案。可在确认内容可显示后加入 `--show-examples`。[README 对照](jsdoc-reference.md)能找出两处冲突。比如用户想把 `octopus` 变成 `octopi`，而这个版本的函数返回 `octopuses`。此时应另选实现或以业务要求为独立验收，让不匹配的生成任务失败。对照报告不会自动更改学习计划。
+1. 在 `groups` 里找 `method` 为 `pluralize`、`types` 为 `["string"]` 的分组。调用和答案都在源码第 608 至 610 行。记录文件摘要 `sourceDigest` 和该组的 `id`。
+2. 查看 `conflicts`。这个版本的源码和 README 对 `octopus` 有[两处不同答案](#文档对照)。若业务要求与实现不符，请换用其他实现，或用独立验收明确要求，让不符合要求的工具停止发布。
 
 ## 审阅并学习
 
-运行下方命令会执行模块的初始化代码和你允许的函数。先审阅源码和用途。核对预览中的 `sourceDigest` 与 `pluralize` 的 `id` 和下方相符。换文件或版本时应重新审阅。使用新目录，避免覆盖先前的计划。
+**学习会执行模块的顶层代码和获准函数。** 只使用已审阅、可信、获准运行的自包含 CommonJS 模块，直接导出同步、无副作用的纯函数。[运行器](../../src/jsdoc/worker.ts)每次计算都会新建上下文并重新加载模块，不提供依赖加载器。函数不能依赖外部包、文件、网络或运行时状态。Worker 和 [Node VM](https://nodejs.org/docs/latest-v20.x/api/vm.html) 无法隔离不可信代码。
+
+确认上一步的文件摘要与 `PIN`、分组 `id` 与 `group` 分别相同。使用新目录，给出文档中没有的验收输入 `child` 和预期答案 `children`。
 
 ```sh
 OUT=.any2mcp/words
@@ -38,9 +43,11 @@ node dist/cli.js learn-jsdoc "$LIB" --plan "$OUT/plan.json" \
   --pin "$PIN" --confirm-jsdoc --allow-export pluralize --tools "$OUT/tools"
 ```
 
-每组再给 1 至 3 条不同于文档的独立验收。计划里的参数和答案按原生类型填写。每批最多 48 个工具，文档与验收合计最多 256 条。对不同方法重复传入 `--allow-export`，必须恰好覆盖所选方法。先核对全部文档，再独立验收，最后在新 Worker 中逆序重放验收。任何一组不符则整批不发布。
+- 每个分组需要 2 至 32 条不同输入的文档示例，再加 1 至 3 条互不重复的新验收。计划使用原生类型，参数类型序列和返回类型须与分组一致。
+- 每批最多 48 个工具，分组和工具名均须唯一，工具名忽略大小写。文档和验收合计最多 256 条。逐个传入 `--allow-export`，恰好覆盖所选导出名。
+- 程序依次核对全部文档、独立验收，再在新 Worker 中逆序重放验收。任一组失败，整批不发布。
 
-## 调用或生成客户端配置
+## 调用和授权
 
 ```sh
 node dist/cli.js call item_plural '{"arg1":"category"}' --tools "$OUT/tools" \
@@ -49,11 +56,83 @@ node dist/cli.js config --tools "$OUT/tools" --allow-jsdoc "$LIB" \
   --allow-export pluralize --only item_plural > "$OUT/mcp.json"
 ```
 
-应得到 `{"result":"categories"}`。客户端配置含本机绝对路径，请按本机文件保管。对每个新输入，运行时核对 Node 版本、执行脚本摘要、来源摘要和签名，重跑文档证据并检查实际返回类型，再复查源文件。工具清单只保留行号、类型、摘要、数量等信息。原始验收值在计划里，请保留计划以便升级后重新验收。来源改变后，使用新目录重新学习、核对并替换客户端设置。
+调用应返回 `{"result":"categories"}`。MCP 端的 1 至 3 个位置参数 `arg1` 至 `arg3` 和单个 `result` 都用字符串传输。
 
-## 支持范围
+| 原生类型 | 输入与返回值限制 |
+| --- | --- |
+| 字符串 | 1 至 1024 个 UTF-16 码元，无 NUL 和未配对代理项。保留首尾空格 |
+| 数字 | 绝对值不超过 100000，最多六位小数。用规范十进制形式，如 `"3.5"`。拒绝负零、前导零和多余的尾零 |
+| 布尔 | 只用 `"true"` 或 `"false"` |
 
-- 只使用可信、经授权、自包含、同步、无副作用的单个 `.js` 或 `.cjs` 文件，最大 1 MiB。必须能直接取得导出函数。每次计算用新上下文，未提供依赖加载器。Worker 和 [Node VM](https://nodejs.org/docs/latest-v20.x/api/vm.html) 无法隔离不可信程序。
-- 支持 1 至 3 个位置参数、一个返回值。MCP 侧字段为 `arg1` 至 `arg3` 和 `result`，值均用字符串。例如布尔量用 `"false"`，数字用 `"3.5"`。数值绝对值不超过 100000，最多六位小数，拒绝负零、前导零和非规范写法。字符串为 1 至 1024 个 UTF-16 码元，拒绝空字符和未配对的代理项。
-- 授权同时要求文件和导出名。批量授权的文件和方法分别组成集合。同名导出或同名不同签名需要进一步用 `--only` 限制工具。单项配置只授权一个文件和一个方法。默认无写权限。
-- [跨库实验](jsdoc-demo.md)对两个库的 32 个签名分别验收，再让 [generate](../workflows/generate.md) 从样例学习顺序和绑定。单个函数的测试无法保证它们在任意新任务上都正确。
+运行时同时要求文件和导出名授权，默认无写权限。批量授权按文件集合、方法集合分别核对。同名导出或一个导出有多种签名时，用 `--only` 限制工具。单项配置只授权一个文件和一个方法。
+
+每次调用都会核对 Node 版本、执行脚本和来源摘要、分组及签名，重跑文档示例，检查新结果类型，最后复查源文件。工具清单只保留类型、行号、数量和摘要等证据。计划含验收原值，配置含本机绝对路径，请在本机妥善保管。文件或版本变化后需重新审阅，在新目录学习并替换客户端配置。
+
+## 静态解析
+
+[解析器](../../src/jsdoc/parse.ts)用 [Acorn](https://github.com/acornjs/acorn/blob/master/acorn/README.md) 的 `onComment` 区分文档注释、普通注释、字符串和模板。按 [JSDoc 规范](https://jsdoc.app/tags-example)，一条注释可以有多个 `@example`。本项目要求调用和答案能按以下形式单独读出。
+
+```js
+/**
+ * @example
+ * units.double(4)
+ * // => 8
+ * @example
+ * units.double(-1.5); // === -3
+ */
+```
+
+- 行首 `@example` 到下一行首标签或注释结尾为一段，调用可紧跟标记。单行只能有一条完整的 `alias.method(...)`，可带结尾分号。答案用 `// =>` 或 `// ===` 写在行尾或紧邻下一行，不得隔空行。连续多个答案即使相同也拒绝。
+- 别名允许 `_`、`$` 等 ASCII 标识符，最多 63 字符，不解析变量绑定。[方法名](../../src/primitives.ts)以英文字母开头，其后只用英文字母、数字或下划线，总长最多 63 字符。拒绝原型保留名和转义名称。
+- 1 至 3 个参数和单个答案仅接受字符串、有限数值或布尔字面量。负号须紧贴非零数字。保留字符串解码后的值。拒绝模板、变量、拼接、回调、数组、对象、正则、可选链、计算属性和多条语句。
+
+`parseExamples(source)` 返回段数 `blocks` 和按原序保留重复项的 `examples`。每条含 `method`、`args`、`expected`、`line` 和 `answerLine`，行号从 1 开始。CLI 的 `inspect-jsdoc` 另按方法和参数类型序列分组。相同输入只算一次，同一输入有不同答案或组内返回类型不一都会使整组无效。
+
+`rejected` 只含 `line` 和 `reason`。准备语句和多行代码可能逐行计数，不能把条数当作方法数。
+
+| 原因码 | 判定 |
+| --- | --- |
+| `SYNTAX`、`CALL`、`METHOD` | 语法、直接调用形式或名称有误 |
+| `ARITY`、`ARGUMENT`、`ANSWER` | 参数数量、参数或答案字面量不受支持 |
+| `MISSING`、`ORPHAN`、`EMPTY`、`AMBIGUOUS` | 缺答案、孤立答案、空示例段或多个答案 |
+| `LIMIT` | 单行或语句超过解析上限 |
+| `DOMAIN`、`DUPLICATE` | 值超出运行范围或输入重复 |
+| `CONFLICT`、`INSUFFICIENT`、`ROW_LIMIT` | 组内冲突或不同输入条数不在 2 至 32 之间 |
+
+源码限非空、无 NUL 的 UTF-8 普通 `.js` 或 `.cjs` 文件，最多 1 MiB，拒绝符号链接。整份源码最多 120000 个词法单元、96 层括号、2048 条含示例的注释、2048 个示例段，段内非空行合计最多 4096 行（含答案）。源码读取或语法失败为 `JSDOC_SOURCE`，整份解析超限为 `JSDOC_LIMIT`。单行最多 20480 个 UTF-16 码元，单条语句最多 64 个词法单元和 8 层括号。字符串解码后最多 4096 个 UTF-16 码元，实际学习另受[运行范围](#调用和授权)限制。
+
+## 文档对照
+
+`compare-jsdoc` 按方法名和参数的个数、顺序、类型、值配对。别名可以不同，数字 `1` 与字符串 `"1"` 分开。重复项检查所有组合，配对总数可能超过示例条数。结果只说明两处记载是否一致，不会自动更改学习计划。
+
+锁定的 Inflection 3.0.2 有 32 条源码示例和 35 条 README 示例。28 对一致，2 对冲突，另有 2 条仅见于源码、5 条仅见于 README。运行下列命令可核对这两处差异。
+
+```sh
+node dist/cli.js compare-jsdoc node_modules/inflection/lib/inflection.js \
+  --reference node_modules/inflection/README.md --show-examples
+```
+
+| 调用 | 源码行 | 源码答案 | README 行 | README 答案 |
+| --- | ---: | --- | ---: | --- |
+| `pluralize('octopus')` | 609 | `octopuses` | 76 | `octopi` |
+| `inflect('octopus', 2)` | 650 | `octopuses` | 140 | `octopi` |
+
+- `sourceDigest` 和 `referenceDigest` 为原始文件的 SHA-256 摘要。`sourceExamples`、`referenceExamples` 是可解析条数。`matches`、`conflicts`、`sourceOnly`、`referenceOnly` 分列一致、冲突和单侧条目。
+- `sourceLine`、`sourceAnswerLine`、`referenceLine`、`referenceAnswerLine` 分别定位调用和答案。扩展报告另含 `args`、`sourceExpected`、`referenceExpected`。单侧条目只展示对应一方，`rejected.source` 和 `rejected.reference` 列出拒绝位置和原因。
+
+参考文件限非空、无 NUL 的 UTF-8 普通 `.md` 文件，最多 512 KiB，拒绝符号链接。只取文档开头或空行后的连续四空格或制表符缩进代码，以及顶层 `js` 或 `javascript` 围栏（忽略大小写）。围栏用至少三个反引号或波浪号，同字符且长度不短于开头方可闭合，未闭合记为 `UNCLOSED`。不渲染 Markdown，不解析嵌套列表、引用或 HTML。调用和答案不得跨代码区域。
+
+参考文件最多扫描 4096 个非空代码行。全部配对和单侧证据合计最多 8192 条，紧凑 JSON 合计最多 4 MiB。读取失败报 `JSDOC_REFERENCE`，比较超限报 `JSDOC_LIMIT`，不输出部分结果。
+
+## 复核解析结果
+
+```sh
+node --test test/jsdoc-parse.test.mjs test/jsdoc-reference.test.mjs
+```
+
+| 固定依赖 | 示例段 | 可解析示例 | 不同方法名 |
+| --- | ---: | ---: | ---: |
+| Lodash 4.18.1 的 `lodash.js` | 306 | 131 | 65 |
+| Inflection 3.0.2 的 `lib/inflection.js` | 16 | 32 | 14 |
+
+Lodash 的 `kebabCase` 调用在第 14400、14403、14406 行，答案均在下一行。Inflection 第 644 至 646 行的 `inflect` 示例缺少逗号，逐行记为 `SYNTAX`。第 862、863 行的 `foreign_key` 保留原拼写，不自动替换导出名。

@@ -54,7 +54,7 @@
 
 [JSDoc 的 `@example`](https://jsdoc.app/tags-example)允许在同一条注释里写多个用法，也允许带说明文字。它没有要求示例必须可运行或提供标准答案。本项目用 [Acorn 的注释和行号接口](https://github.com/acornjs/acorn/blob/master/acorn/README.md)定位材料，保留能读出字面参数和预期结果的子集。遇到需要外部状态、变量或多行准备的例子，就记录缺口。
 
-[Lodash 的 kebabCase](https://lodash.com/docs/#kebabCase)示范不同拼法如何得到同一个名称。[Inflection 的 pluralize](https://github.com/dreamerslab/node.inflection#pluralizestr-plural)示范单词复数和可选覆盖参数。对两份固定安装文件实际核对后，我们把同名方法的不同参数签名分别处理，并要求独立验收。[源码和 README 在两处给出不同答案](tools/jsdoc-reference.md)，因此报告分列材料来源、行号和各自结论，验证时再单独记录程序行为。
+[Lodash 的 kebabCase](https://lodash.com/docs/#kebabCase)示范不同拼法如何得到同一个名称。[Inflection 的 pluralize](https://github.com/dreamerslab/node.inflection#pluralizestr-plural)示范单词复数和可选覆盖参数。对两份固定安装文件实际核对后，我们把同名方法的不同参数签名分别处理，并要求独立验收。[源码和 README 在两处给出不同答案](tools/jsdoc.md#文档对照)，因此报告分列材料来源、行号和各自结论，验证时再单独记录程序行为。
 
 [Node.js VM 文档](https://nodejs.org/docs/latest-v20.x/api/vm.html)明确警告不可用它执行不受信任的代码。[Worker 的运行限制](https://nodejs.org/docs/latest-v20.x/api/worker_threads.html)覆盖部分 JavaScript 引擎资源，不能约束所有外部内存。因而[执行器](../src/jsdoc/worker.ts)仅用于经过审阅的可信程序。上下文重建、时间限制和重复试验用来发现状态依赖或执行异常。
 
@@ -68,7 +68,7 @@
 
 [Python AST 文档](https://docs.python.org/3/library/ast.html#ast.parse)说明了如何把源码解析为语法树，也指出语法树成功构造不保证可以正常编译。[inspect.signature](https://docs.python.org/3/library/inspect.html#inspect.signature) 对部分内置函数无法提供参数信息。本机实际尝试 `unicodedata.name` 时出现签名错误。由此采用两种发现方式，用户文件只解析支持的静态定义，标准库对选定函数检查真实签名。两条路径都在示范验收之前保留为候选。
 
-[CPython 隔离模式](https://docs.python.org/3/using/cmdline.html#cmdoption-I)限制模块搜索路径和环境变量的影响。项目另行限制可执行的语法、运行时间和输入规模。三者都不能证明任意程序安全。[calendar.monthrange](https://docs.python.org/3/library/calendar.html#calendar.monthrange)同时返回首日的星期和天数，提供了一个可以独立核验返回值位置的案例。参见[运行器与实测范围](tools/python-engine.md)。
+[CPython 隔离模式](https://docs.python.org/3/using/cmdline.html#cmdoption-I)限制模块搜索路径和环境变量的影响。项目另行限制可执行的语法、运行时间和输入规模。三者都不能证明任意程序安全。[calendar.monthrange](https://docs.python.org/3/library/calendar.html#calendar.monthrange)同时返回首日的星期和天数，提供了一个可以独立核验返回值位置的案例。参见[运行器与实测范围](tools/python.md#运行器与限制)。
 
 ### 图片是输入，识别结果是待检验的观察
 

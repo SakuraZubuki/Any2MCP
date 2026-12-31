@@ -17,11 +17,7 @@
 
 ## 重新打开已验证的工具库
 
-在生成前确认同意给各个程序传入合成测试数据。以下命令在内置演示目录上额外启用四组本机能力，实际数量取决于可用软件。
-
-```sh
-npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
-```
+按[工具库生成命令](../tools/library.md#从-168-项操作中自动选择)建立 `.any2mcp/full`。该命令会向四组本机程序传入合成数据，请先核对范围。
 
 创建和打开目录时都加 `--with-sheet`，可试用[五份计算模板](../files/sheet-library.md)。选择 `sheet_print_run`，填写 `copies` 为 `317`、`slots` 为 `16`、`proofs` 为 `5`，应得到 `sheets` 为 `25`、`blanks` 为 `3`。尝试自选表格可用[模板教学](../files/sheet-desk.md)。
 
