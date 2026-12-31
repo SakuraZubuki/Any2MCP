@@ -44,7 +44,7 @@
 
 ### 让已有电子表格参与学习
 
-[微软的 SpreadsheetML 说明](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)区分公式 `f` 和上次计算的缓存 `v`。缓存可以省略。[XlsxWriter 的写入说明](https://xlsxwriter.readthedocs.io/working_with_formulas.html)指出，默认写入的零可以是占位值。这使“查表”和“复算”需要分开授权。旧的[数据集入口](files/xlsx.md)保留无公式约束；[计算模板](files/sheet.md)单独解析运算、提取依赖、记下缓存分歧，再使用新的示范检查列的含义。
+[微软的 SpreadsheetML 说明](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)区分公式 `f` 和上次计算的缓存 `v`。缓存可以省略。[XlsxWriter 的写入说明](https://xlsxwriter.readthedocs.io/working_with_formulas.html)指出，默认写入的零可以是占位值。这使“查表”和“复算”需要分开授权。旧的[数据集入口](files/dataset.md#xlsx)保留无公式约束；[计算模板](files/sheet.md)单独解析运算、提取依赖、记下缓存分歧，再使用新的示范检查列的含义。
 
 [OpenFormula 1.3](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part4-formula/OpenDocument-v1.3-os-part4-formula.html)提供可序列化的单元格引用与函数表达式。[LibreOffice 启动参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html)和 [CSV 过滤器参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/csv_params.html)允许明确选择输入、导出过滤器和隔离的用户目录。由此可把经过约束的运算重建到临时表，并检查实际导出的每一格。不能仅凭程序成功退出推断结果正确。
 
@@ -123,7 +123,7 @@
 
 | 一手资料 | 已有能力或研究结果 | 对 Any2MCP 的决策 |
 | --- | --- | --- |
-| [SpreadsheetML 工作簿结构](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/structure-of-a-spreadsheetml-document) | 工作簿、工作表与关联部件分别描述数据 | [XLSX](files/xlsx.md)只解释已核验的单表结构，遇到不支持的部件就停止 |
+| [SpreadsheetML 工作簿结构](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/structure-of-a-spreadsheetml-document) | 工作簿、工作表与关联部件分别描述数据 | [XLSX](files/dataset.md#xlsx)只解释已核验的单表结构，遇到不支持的部件就停止 |
 | [LibreOffice 转换过滤器](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html) | 命令行可选择输入输出格式 | [Calc](files/calc.md)用已知模板和临时配置运行，按独立定点数预期复核结果 |
 | [QUDT](https://qudt.org/pages/QUDToverviewPage.html) 与 [W3C Data Cube](https://www.w3.org/TR/vocab-data-cube/) | 可将量的种类、单位和观测值分开描述 | [任务生成](workflows/generate.md)单独记录业务确认的单位方向和观测值。借鉴建模思路，当前不导入本体或 RDF |
 | [W3C · Labeling Controls](https://www.w3.org/WAI/tutorials/forms/labels/) | 可访问标签能表达输入框用途 | [重新定位](web/relocate.md)同时检查标签、类型和限制。出现重复匹配就暂停，再以原任务样例验证业务结果 |

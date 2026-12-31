@@ -35,8 +35,7 @@
 
 - LibreOffice　[文本与表格](files/office.md) · [Calc 固定运算](files/calc.md) · [学习 XLSX 公式](files/sheet.md) · [模板教学窗口](files/sheet-desk.md)
 - 模板应用　[CSV 和网页考务排班](files/sheet-demo.md) · [工具库试算](files/sheet-library.md)
-- 文件查表　[支持的格式](files/dataset.md) · [用示例选列与跨文件查找](files/dataset-examples.md)
-- 单表查询　[XLSX](files/xlsx.md) · [ODS](files/ods.md) · [SQLite 快照](files/sqlite.md)
+- 文件查表　[CSV、TSV、JSON、XLSX 和 ODS](files/dataset.md) · [SQLite 快照](files/sqlite.md) · [用示例选列与跨文件查找](files/dataset-examples.md)
 - PNG 图片　[从示范学习](files/raster.md) · [尺寸教学窗口](files/image-desk.md) · [数字标签查档](files/raster-demo.md) · [本机读取器](files/raster-engine.md)
 
 ## 把网页操作学成固定工具

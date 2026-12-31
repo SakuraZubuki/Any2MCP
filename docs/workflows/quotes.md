@@ -30,7 +30,7 @@ npm run quotes -- --out .any2mcp/quotes
 
 | 提供方 | 人提供的依据 | 推断和复验 | 本机搜索调用 |
 | --- | --- | --- | ---: |
-| [ODS](../files/ods.md) | 已审核的文件 | 自动选择唯一键，输出 `value` | 14 |
+| [ODS](../files/dataset.md#ods) | 已审核的文件 | 自动选择唯一键，输出 `value` | 14 |
 | [OpenAPI](../api/spec-lookup.md) | 文档、操作、已确认的键列 `sku` | 编译数组对象结构，按键在本地匹配，输出 `cents` | 12 |
 | [网页](../web/table-examples.md) | 已授权的静态地址和三组单价样例 | 选择表、键和价格列，仅输出 `price` | 14 |
 

@@ -55,7 +55,7 @@ node dist/cli.js call quote '{"key":"E50"}' --tools "$tools" \
 
 ## 文件边界与维护
 
-支持[CSV、TSV 和扁平 JSON 对象数组](dataset.md)、[单工作表 XLSX](xlsx.md)、[单工作表 ODS](ods.md) 和[单表 SQLite](sqlite.md)。沿用各格式的结构检查。每份源文件最多 512 KiB，最多 2048 行数据、64 列。示例模式至少需要与示例数一样多的记录。工作簿仍受压缩包、可见性和单元格类型限制。SQLite 仅接受符合约束的独立快照。
+支持[CSV、TSV 和扁平 JSON 对象数组](dataset.md)、[单工作表 XLSX](dataset.md#xlsx)、[单工作表 ODS](dataset.md#ods) 和[单表 SQLite](sqlite.md)。沿用各格式的结构检查。每份源文件最多 512 KiB，最多 2048 行数据、64 列。示例模式至少需要与示例数一样多的记录。工作簿仍受压缩包、可见性和单元格类型限制。SQLite 仅接受符合约束的独立快照。
 
 `projection` 记录训练数、独立复验数和映射摘要。摘要绑定操作名、源格式、快照 SHA-256、行列数、键列、按序排列的结果列号及其公开别名。`automatic: false` 表示运行时使用固定键列。工具清单没有原始表头、文件路径或样例行。输入的样例文件仍保留在用户指定的位置。
 
@@ -88,7 +88,7 @@ node dist/cli.js call quote '{"key":"E50"}' --tools "$tools" \
 
 内部函数 `datasetRelations(file, digest)` 接收上层从 `--allow-dataset` 授权中解析出的本地路径与内容摘要。调用方负责确认文件和格式已获授权。函数重新读取一次快照，核对 SHA-256 摘要，再从同一份字节解码。缺少或格式错误的摘要报 `DATASET_NOT_APPROVED`，内容摘要不符报 `DATASET_CHANGED`。
 
-沿用 [CSV、TSV 和 JSON](dataset.md)、[单表 XLSX](xlsx.md)、[单表 ODS](ods.md) 和 [SQLite 快照](sqlite.md) 的读取器。原有的常规文件、尺寸、结构、敏感表头和格式限制继续生效。只批准已人工审阅的非敏感文件。
+沿用 [CSV、TSV 和 JSON](dataset.md)、[单表 XLSX](dataset.md#xlsx)、[单表 ODS](dataset.md#ods) 和 [SQLite 快照](sqlite.md) 的读取器。原有的常规文件、尺寸、结构、敏感表头和格式限制继续生效。只批准已人工审阅的非敏感文件。
 
 每次发现基于一个固定快照。此后文件发生变化，现有内存索引仍代表初始快照。重新发现需要重新核对来源。正式工具调用会再次打开授权文件，校验摘要及表格结构，避免使用已变更的内容。
 
