@@ -31,7 +31,7 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --discover
 | 应用 | 除空白文档外，选取 Edit 分支中的菜单项 | 已验证的效果 |
 | --- | --- | --- |
 | Geany | Commands › Duplicate Line or Selection、Commands › Move Line(s) Down、Format › Increase Indent、Select All、Format › Toggle Case of Selection | 复制首行、首行下移、首行缩进、整篇切换大小写 |
-| Mousepad | Duplicate Line / Selection、Move Line Up、Increase Indent、Convert › Strip Trailing Spaces | 复制末行、末行上移、末行缩进、删除行尾空白 |
+| Mousepad | Duplicate Line / Selection、Move › Line Up、Increase Indent、Convert › Strip Trailing Spaces | 复制末行、末行上移、末行缩进、删除行尾空白 |
 | Pluma | Select All、Change Case 下的 All Upper Case、All Lower Case、Invert Case | 大写、小写、逐字母反转大小写 |
 
 [学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 不符合现有规则，不会发布。
@@ -53,6 +53,35 @@ Bay 3'
 ```
 
 `--pipe-text` 将操作选择交给模型，客户端负责传值。原文和交接文本均限 1 至 512 个 UTF-16 码元。命令行参数及本地记录会含原文。第一个窗口、工具结果和导出文件须一致，才会传给第二个窗口。预期 `desktop.txt` 依次是 Sky、Moss、Bay 3 三行，`other-desktop.txt` 还要多一行 Bay 3。`session.json` 的 `binding` 保存输入和交接内容摘要。省略该选项时，模型自行填参数，可能增删文字。参见[复验命令](../validation.md#桌面软件)。
+
+### 复验新版编辑器
+
+继续使用上面的 Mousepad 服务 `B` 和 `PIN_B`。用同一个 Dockerfile 的 `upgrade` 阶段构建另一版，先在新镜像中只读预览。
+
+```sh
+docker build --target upgrade -t any2mcp-gtk:upgrade - < examples/desktop-live/Dockerfile
+NEW=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:upgrade)
+node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
+  --linux-image "$NEW" --confirm-open
+```
+
+`available` 是能重新定位的旧操作，`relocated` 标出位置有变化的命令。程序只信任核对过的同名、同类型、同层级控件。`removed` 表示无法匹配。Mousepad 0.5.10 升到 0.6.3 时，Edit › Move › Line Up 改名为 One Line Up。若希望继续使用此操作，从 `alternatives` 中核实这一项，再执行带映射的预览。
+
+```sh
+BIND=desktop_move_last_line_up=desktop_menu_edit_move_one_line_up
+node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
+  --linux-image "$NEW" --confirm-open --rebind "$BIND"
+```
+
+只有同一菜单组下的新末步命令可供替换。核对 `plans` 的每条实际路径，把本次 `approval` 赋给 `APPROVAL`。以下命令会在新实例中反复试写。跳过改名项时使用首次预览的摘要，去掉 `--rebind "$BIND"`。可用 `--only` 进一步缩小范围。
+
+```sh
+node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
+  --linux-image "$NEW" --confirm-open --rebind "$BIND" --approve-visible "$APPROVAL" \
+  --confirm-edit --confirm-trials --out .any2mcp/mousepad-upgraded
+```
+
+检查 `unchanged`、`changed` 和 `skipped`。服务只保留效果与参数契约均通过的操作，`live.json` 的 `source.retainedFrom` 指向原摘要。错误映射到 One Line Down 时，核验失败，该工具不会发布。旧服务和配置保持原样，确认后将客户端切换到新目录中的 `mcp.json`。版本范围和权限见[安装说明](../installation.md#升级后复验编辑器)。
 
 ## macOS 测试窗口
 

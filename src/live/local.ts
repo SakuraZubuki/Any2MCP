@@ -92,6 +92,7 @@ export const desktopSource = z
     trials: z.boolean(),
     learnText: z.literal(true).optional(),
     discoverText: z.literal(true).optional(),
+    retainedFrom: digest.optional(),
   })
   .refine(
     (s) =>
@@ -123,6 +124,7 @@ export const desktopSource = z
         s.selected.length >= 2 &&
         s.selected.length <= 7),
   )
+  .refine((s) => !s.retainedFrom || s.discoverText === true)
 export type DesktopSource = z.infer<typeof desktopSource>
 export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
 export type NativeSource = z.infer<typeof nativeSource>

@@ -8,7 +8,7 @@ import { pipeEditors } from './agent-pipe.js'
 import { textInput } from './desktop-text.js'
 import { agentPort, desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
-import { createLive, reviewNative, serveLive, type Grant } from './index.js'
+import { createLive, reviewDesktop, reviewNative, serveLive, type Grant } from './index.js'
 import { analyzeLinux } from './linux.js'
 import { analyzeApplication } from './application.js'
 import { hash } from './local.js'
@@ -189,7 +189,7 @@ export async function operate(bundle: string, o: RunOptions) {
   }
 }
 export function liveCommands(program: Command) {
-  const repeat = (value: string, values: string[]) => [...values, value]
+  const repeat = (value: string, values: string[] = []) => [...values, value]
   const base = (name: string) =>
     program
       .command(name)
@@ -233,6 +233,29 @@ export function liveCommands(program: Command) {
         ? await createLive('native', target, o)
         : await analyzeApplication(target)
       console.log(JSON.stringify(result, null, 2))
+    })
+  base('review-desktop <bundle>')
+    .description(
+      'Preview previously learned editor operations on the selected application. Retest approved paths and optionally publish only verified operations.',
+    )
+    .requiredOption('--app <app>', 'trusted macOS app or Linux executable to review')
+    .requiredOption('--pin <digest>', 'pin of the previous text service')
+    .option('--linux-image <id>', imageHelp)
+    .option('--approve-visible <digest>', 'bind the previous pin and the current review preview')
+    .option(
+      '--rebind <operation=menu>',
+      'preview a renamed terminal menu in its original branch, then repeat with the new approval to retest',
+      repeat,
+    )
+    .option(
+      '--only <name>',
+      'limit retesting to a previously learned operation (repeatable)',
+      repeat,
+    )
+    .option('--confirm-trials', 'allow repeated menu actions in fresh, disposable editor sessions')
+    .option('--out <folder>', 'new service directory for retained operations')
+    .action(async (bundle, o) => {
+      console.log(JSON.stringify(await reviewDesktop(bundle, o.app, o), null, 2))
     })
   base('review-native <bundle>')
     .description(

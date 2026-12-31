@@ -240,6 +240,21 @@ async function exercise(host: DesktopHost, start: DesktopView, chosen: Candidate
   return results
 }
 
+export function desktopApproval(
+  source: DesktopSource,
+  { bundle, initial, bridgeDigest, candidates }: Record<string, unknown>,
+) {
+  return digest({
+    digest: source.digest,
+    file: source.file,
+    bundle,
+    initial,
+    bridgeDigest,
+    candidates,
+    ...(source.menus ? { menuScope: source.menus } : {}),
+  })
+}
+
 export async function openDesktop(
   source: DesktopSource,
   expected?: Record<string, unknown>,
@@ -255,15 +270,7 @@ export async function openDesktop(
     const candidates = inspect(start)
     const bundle = host.bundle
     const initial = digest(start)
-    const approval = digest({
-      digest: source.digest,
-      file: source.file,
-      bundle,
-      initial,
-      bridgeDigest,
-      candidates,
-      ...(source.menus ? { menuScope: source.menus } : {}),
-    })
+    const approval = desktopApproval(source, { bundle, initial, bridgeDigest, candidates })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
     const chosen = choose(source, start, candidates)
@@ -291,6 +298,7 @@ export async function openDesktop(
         {
           start,
           discover: !!source.discoverText,
+          retained: !!source.retainedFrom,
           actions: chosen.map((c) => c.name),
           next,
           close,

@@ -65,15 +65,24 @@ function wordCase(t: Evidence) {
   }
   return false
 }
-function classify(trials: Evidence[]) {
+const legacyOperations = new Set([
+  'uppercase',
+  'lowercase',
+  'invert_case',
+  'strip_trailing_spaces',
+  'duplicate_last_line',
+])
+function classify(trials: Evidence[], legacy = false) {
   const first = trials[0]!
   if (first.disabled) return 'disabled'
   if (first.observed === first.sample) {
     if (!first.selected) return 'unchanged'
     return trials.every((t) => t.selected && t.sample === t.observed) ? 'selection' : 'inconsistent'
   }
-  const matches = operations.filter((op) =>
-    trials.every((t) => !t.disabled && checks[op](t.sample) === t.observed),
+  const matches = operations.filter(
+    (op) =>
+      (!legacy || legacyOperations.has(op)) &&
+      trials.every((t) => !t.disabled && checks[op](t.sample) === t.observed),
   )
   if (matches.length === 1) return matches[0]!
   if (matches.length) return 'ambiguous'
@@ -95,14 +104,23 @@ export async function findTextRoutes(
   initial: string,
   probe: (path: number[], value: string) => Promise<Evidence>,
   expected?: Record<string, unknown>,
+  mode: 'search' | 'retained' | 'legacy' = 'search',
 ) {
+  // Rebuild older proofs for comparison only. New runs always challenge case
+  // transformations and never explore additional routes during maintenance.
+  const legacy = mode === 'legacy'
+  if (legacy) check(expected && !discover, 'TEXT_PROOF')
   const attempts: Attempt[] = []
   const routes: Route[] = []
   const stored =
     expected &&
     (discover
       ? z
-          .object({ attempts: z.array(z.object({ trials: z.unknown() })).max(11) })
+          .object({
+            attempts: z
+              .array(z.object({ tools: z.array(z.string()).min(2).max(3), trials: z.unknown() }))
+              .max(11),
+          })
           .safeParse(expected.discovery)
       : undefined)
   if (expected && discover) check(stored?.success, 'TEXT_PROOF')
@@ -134,14 +152,14 @@ export async function findTextRoutes(
       trials.push(t)
       // Mixed case alone cannot distinguish a toggle from lowercase. Challenge
       // the inferred behavior on both fixed points before publishing any case tool.
-      if (trials.length === 1 && hasCaseEffect(t)) inputs.push(...caseChallenges)
+      if (!legacy && trials.length === 1 && hasCaseEffect(t)) inputs.push(...caseChallenges)
       if (
         discover &&
         ['disabled', 'unchanged', 'unverified', 'inconsistent'].includes(classify(trials))
       )
         break
     }
-    let outcome: string = classify(trials)
+    let outcome: string = classify(trials, legacy)
     const operation = operations.find((op) => outcome === op)
     if (operation) {
       if (routes.some((r) => r.operation === operation)) outcome = 'duplicate'
@@ -150,7 +168,23 @@ export async function findTextRoutes(
     attempts.push({ tools: path.map((i) => actions[i]!), outcome, trials })
     return outcome
   }
-  if (!discover) {
+  if (mode === 'retained') {
+    // A reviewed service carries only independently retested paths. It must
+    // replay their evidence without running discovery or accepting extra tools.
+    const paths = stored?.data?.attempts
+    check(discover && paths && paths.length <= 6, 'TEXT_PROOF')
+    const covered = new Set<string>()
+    for (const { tools } of paths) {
+      const path = tools.map((name) => actions.indexOf(name))
+      check(
+        path[0] === field && path.every((i) => i >= 0) && new Set(path).size === path.length,
+        'TEXT_PROOF',
+      )
+      tools.forEach((name) => covered.add(name))
+      await tryPath(path)
+    }
+    check(covered.size === actions.length && routes.length === paths.length, 'TEXT_PROOF')
+  } else if (!discover) {
     await tryPath(actions.map((_, i) => i))
   } else {
     const helpers: number[] = [],

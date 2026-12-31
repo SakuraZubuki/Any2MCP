@@ -20,6 +20,8 @@ npm run verify
 | [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
 | [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
 
+按[升级示例](desktop/desktop-live.md#复验新版编辑器)构建第二个镜像后，在 Linux 测试命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`。[复验测试](../test/live-linux-review.test.mjs)核对 Mousepad 更名菜单被排除、重新批准后实测试用、旧目录和缩小后的权限。
+
 要复跑跨应用任务，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在上表 Linux 命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[双编辑器测试](../test/live-linux-menu.test.mjs)核对 Mousepad 复制末行后，Pluma 收到的是否为完整原文，并分别检查转大写、转小写的文本文件。[自动组合测试](../test/live-linux-discovery.test.mjs)让模型从两款编辑器的多项操作中选择，客户端用 `--pipe-text` 在 Geany 和 Mousepad 间传递实际回读值，核对原文、交接摘要和两份文件。
 
 本机 Qwen3-4B 曾把 `28 + 47` 输成 `2847 + 47`，让编辑器收到错误的 `2894`。现在若识别出完整数字键盘、两项明确的非负整数及可验证的整数结果，客户端会在执行前拦截冲突按键，按等号后独立读取显示值并核算。安装包复测 `28 + 47`、`53 × 24`、`37 + 58`，编辑器回读分别为 `75`、`1272`、`95`。检查 `session.json` 中的 `checkedDisplay` 和两份最终窗口快照。此项不能证明任意计算或任意跨软件任务正确。

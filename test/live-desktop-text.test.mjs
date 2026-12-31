@@ -8,7 +8,8 @@ import { simulate } from './live-model-peer.mjs'
 import { pipeEditors } from '../dist/live/agent-pipe.js'
 import { operate, readBack } from '../dist/live/cli.js'
 import { control, getDesktopSource } from '../dist/live/desktop-host.js'
-import { inspect, locate } from '../dist/live/desktop.js'
+import { priorPaths, mapPaths, retestEditors } from '../dist/live/desktop-review.js'
+import { desktopApproval, inspect, locate } from '../dist/live/desktop.js'
 import { hash } from '../dist/live/local.js'
 
 const field = {
@@ -383,4 +384,165 @@ test('explicit handoff checks both grants and both steps before opening a servic
     { pipeText: 'A'.repeat(513) },
   ])
     await assert.rejects(operate('a', { ...grant, ...missing }), /LIVE_PIPE_SCOPE/)
+})
+
+test('a blank auxiliary field remains hidden, immutable and distinct from the single editor', async () => {
+  const side = { ...field, kind: 'text', path: [2], label: 'Filter' }
+  const build = (extra) => {
+    const b = fixture()
+    b.start.controls.push(extra)
+    return b
+  }
+  for (const extra of [
+    { ...side, value: 'existing' },
+    { ...side, kind: 'multiline' },
+  ]) {
+    const invalid = build(extra)
+    await assert.rejects(learnDesktopText(invalid), /TEXT_SCOPE/)
+    assert.equal(invalid.dispatches, 0)
+  }
+  const b = build(side)
+  const app = await learnDesktopText(b)
+  const read = await app.tools[0].run({})
+  assert.equal(read.controls.length, 1)
+  const perform = b.perform
+  b.perform = async (...args) => {
+    const result = await perform(...args)
+    result.after.controls[3] = { ...side, value: 'changed' }
+    return result
+  }
+  await assert.rejects(app.tools[1].run({ value: 'Fresh' }), /TEXT_SCOPE/)
+  assert.ok(b.closed)
+  assert.throws(app.exports[0].read, /TEXT_MISSING/)
+})
+
+test('review reconstructs approved effects from old samples and requires current witnesses', async () => {
+  const bridge = fixture()
+  const app = await learnDesktopText(bridge)
+  const inventory = inspect(bridge.start)
+  const source = {
+    type: 'desktop',
+    file: '/Example.app',
+    digest: '0'.repeat(64),
+    controls: [],
+    selected: bridge.actions,
+    learnText: true,
+    trials: true,
+    menus: ['Edit'],
+  }
+  const identity = {
+    bundle: 'org.test',
+    candidates: inventory,
+    initial: hash(JSON.stringify(bridge.start)),
+    bridgeDigest: '1'.repeat(64),
+    ...app.identity,
+  }
+  source.approval = identity.approval = desktopApproval(source, identity)
+  const old = { engine: '0.40.0', identity, source, actions: app.tools }
+  const paths = await priorPaths(old)
+  assert.deepEqual(
+    paths.map((p) => p.action.name),
+    ['desktop_uppercase'],
+  )
+  const corrupt = structuredClone(identity)
+  corrupt.trials[1].observed = 'not the upper case result'
+  await assert.rejects(priorPaths({ ...old, identity: corrupt }), /TEXT_PROOF|TEXT_UNVERIFIED/)
+  const short = { ...identity, trials: identity.trials.slice(0, 2) }
+  await assert.rejects(priorPaths({ ...old, identity: short }), /TEXT_PROOF/)
+  assert.equal((await priorPaths({ ...old, identity: short, engine: '0.39.0' })).length, 1)
+  const current = structuredClone(inventory)
+  current[2].control.path = [1, 4]
+  const moved = mapPaths(paths, { candidates: current })
+  assert.deepEqual(moved.relocated, ['desktop_uppercase'])
+  for (const change of [
+    (c) => c.pop(),
+    (c) => c.push(c[2]),
+    (c) => (c[2].control.identifier = 'new-action'),
+    (c) => (c[1].control.role = 'different'),
+    (c) => (c[2].control.groups = ['Other']),
+  ]) {
+    const candidates = structuredClone(current)
+    change(candidates)
+    assert.deepEqual(mapPaths(paths, { candidates }).removed, ['desktop_uppercase'])
+  }
+})
+
+test('a renamed terminal action requires a separate preview and the same measured effect', async () => {
+  const b = fixture()
+  const original = inspect(b.start)
+  const next = structuredClone(original)
+  next[2].control.label = 'New'
+  next[2].title = 'Edit › New'
+  next[2].name = 'desktop_menu_edit_new'
+  const action = { name: 'desktop_uppercase', mutates: true, inputSchema: {}, description: 'old' }
+  const paths = [{ action, controls: original }]
+  const old = { source: {}, identity: { bundle: 'test', candidates: original } }
+  const source = {
+    type: 'desktop',
+    file: '/Example.app',
+    controls: [],
+    digest: 'a'.repeat(64),
+    menus: ['Edit'],
+    trials: false,
+  }
+  const options = { pin: 'b'.repeat(64) }
+  const dispatch = []
+  async function open(s) {
+    if (!s.trials)
+      return {
+        identity: { bundle: 'test', approval: 'c'.repeat(64), candidates: next },
+        close: async () => {},
+      }
+    dispatch.push(s.selected)
+    const current = fixture()
+    current.convert = (v) => v.toLowerCase()
+    return learnDesktopText(current)
+  }
+  const run = (o) =>
+    retestEditors(old, paths, source, { ...options, ...o }, (app) => app.tools, open)
+  const unbound = await run({})
+  assert.deepEqual(unbound.report.removed, [action.name])
+  const rebind = [action.name + '=' + next[2].name]
+  const preview = await run({ rebind })
+  assert.notEqual(preview.report.approval, unbound.report.approval)
+  await assert.rejects(run({ rebind, approveVisible: unbound.report.approval }), /APPROVAL/)
+  for (const hint of [
+    [...rebind, ...rebind],
+    [action.name + '=' + next[1].name],
+    ['other=' + next[2].name],
+  ])
+    await assert.rejects(run({ rebind: hint }), /REVIEW_BINDING/)
+  assert.equal(dispatch.length, 0)
+  const result = await run({ rebind, approveVisible: preview.report.approval })
+  assert.deepEqual(dispatch, [next.map((c) => c.name)])
+  assert.deepEqual(result.report.changed, [{ name: action.name, reason: 'effect' }])
+  assert.equal(result.kept, undefined)
+})
+
+test('a retained catalog replays exactly its kept evidence without rediscovery', async () => {
+  const { identity } = await learnDesktopText(discoveryFixture())
+  const keep = identity.textOperations.find((op) => op.name === 'desktop_toggle_case')
+  const proof = {
+    textOperations: [keep],
+    discovery: { attempts: identity.discovery.attempts.filter((t) => t.outcome === 'toggle_case') },
+  }
+  const build = () => ({ ...discoveryFixture(['e', 'b', 'c']), retained: true })
+  const good = build()
+  const service = await learnDesktopText(good, proof)
+  assert.equal(good.seen.length, 0)
+  assert.equal((await service.tools[1].run({ value: 'green' })).text, 'GREEN')
+  assert.deepEqual(good.seen, ['Draft', 'e', 'b'])
+  for (const change of [
+    (p) => p.discovery.attempts[0].trials.pop(),
+    (p) => p.discovery.attempts[0].tools.splice(1, 1, 'd'),
+    (p) => p.discovery.attempts[0].tools.reverse(),
+    (p) => p.discovery.attempts.push(p.discovery.attempts[0]),
+    (p) => (p.textOperations[0].name = 'desktop_lowercase'),
+  ]) {
+    const corrupt = structuredClone(proof)
+    change(corrupt)
+    const b = build()
+    await assert.rejects(learnDesktopText(b, corrupt), /TEXT_PROOF/)
+    assert.equal(b.seen.length, 0)
+  }
 })

@@ -1,5 +1,16 @@
 # A disposable desktop with unmodified Debian applications. The host provides
 # Any2MCP. Build from stdin to exclude the checkout and all local data.
+# Use --target upgrade for a second editor release on Debian trixie.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS upgrade
+RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=18 -o APT::Update::Error-Mode=any update
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install -y --no-install-recommends \
+    dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xvfb xauth fonts-dejavu-core \
+    geany mousepad pluma && \
+    groupadd --gid 1000 app && useradd --uid 1000 --gid 1000 --no-create-home app && \
+    rm -rf /var/lib/apt/lists/*
+USER app
+WORKDIR /tmp
+
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 RUN apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=12 update && \
 DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y --no-install-recommends \

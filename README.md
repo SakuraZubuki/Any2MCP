@@ -34,7 +34,7 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 | 目标 | 入口与边界 |
 | --- | --- |
 | [原生应用接口](docs/desktop/desktop.md) | `analyze` 支持检查 macOS 应用包。已实测 LibreOfficeDev、VS Code 和 Qoder CN IDE。`review-native` 可在软件升级后复验。 |
-| [Linux 窗口](docs/desktop/desktop-live.md#linux-虚拟桌面) | 在虚拟桌面上从获准菜单中[发现编辑器操作](docs/desktop/desktop-live.md#从编辑器操作生成文本工具)。支持[跨窗口原样传值](docs/desktop/desktop-live.md#跨窗口原样传值)，可在 Mac 上使用本地 Docker 镜像。 |
+| [Linux 窗口](docs/desktop/desktop-live.md#linux-虚拟桌面) | 在虚拟桌面上从获准菜单中[发现编辑器操作](docs/desktop/desktop-live.md#从编辑器操作生成文本工具)。支持[跨窗口原样传值](docs/desktop/desktop-live.md#跨窗口原样传值)和[升级复验](docs/desktop/desktop-live.md#复验新版编辑器)，可在 Mac 上使用本地 Docker 镜像。 |
 | [其他 macOS 窗口](docs/desktop/desktop-live.md) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
 | [持续操作 VS Code](docs/desktop/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
 | [本机网页](docs/web/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |

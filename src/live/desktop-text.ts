@@ -1,3 +1,4 @@
+import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { hash } from './local.js'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
@@ -21,6 +22,7 @@ export const textInput = z.strictObject({
 
 type Binding = {
   discover?: boolean
+  retained?: boolean
   start: DesktopView
   actions: string[]
   locate: (view: DesktopView, index: number) => DesktopControl | undefined
@@ -52,13 +54,22 @@ export async function learnDesktopText(
       actions.every((_, i) => i === document || locate(start, i)?.kind === 'menu'),
     'TEXT_SCOPE',
   )
+  // An empty auxiliary field (for example a filter in a side panel) may
+  // coexist with the document. Never expose it or accept a change to it.
+  const secondary = (view: DesktopView, main: DesktopControl) =>
+    view.controls.filter((c) => c !== main && c.kind !== 'menu')
+  const initialOthers = secondary(start, locate(start, document)!)
+  check(
+    initialOthers.every((c) => c.kind === 'text' && c.value === ''),
+    'TEXT_SCOPE',
+  )
   const doc = (view: DesktopView) => {
     const field = locate(view, document)
     check(
       field?.kind === 'multiline' &&
         !field.disabled &&
         typeof field.value === 'string' &&
-        view.controls.every((c) => c === field || c.kind === 'menu'),
+        same(secondary(view, field), initialOthers),
       'TEXT_SCOPE',
     )
     return field
@@ -104,6 +115,7 @@ export async function learnDesktopText(
       return proof
     },
     expected,
+    b.retained ? 'retained' : 'search',
   )
   const name = (route: Route) => 'desktop_' + route.operation
   let last: string | undefined

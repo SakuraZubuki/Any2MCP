@@ -14,6 +14,7 @@ import { identifier } from '../primitives.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
+import { priorPaths, retestEditors } from './desktop-review.js'
 import { compareNative } from './native-review.js'
 import { openDesktop, getDesktopSource } from './desktop.js'
 import { openCode } from './code.js'
@@ -273,7 +274,7 @@ async function publishLive(family: string, dest: string, m: Manifest, o: Grant) 
 // A prior manifest is evidence only. Do not launch a path or transport read from it.
 // Accept previous engines for review, never for execution under a different engine version.
 const priorNative = manifest.safeExtend({
-  engine: z.enum(['0.35.0', '0.36.0', '0.37.0', '0.38.0', '0.39.0', VERSION]),
+  engine: z.enum(['0.35.0', '0.36.0', '0.37.0', '0.38.0', '0.39.0', '0.40.0', VERSION]),
 })
 export async function reviewNative(
   directory: string,
@@ -356,6 +357,62 @@ export async function reviewNative(
   } finally {
     await app?.close()
   }
+}
+
+const priorEditor = manifest.safeExtend({
+  engine: z.enum(['0.39.0', '0.40.0', VERSION]),
+})
+
+export async function reviewDesktop(
+  directory: string,
+  target: string,
+  o: Grant & {
+    pin: string
+    confirmTrials?: boolean
+    approveVisible?: string
+    rebind?: string[]
+    only?: string[]
+    out?: string
+  },
+) {
+  const parsed = priorEditor.safeParse(await jsonFile(join(directory, 'live.json')))
+  if (!parsed.success || hash(JSON.stringify(parsed.data)) !== o.pin) throw Error('LIVE_PIN')
+  const m = parsed.data
+  if (
+    m.source.type !== 'desktop' ||
+    !m.edit ||
+    m.visible ||
+    m.explore ||
+    m.storeId ||
+    o.readOnly ||
+    o.confirmStore
+  )
+    throw Error('LIVE_SCOPE')
+  const trials =
+    o.approveVisible !== undefined || o.confirmTrials || o.confirmEdit || o.out !== undefined
+  authorize(o, !!trials)
+  if (trials && (!o.confirmTrials || !o.approveVisible)) throw Error('LIVE_CONFIRM_TRIALS')
+  const before = { ...m, source: m.source }
+  const paths = await priorPaths(before)
+  if (
+    o.only &&
+    (!o.only.length ||
+      new Set(o.only).size !== o.only.length ||
+      o.only.some((n) => !paths.some((p) => p.action.name === n)))
+  )
+    throw Error('DESKTOP_REVIEW_SCOPE')
+  const dest = o.out === undefined ? undefined : await destination(o.out)
+  const source = await getDesktopSource(target, { linuxImage: o.linuxImage, menu: m.source.menus })
+  const { report, kept } = await retestEditors(before, paths, source, o, describe)
+  if (!dest || !kept) return { ...report, service: null }
+  const service = manifest.parse({
+    version: 1,
+    engine: VERSION,
+    visible: false,
+    edit: true,
+    ...kept,
+  })
+  return { ...report, service: await publishLive('desktop', dest, service, o) }
 }
 
 export async function withLive<T>(

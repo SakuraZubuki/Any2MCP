@@ -71,6 +71,12 @@ CLI=./node_modules/.bin/any2mcp
 
 连接两个已学编辑器时可给 `live-agent` 增加 `--pipe-text '原文'`，配合 `--with`、`--with-pin`、`--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个编辑器各做一个操作，模型只选工具。客户端核对第一个窗口、资源和操作结果后，把回读全文交给第二个。原文和交接文本都限 1 至 512 个 UTF-16 码元。终端参数和会话记录可能包含原文，只使用可公开的测试数据。输出目录中的 `desktop.txt`、`other-desktop.txt` 分别是两个窗口的副本。
 
+### 升级后复验编辑器
+
+`review-desktop` 接受 0.39 起的 `--learn-text` 和 0.40 起的 `--discover-text` 服务。先用 `"$CLI" review-desktop "$OLD" --pin "$PIN" --app /usr/bin/mousepad --confirm-open` 只读预览。`OLD` 是旧服务目录，`PIN` 是原先核对过的摘要。镜像模式每次都要指定新镜像的 `--linux-image "$IMAGE"`。
+
+核对 `plans` 和 `approval`，再在同一命令上追加 `--approve-visible "$APPROVAL" --confirm-edit --confirm-trials --out ./renewed`。可重复传 `--only 操作名` 限定复验范围。菜单改名后默认排除。若要尝试 `alternatives` 中的同组新菜单，先加 `--rebind 旧操作名=新菜单工具名` 重新预览，保留映射并使用新摘要复验。原窗口必须可丢弃，试验会多次启动并写入合成文本。仅通过复验的操作会写入新目录，`service` 为空时不发布。旧目录不变。
+
 ## 让 AI 操作一个真实软件窗口
 
 `live-code` 可以把本机 macOS 稳定版 VS Code 的一份临时纯文本文档交给 AI 连续操作。下面的命令生成服务，核对可用命令并真实启动验证。使用新的输出目录。
