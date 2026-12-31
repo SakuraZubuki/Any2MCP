@@ -8,7 +8,14 @@ import { pipeEditors } from './agent-pipe.js'
 import { textInput } from './desktop-text.js'
 import { agentPort, desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
-import { createLive, reviewDesktop, reviewNative, serveLive, type Grant } from './index.js'
+import {
+  composeDesktop,
+  createLive,
+  reviewDesktop,
+  reviewNative,
+  serveLive,
+  type Grant,
+} from './index.js'
 import { analyzeLinux } from './linux.js'
 import { analyzeApplication } from './application.js'
 import { hash } from './local.js'
@@ -379,7 +386,31 @@ export function liveCommands(program: Command) {
       console.log(JSON.stringify(await createLive(family, target, o), null, 2))
     })
   }
+  base('compose-desktop <bundle>')
+    .description(
+      'Build one reusable MCP tool from two verified desktop handoffs. Preview without launching applications.',
+    )
+    .requiredOption('--pin <digest>')
+    .requiredOption('--with <bundle>', 'second service, a verified editor')
+    .requiredOption('--with-pin <digest>')
+    .requiredOption('--demo <folder>', 'live-agent --pipe-result or --pipe-text output')
+    .requiredOption(
+      '--check <folder>',
+      'a second session with the same actions and different results',
+    )
+    .option('--linux-image <id>', imageHelp)
+    .option('--approve-plan <digest>', 'approve the exact preview and both demonstrations')
+    .option('--confirm-share', 'allow the verified result to pass between the two windows')
+    .option('--confirm-trials', 'replay both examples in disposable sessions before publication')
+    .option('--out <folder>', 'new service directory, only for the approved run')
+    .action(async (bundle, o) => {
+      console.log(JSON.stringify(await composeDesktop(bundle, o), null, 2))
+    })
   base('live-serve <bundle>')
+    .option(
+      '--confirm-share',
+      'allow a composed service to pass the verified result between its two applications',
+    )
     .option('--linux-image <id>', imageHelp)
     .description('Start one verified application session over MCP stdio.')
     .option('--read-only', 'allow reading and verified document navigation without editing tools')
@@ -408,7 +439,7 @@ export function liveCommands(program: Command) {
     .option('--with-pin <digest>', 'review pin of the second bundle')
     .option(
       '--confirm-share',
-      'allow the local model to use observations across the two applications',
+      'allow two applications to share data in a composed service or model session',
     )
     .option('--trace', 'print model actions and real application observations on stderr')
     .option('--max-steps <n>', 'maximum MCP actions, 1 to 32', '12')

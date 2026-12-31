@@ -76,6 +76,17 @@ CLI=./node_modules/.bin/any2mcp
 
 客户端核对窗口、资源和操作结果后，直接把回读全文交给第二个软件。编辑器输入限 1 至 512 个 UTF-16 码元。只用非敏感数据，命令行和记录可能含原文。两个窗口的结果分别保存在 `desktop.txt` 和 `other-desktop.txt`。
 
+### 把跨软件操作发布成一个工具
+
+对同一对服务使用相同的两步操作，分别保存两次 `live-agent` 的输出目录为 `demo` 和 `check`。输入、交接文本和结果都要不同。将 `A`、`B` 设为两个原服务目录，使用对应的已审核指纹。以下为镜像模式的预览命令。
+
+```sh
+"$CLI" compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" \
+  --linux-image "$IMAGE" --demo demo --check check
+```
+
+核对操作和两份样例后，在命令末尾追加 `--approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials --out combined`，其中 `PLAN` 是预览中的 `approval`。重放成功后连接 `combined/mcp.json`。新工具接收首个操作的参数，只导出第二个窗口的结果。保留两个原服务目录和相同版本的运行时，调用时无需模型或样例目录。
+
 ### 无示范生成一组操作
 
 `--discover-operations` 先给出一组可核对的控件。只在可信、可反复启动且没有外部影响的环境试验。以下命令使用上面的 `CLI`，镜像模式在两次命令中都加 `--linux-image "$IMAGE"`。

@@ -26,8 +26,10 @@ npm run verify
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
 FORMS=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:forms)
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
-  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs
+  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-compose.test.mjs
 ```
+
+[跨软件组合测试](../test/live-linux-compose.test.mjs)在真实 Gcolor3 与 Pluma 上执行。记录时使用模拟规划响应，生成前关闭规划端点，发布后移除会话样例，再通过 stdio 调用新工具。检验操作替换、中间状态篡改和来源失效均会被拒绝。
 
 [无需示范的操作发现](../test/live-linux-operations.test.mjs)验证 Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE Calculator、Geany 与 Mousepad。L3afpad 只生成读取服务。Qwen3-4B 在 Galculator 先算 `23 × 17`，回读 `391` 后加 `9` 得到 `400`，在 Gcolor3 输入 `42`、`117`、`233` 得到 `#2a75e9`。这些操作由内置合成样本和用户确认过的控件范围产生。
 

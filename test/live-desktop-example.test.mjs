@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { link, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { readDesktopExample } from '../dist/live/desktop-example.js'
+
+const hash = (s) => createHash('sha256').update(s).digest('hex')
+const failure = { message: 'DESKTOP_EXAMPLE' }
+
+function capture(side, name, input, text, kind) {
+  const task = kind === 'result'
+  const tool = 'desktop_' + name
+  const alias = side + '_' + tool
+  function view(value, operation) {
+    const primary = { kind, label: task ? 'line:0' : 'Document', value }
+    const controls =
+      kind === 'multiline' && side === 'first'
+        ? [{ ...primary, tool: operation }] // Older single-operation editor
+        : [primary, { kind: 'operation', label: name, tool: operation }]
+    return {
+      title: value ? '*Test' : 'Test',
+      text: value,
+      controls,
+      ...(value && {
+        document: {
+          uri: 'live://session/export/txt',
+          bytes: Buffer.byteLength(value),
+          sha256: hash(value),
+        },
+      }),
+    }
+  }
+  return {
+    initial: view('', alias),
+    step: {
+      tool: alias,
+      input,
+      output: {
+        ...view(text, alias),
+        applied: true,
+        states: [hash('start'), hash(task ? 'start' : 'filled'), hash('end')],
+        ...(task ? { verification: 'repeat' } : { changed: input.value !== text }),
+      },
+    },
+    final: view(text, tool),
+  }
+}
+
+function sample(task = true) {
+  const handoff = 'café\n蓝'
+  const input = task ? { last: '蓝', first: 'café' } : { value: 'CAFÉ\n蓝' }
+  const a = capture(
+    'first',
+    task ? 'task_pair' : 'lowercase',
+    input,
+    handoff,
+    task ? 'result' : 'multiline',
+  )
+  const b = capture('second', 'uppercase', { value: handoff }, 'CAFÉ\n蓝', 'multiline')
+  return {
+    version: 1,
+    pin: hash('source'),
+    withPin: hash('editor'),
+    goal: 'private demonstration',
+    model: 'test',
+    initial: { first_desktop_read: a.initial, second_desktop_read: b.initial },
+    steps: [a.step, b.step],
+    final: a.final,
+    other: b.final,
+    answer: b.final.text,
+    binding: {
+      inputSha256: hash(task ? JSON.stringify(input) : input.value),
+      handoffSha256: hash(handoff),
+    },
+  }
+}
+
+async function directory(t) {
+  const root = await mkdtemp(join(tmpdir(), 'any2mcp-example-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dir = join(root, 'demo')
+  await mkdir(dir)
+  return dir
+}
+
+async function save(dir, s) {
+  await writeFile(join(dir, 'session.json'), JSON.stringify(s))
+  for (const [name, data] of [
+    ['desktop', s.final],
+    ['other-desktop', s.other],
+  ]) {
+    await writeFile(join(dir, name + '.json'), JSON.stringify(data))
+    await writeFile(join(dir, name + '.txt'), data.text)
+  }
+}
+
+test('desktop pipe examples retain task arguments or editor text and bind evidence independently of the prompt', async (t) => {
+  const dir = await directory(t)
+  for (const task of [true, false]) {
+    const s = sample(task)
+    await save(dir, s)
+    const example = await readDesktopExample(dir)
+    assert.match(example.digest, /^[a-f0-9]{64}$/)
+    assert.match(example.traceSha256, /^[a-f0-9]{64}$/)
+    assert.deepEqual(example, {
+      pin: s.pin,
+      withPin: s.withPin,
+      mode: task ? 'task' : 'text',
+      first: task ? 'desktop_task_pair' : 'desktop_lowercase',
+      second: 'desktop_uppercase',
+      input: s.steps[0].input,
+      handoff: s.final.text,
+      output: s.answer,
+      digest: example.digest,
+      traceSha256: example.traceSha256,
+    })
+    await save(dir, { ...s, goal: 'other prompt', model: 'other' })
+    assert.deepEqual(await readDesktopExample(dir), example)
+    s.steps[0].output.states[1] = hash('alternative')
+    await save(dir, s)
+    assert.notEqual((await readDesktopExample(dir)).digest, example.digest)
+  }
+})
+
+test('an applied text operation may leave already normalized text unchanged', async (t) => {
+  const dir = await directory(t)
+  const s = sample(false)
+  const first = s.steps[0]
+  first.input.value = s.final.text
+  first.output.changed = false
+  first.output.states[2] = first.output.states[1]
+  s.binding.inputSha256 = hash(first.input.value)
+  await save(dir, s)
+  const example = await readDesktopExample(dir)
+  assert.equal(example.input.value, example.handoff)
+  s.binding.inputSha256 = hash(JSON.stringify(first.input))
+  await save(dir, s)
+  await assert.rejects(readDesktopExample(dir), failure)
+})
+
+test('reject extra actions, unavailable tools, missing evidence, partial handoffs and inconsistent readbacks', async (t) => {
+  const dir = await directory(t)
+  for (const mutate of [
+    (s) => (s.withPin = s.pin),
+    (s) => (s.pin = 'bad'),
+    (s) => (s.initial.first_desktop_read.text = 'prior'),
+    (s) => (s.initial.second_desktop_read.controls[0].value = 'prior'),
+    (s) => (s.initial.second_desktop_read.controls[1].disabled = true),
+    (s) => (s.initial.first_desktop_read.controls[1].tool = 'first_desktop_other'),
+    (s) => s.steps.reverse(),
+    (s) => s.steps.push(s.steps[1]),
+    (s) => (s.steps[1].tool = 'first_desktop_uppercase'),
+    (s) => (s.steps[0].output.applied = false),
+    (s) => s.steps[1].output.states.pop(),
+    (s) => s.steps[1].output.states.fill(hash('blank')),
+    (s) => (s.steps[0].output.states[0] = 'not a hash'),
+    (s) => delete s.steps[0].output.verification,
+    (s) => (s.steps[1].output.changed = false),
+    (s) => (s.steps[0].input.first = 'another'),
+    (s) => (s.steps[1].input.value = 'café'),
+    (s) => (s.steps[1].input.extra = 'unexpected'),
+    (s) => (s.steps[1].output.controls[1].tool = 'desktop_uppercase'),
+    (s) => (s.steps[0].output.text = 'stale'),
+    (s) => (s.final.controls[0].value = 'stale'),
+    (s) => (s.answer = 'different'),
+    (s) => (s.binding.handoffSha256 = hash(s.answer)),
+    (s) => (s.binding.inputSha256 = hash('another')),
+    (s) => (s.steps[1].output.document.bytes = s.other.document.bytes = s.answer.length),
+    (s) => (s.steps[0].output.document.sha256 = s.final.document.sha256 = hash('other')),
+  ]) {
+    const s = sample()
+    mutate(s)
+    await save(dir, s)
+    await assert.rejects(readDesktopExample(dir), failure, String(mutate))
+  }
+})
+
+test('read only the five bounded local files and verify both independent JSON and UTF-8 exports', async (t) => {
+  const dir = await directory(t)
+  const s = sample()
+  for (const [name, data] of [
+    ['desktop.json', JSON.stringify({ ...s.final, title: 'different' })],
+    ['other-desktop.json', JSON.stringify({ ...s.other, title: 'different' })],
+    ['desktop.txt', s.final.text + '\n'],
+    ['other-desktop.txt', s.final.text],
+    ['session.json', '{"version":1,' + JSON.stringify(s).slice(1)],
+    ['session.json', JSON.stringify(s) + ' '.repeat(512 * 1024)],
+  ]) {
+    await save(dir, s)
+    await writeFile(join(dir, name), data)
+    await assert.rejects(readDesktopExample(dir), failure)
+  }
+  await save(dir, s)
+  const alias = dir + '-alias'
+  await symlink(dir, alias, 'dir')
+  await assert.rejects(readDesktopExample(alias), failure)
+  const path = join(dir, 'desktop.txt')
+  const backup = path + '.copy'
+  await rename(path, backup)
+  await assert.rejects(readDesktopExample(dir), failure)
+  await symlink(backup, path)
+  await assert.rejects(readDesktopExample(dir), failure)
+  await rm(path)
+  await link(backup, path)
+  await assert.rejects(readDesktopExample(dir), failure)
+})

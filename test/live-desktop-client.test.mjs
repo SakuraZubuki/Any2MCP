@@ -507,6 +507,37 @@ test('a repeated learned task reads the current result without applying the same
   )
 })
 
+test('a repeated composed task checks both the handoff and the replay trace before skipping another edit', async (t) => {
+  const tool = 'desktop_task_trim_then_uppercase'
+  const action = { tool, input: { value: 'Lake ' } }
+  for (const key of ['handoffSha256', 'traceSha256', undefined]) {
+    let count = 0
+    const f = await fixture(
+      t,
+      [reader(), setter(tool)],
+      (name) => {
+        const result = {
+          ...view('Chain', [{ kind: 'operation', label: 'Run', tool }]),
+          text: 'LAKE',
+          verification: 'chain',
+          handoffSha256: 'a'.repeat(64),
+          traceSha256: 'b'.repeat(64),
+        }
+        if (name === tool) return { ...result, applied: true }
+        if (!count++) return { ...result, text: '' }
+        return key ? { ...result, [key]: 'e'.repeat(64) } : result
+      },
+      [action, action, answer],
+    )
+    if (key) await assert.rejects(f.run('Trim Lake and uppercase it.'), /LIVE_AGENT_TASK_CHANGED/)
+    else assert.equal((await f.run('Trim Lake and uppercase it.')).skippedTaskRepeats, 1)
+    assert.deepEqual(
+      f.calls.map((c) => c.name),
+      ['desktop_read', tool, 'desktop_read'],
+    )
+  }
+})
+
 test('a duplicate task stops if the independent application result has changed', async (t) => {
   const tool = 'desktop_task_format'
   const task = { tool, input: { value: 'Lake' } }

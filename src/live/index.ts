@@ -10,7 +10,19 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { VERSION } from '../version.js'
-import { identifier } from '../primitives.js'
+import {
+  authorize,
+  describe,
+  desktop,
+  loadLive,
+  manifest,
+  proof,
+  seal,
+  verifyApp,
+  type Grant,
+  type Manifest,
+} from './manifest.js'
+export { loadLive, type Grant } from './manifest.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
@@ -20,16 +32,10 @@ import { createDesktop, openDesktop, getDesktopSource, type DesktopPreview } fro
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
-import { getSource, readCode, hash, jsonFile, source, mounted, type Source } from './local.js'
+import { getSource, readCode, hash, jsonFile, mounted, type Source } from './local.js'
 import type { LiveApp } from './types.js'
+import { openChain, prepareComposition, type ComposeOptions } from './desktop-compose.js'
 
-export type Grant = {
-  linuxImage?: string
-  confirmOpen?: boolean
-  confirmEdit?: boolean
-  confirmStore?: boolean
-  readOnly?: boolean
-}
 type Create = Grant & {
   allowControl?: string[]
   allowTool?: string[]
@@ -51,32 +57,6 @@ type Create = Grant & {
   only?: string[]
   expect?: string
 }
-const proof = z.record(z.string(), z.json())
-const action = z.strictObject({
-  name: identifier,
-  description: z.string().min(1).max(2048),
-  mutates: z.boolean(),
-  inputSchema: proof,
-})
-const manifest = z
-  .strictObject({
-    version: z.literal(1),
-    engine: z.literal(VERSION),
-    source,
-    storeId: z.string().uuid().optional(),
-    visible: z.boolean(),
-    explore: z.boolean().optional(),
-    edit: z.boolean(),
-    identity: proof,
-    actions: z.array(action).min(1).max(80),
-  })
-  .refine((m) => !m.storeId || (m.source.type === 'page' && m.edit))
-  .refine((m) => m.source.type !== 'page' || !m.source.pages || !!m.explore)
-type Manifest = z.infer<typeof manifest>
-function authorize(o: Grant, edit: boolean) {
-  if (!o.confirmOpen) throw new Error('LIVE_CONFIRM_OPEN')
-  if (edit && !o.confirmEdit) throw new Error('LIVE_CONFIRM_EDIT')
-}
 async function open(
   s: Source,
   visible: boolean,
@@ -87,6 +67,7 @@ async function open(
   workspace?: WebData,
 ): Promise<LiveApp> {
   if (s.type === 'native') return openApplication(s, !!expected, scope)
+  if (s.type === 'chain') return openChain(s, expected)
   if (s.type === 'desktop') return openDesktop(s, expected, scope)
   if (s.type === 'code') {
     const initial = await readCode(s.file)
@@ -107,21 +88,8 @@ async function open(
       : openWeb(url, visible, expected, workspace)
   return s.type === 'url' ? launch(s.url) : mounted(s, launch)
 }
-function describe(app: LiveApp) {
-  return app.tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    mutates: t.mutates,
-    inputSchema: z.toJSONSchema(z.strictObject(t.inputSchema), { io: 'input' }),
-  }))
-}
-function transport(
-  directory: string,
-  pin: string,
-  edit: boolean,
-  storeId?: string,
-  image?: string,
-) {
+function transport(directory: string, pin: string, edit: boolean, storeId?: string, s?: Source) {
+  const image = s && desktop(s) ? s.image : undefined
   return {
     command: process.execPath,
     args: [
@@ -133,28 +101,16 @@ function transport(
       '--confirm-open',
       ...(edit ? ['--confirm-edit'] : []),
       ...(image ? ['--linux-image', image] : []),
+      ...(s?.type === 'chain' ? ['--confirm-share'] : []),
       ...(storeId ? ['--confirm-store'] : []),
       ...(storeId && !edit ? ['--read-only'] : []),
     ],
     ...(process.env.ANY2MCP_BROWSER === 'chromium' ? { env: { ANY2MCP_BROWSER: 'chromium' } } : {}),
   }
 }
-const seal = (value: Manifest) => hash(JSON.stringify(value))
-export async function loadLive(directory: string, pin: string, grant: Grant) {
-  const parsed = manifest.safeParse(await jsonFile(join(directory, 'live.json')))
-  if (!parsed.success || seal(parsed.data) !== pin) throw new Error('LIVE_PIN')
-  const m = parsed.data
-  if (m.source.type === 'desktop' && m.source.image !== grant.linuxImage)
-    throw Error('DESKTOP_IMAGE_GRANT')
-  if (grant.readOnly && !m.storeId) throw new Error('LIVE_STORE_TARGET')
-  authorize(grant, m.edit && !grant.readOnly)
-  if (m.storeId && !grant.confirmStore) throw new Error('LIVE_CONFIRM_STORE')
-  if (grant.readOnly) return { ...m, edit: false, actions: m.actions.filter((a) => !a.mutates) }
-  return m
-}
 function readName(s: Source) {
   if (s.type === 'native') return 'native_read'
-  return s.type === 'desktop' ? 'desktop_read' : s.type === 'code' ? 'code_read' : 'web_read'
+  return desktop(s) ? 'desktop_read' : s.type === 'code' ? 'code_read' : 'web_read'
 }
 async function destination(path: string) {
   const dest = resolve(path)
@@ -246,6 +202,7 @@ async function publishLive(
   m: Manifest,
   o: Grant,
   preview?: DesktopPreview,
+  verify?: (client: Client) => Promise<void>,
 ) {
   const s = m.source
   const pin = seal(m)
@@ -258,8 +215,13 @@ async function publishLive(
       mcpServers: {
         ['any2mcp_' +
         family +
-        (m.explore || s.type === 'desktop' || s.type === 'native' ? '_' + pin.slice(0, 8) : '')]:
-          transport(dest, pin, m.edit, m.storeId, s.type === 'desktop' ? s.image : undefined),
+        (m.explore || desktop(s) || s.type === 'native' ? '_' + pin.slice(0, 8) : '')]: transport(
+          dest,
+          pin,
+          m.edit,
+          m.storeId,
+          s,
+        ),
       },
     })
     if (m.storeId)
@@ -288,12 +250,45 @@ async function publishLive(
         throw new Error('LIVE_CATALOG')
       const response = await client.callTool({ name: readName(s), arguments: {} })
       if (response.isError || !response.structuredContent) throw new Error('LIVE_VERIFY')
+      await verify?.(client)
     })
     await publish(temp, dest)
     return report
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
+}
+
+export async function composeDesktop(directory: string, o: ComposeOptions) {
+  const apply = o.approvePlan !== undefined
+  if (
+    o.readOnly ||
+    o.confirmStore ||
+    (apply
+      ? !o.out || !o.confirmOpen || !o.confirmEdit || !o.confirmTrials || o.confirmShare !== true
+      : o.out !== undefined || o.confirmOpen || o.confirmEdit || o.confirmShare || o.confirmTrials)
+  )
+    throw Error('DESKTOP_COMPOSE_SCOPE')
+  const { source, preview, verify } = await prepareComposition(directory, o)
+  if (!apply) return preview
+  if (o.approvePlan !== preview.approval) throw Error('DESKTOP_COMPOSE_APPROVAL')
+  const dest = await destination(o.out!)
+  const app = await openChain(source)
+  let m: Manifest
+  try {
+    m = manifest.parse({
+      version: 1,
+      engine: VERSION,
+      source,
+      edit: true,
+      visible: false,
+      identity: app.identity,
+      actions: describe(app),
+    })
+  } finally {
+    await app.close()
+  }
+  return publishLive('chain', dest, m, o, undefined, verify)
 }
 
 // A prior manifest is evidence only. Do not launch a path or transport read from it.
@@ -311,6 +306,7 @@ const priorNative = manifest.safeExtend({
     '0.43.0',
     '0.44.0',
     '0.45.0',
+    '0.46.0',
     VERSION,
   ]),
 })
@@ -398,7 +394,17 @@ export async function reviewNative(
 }
 
 const priorEditor = manifest.safeExtend({
-  engine: z.enum(['0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', '0.44.0', '0.45.0', VERSION]),
+  engine: z.enum([
+    '0.39.0',
+    '0.40.0',
+    '0.41.0',
+    '0.42.0',
+    '0.43.0',
+    '0.44.0',
+    '0.45.0',
+    '0.46.0',
+    VERSION,
+  ]),
 })
 
 export async function reviewDesktop(
@@ -463,15 +469,7 @@ export async function withLive<T>(
   const client = new Client({ name: 'any2mcp-live-client', version: VERSION })
   try {
     await client.connect(
-      new StdioClientTransport(
-        transport(
-          directory,
-          pin,
-          m.edit,
-          m.storeId,
-          m.source.type === 'desktop' ? m.source.image : undefined,
-        ),
-      ),
+      new StdioClientTransport(transport(directory, pin, m.edit, m.storeId, m.source)),
     )
     return await run(client, m)
   } finally {
@@ -492,20 +490,7 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
     workspace,
   )
   try {
-    const current = describe(app)
-    if (
-      (workspace && !app.saveData) ||
-      !isDeepStrictEqual(app.identity, m.identity) ||
-      m.actions.some(
-        (a) =>
-          !isDeepStrictEqual(
-            a,
-            current.find((t) => t.name === a.name),
-          ) ||
-          (a.mutates && !m.edit),
-      )
-    )
-      throw new Error('LIVE_CHANGED')
+    verifyApp(m, app)
     const server = new McpServer({ name: 'any2mcp-live', version: VERSION })
     let busy = false
     for (const a of m.actions) {
@@ -516,12 +501,12 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
           description: a.description,
           inputSchema: z.strictObject(tool.inputSchema),
           ...((m.explore && a.name === 'web_read') ||
-          (m.source.type === 'desktop' && a.name === 'desktop_read') ||
+          (desktop(m.source) && a.name === 'desktop_read') ||
           workspace
             ? {
                 _meta: {
                   ...((m.explore && a.name === 'web_read') ||
-                  (m.source.type === 'desktop' && a.name === 'desktop_read')
+                  (desktop(m.source) && a.name === 'desktop_read')
                     ? { 'any2mcp/visible-controls': true }
                     : {}),
                   ...(workspace
@@ -538,8 +523,8 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
             : {}),
           annotations: {
             readOnlyHint: !a.mutates,
-            destructiveHint: (!!m.explore || m.source.type === 'desktop') && a.mutates,
-            openWorldHint: m.source.type === 'desktop',
+            destructiveHint: (!!m.explore || desktop(m.source)) && a.mutates,
+            openWorldHint: desktop(m.source),
           },
         },
         async (input) => {

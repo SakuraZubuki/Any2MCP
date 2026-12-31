@@ -100,6 +100,29 @@ Bay 3'
 
 两种模式互斥。模型一次选定每个软件各一个操作，使用 `--pipe-result` 时还要提供首个任务的参数。客户端核对窗口、工具结果和导出文件后，直接把原文交给编辑器。交接内容不会发回模型。输入编辑器的文本限 1 至 512 个 UTF-16 码元。本地记录含明文，`session.json` 的 `binding` 保存输入和交接内容摘要。不指定模式时模型可自由选择步骤和传值，可能额外编辑。参见[复验命令](../validation.md#桌面软件)。
 
+### 把两次传值合成一个工具
+
+把上面的 Geany 和 Mousepad 示例再运行一次。保持工具不变，换成三行新文字，用 `--out .any2mcp/lines-check` 保存结果。两次输入、交接全文和最终结果都要不同。也可以用两次 `--pipe-result` 示范。检查两份 `session.json` 中的实际步骤和两个窗口的导出文件，确认允许重放这些样例。
+
+```sh
+compose_desktop_example() {
+  node dist/cli.js compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" \
+    --linux-image "$IMG" --demo .any2mcp/lines --check .any2mcp/lines-check "$@"
+}
+compose_desktop_example
+```
+
+预览只读本地文件。核对两个程序、操作、输入字段和 `first.text` 到 `second.value` 的传值方式。把 `approval` 赋给 `PLAN`，再执行以下命令。发布前会用真实 MCP 客户端分别重放两组输入，核对中间状态、操作结果、独立回读和导出文本。
+
+```sh
+compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials \
+  --out .any2mcp/line-service
+```
+
+连接 `.any2mcp/line-service/mcp.json`。唯一的写工具沿用第一步的输入字段，例如传入 `{"value":"North\nStone\n湾 7"}`，应读到 Stone、North、湾 7、湾 7 四行。用 `desktop_read` 重查两侧，或在同一连接取回 `live://session/export/txt`。手动启动组合服务或使用 `live-agent` 时仍须加 `--confirm-share`。
+
+保留两个原服务目录和相同的引擎版本。组合服务保存操作和证据摘要，不复制示范原文，也不需要模型或原会话目录。两个镜像服务须使用同一镜像。仅支持两个经验证的操作，第二个必须是编辑器变换。源服务变化时需要重新生成。详见[集成测试](../../test/live-linux-compose.test.mjs)。
+
 ### 复验新版编辑器
 
 继续使用上面的 Mousepad 服务 `B` 和 `PIN_B`。用同一个 Dockerfile 的 `upgrade` 阶段构建另一版，先在新镜像中只读预览。

@@ -1,13 +1,14 @@
 import { realpath } from 'node:fs/promises'
+import { digest } from '../generate/project.js'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { record } from './agent-model.js'
-import { loadLive, withLive, type Grant } from './index.js'
+import { withLive } from './index.js'
+import { desktopMode, loadLive, type Manifest, type Grant } from './manifest.js'
 
 type Selection = Grant & {
   pin: string
   with?: string
   withPin?: string
-  confirmShare?: boolean
   pipeText?: string
   pipeResult?: boolean
 }
@@ -19,31 +20,20 @@ export type Window = {
   code: boolean
 }
 type Peer = Pick<Client, 'listTools' | 'callTool'>
-type Manifest = Awaited<ReturnType<typeof loadLive>>
-
-function textService({ source }: Manifest) {
-  return source.type === 'desktop' && (source.learnText || source.discoverText)
-}
-
-function taskService({ source }: Manifest) {
-  return (
-    source.type === 'desktop' &&
-    !!(source.task || (source.operationApproval && !source.discoverText))
-  )
-}
-
 function liveWindow(client: Client, m: Manifest): Window {
   const { source } = m
   const kind =
-    source.type === 'code' || source.type === 'desktop' || source.type === 'native'
-      ? source.type
-      : 'web'
+    source.type === 'chain'
+      ? 'desktop'
+      : source.type === 'code' || source.type === 'desktop' || source.type === 'native'
+        ? source.type
+        : 'web'
   return {
     client,
     kind,
     code: kind === 'code',
-    ...(taskService(m) ? { taskResult: true } : {}),
-    ...(textService(m) ? { textResult: true } : {}),
+    ...(desktopMode(source) === 'task' || source.type === 'chain' ? { taskResult: true } : {}),
+    ...(desktopMode(source) === 'text' ? { textResult: true } : {}),
   }
 }
 
@@ -121,9 +111,20 @@ export async function connected<T>(
     confirmStore,
     readOnly: o.readOnly,
   }
-  if (other === undefined && withPin === undefined && !confirmShare) {
+  if (other === undefined && withPin === undefined) {
     if (o.pipeText !== undefined || o.pipeResult) throw Error('LIVE_PIPE_SCOPE')
-    return withLive(bundle, pin, grant, (client, m) => run(client, liveWindow(client, m)))
+    if (confirmShare) {
+      // Sharing with no second selection only makes sense for a pinned two-app tool.
+      if (
+        confirmShare !== true ||
+        !digest.safeParse(pin).success ||
+        (await loadLive(bundle, pin, { ...grant, confirmShare })).source.type !== 'chain'
+      )
+        throw Error('LIVE_CONFIRM_SHARE')
+    }
+    return withLive(bundle, pin, { ...grant, confirmShare }, (client, m) =>
+      run(client, liveWindow(client, m)),
+    )
   }
   if (!other || !withPin || confirmShare !== true) throw new Error('LIVE_CONFIRM_SHARE')
   // Verify both revisions and both permission sets before opening any window.
@@ -132,8 +133,9 @@ export async function connected<T>(
   const a = await loadLive(left, pin, grant)
   const b = await loadLive(right, withPin, grant)
   if (
-    (o.pipeText !== undefined && (!textService(a) || !textService(b))) ||
-    (o.pipeResult && (!taskService(a) || !textService(b)))
+    (o.pipeText !== undefined &&
+      (desktopMode(a.source) !== 'text' || desktopMode(b.source) !== 'text')) ||
+    (o.pipeResult && (desktopMode(a.source) !== 'task' || desktopMode(b.source) !== 'text'))
   )
     throw Error('LIVE_PIPE_SCOPE')
   if (left === right || pin === withPin) throw new Error('LIVE_DUPLICATE_APPLICATION')

@@ -914,13 +914,23 @@ export async function runAgent(
       prior.output.applied === true &&
       (prior.output.verification === 'integer' ||
         prior.output.verification === 'repeat' ||
-        prior.output.verification === 'rgb') &&
+        prior.output.verification === 'rgb' ||
+        prior.output.verification === 'chain') &&
       isDeepStrictEqual(prior.input, input)
     ) {
       const reader = prefix + 'read'
       if (++skippedTaskRepeats > 2 || !allowed(reader, {})) throw Error('LIVE_AGENT_TASK_REPEAT')
       const current = await invoke(client, reader, {})
-      if (typeof current.text !== 'string' || !current.text || current.text !== prior.output.text)
+      if (
+        typeof current.text !== 'string' ||
+        !current.text ||
+        current.text !== prior.output.text ||
+        (prior.output.verification === 'chain' &&
+          (typeof current.handoffSha256 !== 'string' ||
+            current.handoffSha256 !== prior.output.handoffSha256 ||
+            typeof current.traceSha256 !== 'string' ||
+            current.traceSha256 !== prior.output.traceSha256))
+      )
         throw Error('LIVE_AGENT_TASK_CHANGED')
       update(prefix, current)
       onEvent?.({ type: 'duplicate-task', tool, reader })

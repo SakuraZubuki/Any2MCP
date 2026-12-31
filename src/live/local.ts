@@ -184,7 +184,31 @@ export const desktopSource = z
 export type DesktopSource = z.infer<typeof desktopSource>
 export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
 export type NativeSource = z.infer<typeof nativeSource>
+const dependency = z.strictObject({ directory: absolute, pin: digest })
+const witness = z.strictObject({
+  digest,
+  traceSha256: digest,
+  inputSha256: digest,
+  handoffSha256: digest,
+  outputSha256: digest,
+})
+export const chainSource = z.strictObject({
+  type: z.literal('chain'),
+  image: linuxImage.optional(),
+  first: dependency,
+  second: dependency,
+  plan: z.strictObject({
+    name: identifier,
+    mode: z.enum(['text', 'task']),
+    first: identifier,
+    second: identifier,
+  }),
+  demo: witness,
+  check: witness,
+})
+export type ChainSource = z.infer<typeof chainSource>
 export const source = z.discriminatedUnion('type', [
+  chainSource,
   nativeSource,
   desktopSource,
   z.strictObject({ type: z.literal('code'), file: absolute, digest }),

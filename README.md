@@ -40,7 +40,7 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 | [其他 macOS 窗口](docs/desktop/desktop-live.md#macos-测试窗口) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
 | [持续操作 VS Code](docs/desktop/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
 | [本机网页](docs/web/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |
-| [跨软件协作](docs/desktop/live.md) | `live-agent` 可同时连接两个服务。向模型共享两边的数据需要明确授权。 |
+| [跨软件协作](docs/desktop/live.md) | `live-agent` 可同时连接两个服务。授权传值后，可把两次桌面示范[合成一个新工具](docs/desktop/desktop-live.md#把两次传值合成一个工具)，后续调用无需模型。 |
 
 只使用可信应用和非敏感样本。启动图形应用可能恢复数据、联网或保存偏好。工具权限和操作记录见[会话说明](docs/desktop/live-agent.md)。软件更新后需要重新核验服务。
 
