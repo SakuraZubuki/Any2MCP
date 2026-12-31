@@ -16,7 +16,7 @@
     "demo": "npm run build && node examples/demo.mjs",
     "start": "node dist/cli.js",
     "lab": "npm run build && node examples/lab.mjs",
-    "check": "prettier --check src test examples scripts",
+    "check": "prettier --check src test examples scripts && node scripts/check-docs.mjs",
     "format": "prettier --write src test examples scripts",
     "benchmark:web": "npm run build && node examples/todomvc.mjs",
     "planner": "npm run build && node examples/planner.mjs",

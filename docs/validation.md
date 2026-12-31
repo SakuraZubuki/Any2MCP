@@ -1,5 +1,20 @@
 # 验证记录
 
+## v0.35.0
+
+- [应用路径入口](desktop.md)在 macOS 上只读检查了 TextEdit、备忘录、WPS Office、VS Code、LibreOfficeDev、访达、音乐和预览。其中两款通过了原生接口试用，分别是 VS Code 1.151.0 内置语言服务的 9 个动作和 LibreOfficeDev 26.8 的 3 种导出。其余应用本轮只检查声明。
+- Qwen3-4B-Q4_K_M 通过两个 stdio 服务完成了双格式导出、JSON 格式化、格式化后导出 ODT 三个开发样例。初测时后两个任务中模型漏写了嵌套 JSON 的闭合括号。对请求中唯一符合限制的 JSON 原文约束参数后复测通过。ODT 交接的字符串逐字一致，DOCX 和 ODT 回读核对正文。PDF 由独立的 `pdftotext` 检查正文，服务本身只验结构。未测试通用图形窗口操作。
+- 原有两款本机笔记应用完成[六轮回归](../examples/notebooks/demo.mjs)，包括检索无结果和多个结果时保持存储不变。样例用于回归，不估算对任意软件的成功率。
+
+原生接口专项复验需要已审阅的本机应用与匹配版本。完整的应用包检查还用到了当前系统的应用和 WPS，详见[测试条件](../test/live-sdef.test.mjs)。只在环境匹配时启用相应变量。
+
+```sh
+npm run build
+ANY2MCP_NATIVE_OFFICE_APP=/Applications/LibreOffice.app \
+ANY2MCP_NATIVE_CODE_TEST=1 ANY2MCP_BUNDLE_TEST=1 \
+  node --test test/live-{sdef,application,native-office}.test.mjs
+```
+
 ## v0.34.0
 
 [多文档验收](documents.md)使用 Node.js 20.20.2、无头 Chrome、llama-server 与 Qwen3-4B-Q4_K_M。安装版从 QuickNotes 和 Scribble 的固定上游原件生成服务。两款应用都使用单页侧栏，前者初始没有笔记，后者已有空白草稿。模型收到自然语言任务、MCP 工具以及界面观察，未提供操作脚本。九次独立任务共作出 22 次工具选择，未计入客户端自动读取和验收程序的检查。

@@ -1,5 +1,37 @@
 # macOS 桌面应用接入
 
+## 从应用路径生成服务
+
+`analyze` 不带输出目录时只读应用包。识别文档角色、类型、系统服务和应用自身脚本字典中的公开声明。字典里引用的外部套件只统计数量，不加载、不执行。`None` 角色不表示支持编辑。没有匹配的执行器时，`provider` 为空。可另行评估[窗口接入](desktop-live.md)，它需要图形会话和系统授权。
+
+```sh
+node dist/cli.js analyze /System/Applications/Notes.app
+node dist/cli.js analyze '/Applications/Visual Studio Code.app' \
+  --out .any2mcp/code --confirm-open --confirm-trials --only lsp_json_format
+```
+
+| 执行接口 | 试验依据 | 可交付的结果 |
+| --- | --- | --- |
+| LibreOffice Writer | 在所选应用包的 `writer.xcd` 中筛选有验证器的导出过滤器，检查命令行选项，在禁止联网的临时环境中导出合成双语文本 | `export_odt` 和 `export_docx` 导回纯文本比对。`export_pdf` 在运行时只检查结构。 |
+| [VS Code 1.151.0](lsp.md) | 仅支持示例中的标准安装路径，核对内置语言程序摘要，按协议查询能力并试用两组样本 | 限制范围内的 JSON、CSS、HTML 可格式化、读取符号或折叠范围。只用内置语言服务，不操作可见编辑窗口。 |
+
+`--only` 限制试验和发布范围。试验只处理合成输入。Writer 还需要 `--confirm-edit`。只指定可信应用，关键组件摘要没有覆盖全部依赖。服务每次启动会检查接口和身份变化。声明数、候选动作数、通过试验的动作数分别记录。工具清单中的 `native_read` 仅供查验当前连接的结果。
+
+按[首页](../README.md)生成 Writer 服务并按[本机模型说明](live-agent.md)启动模型后，可验证跨软件协作。把两个摘要替换成各自 `report.json` 中的 `pin`。使用独立的、可公开作为样本的输入。`--confirm-share` 允许模型在两个服务之间传递信息。
+
+```sh
+node dist/cli.js live-agent .any2mcp/code --pin "$CODE_PIN" \
+  --with .any2mcp/writer --with-pin "$WRITER_PIN" \
+  --confirm-open --confirm-edit --confirm-share \
+  --endpoint http://127.0.0.1:18742 --model local-operator \
+  --goal '第一个软件把这段 JSON 格式化，第二个软件把格式化结果原样导出成一份 ODT，保留所有换行和空格，不加标题。{"team":{"name":"流星","total":37}}' \
+  --out .any2mcp/delivery
+```
+
+检查 `session.json` 中两步的输出和输入是否一致。第一份应用结果在 `native.json`，第二份在 `other-native.json`。导出资源只在本次连接内有效，每种格式保留最后一次成功结果。客户端核对文件大小和 SHA-256 后保存为 `other-result.odt`。Writer 输入最多 4096 个 UTF-16 码元、128 行，限纯文本，不接受网址或文件路径参数。
+
+## 按应用标识查询
+
 支持两种证据来源。对已安装的软件，输入一个明确的 bundle ID，查询应用声明的文档角色与脚本命令签名。对仓库自带的 MeasureDesk，直接从 AppKit 控件读取标识和辅助功能标签，逐一验证按钮动作，并把核验过的控件注册为可调用工具。
 
 两者都按具体应用授权，调用方式见下表。
