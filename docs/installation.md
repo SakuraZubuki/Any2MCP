@@ -21,6 +21,49 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 安装时不会启动学习、读取用户目录或修改 MCP 客户端配置。
 
+## 用同一入口接入表格和程序
+
+在安装目录创建两份文件。第一份 `lanes.csv` 包含四行记录，第四行保留给客户端试用。
+
+```csv
+job,lane
+J26,west
+J48,east
+J72,south
+J98,north
+```
+
+第二份 `lane.json` 演示工单到通道的对应关系，第三笔只用来验收。示范文件中不填写来源路径、程序参数或权限。
+
+```json
+{
+  "version": 1,
+  "name": "find_lane",
+  "examples": [
+    { "input": { "job": "J26" }, "output": { "lane": "west" } },
+    { "input": { "job": "J48" }, "output": { "lane": "east" } },
+    { "input": { "job": "J72" }, "output": { "lane": "south" } }
+  ]
+}
+```
+
+先执行预览。应看到 `provider` 为 `dataset`、格式 `csv`、4 行、2 列，`confirmRun` 为 `false`。
+
+```sh
+./node_modules/.bin/any2mcp preview-adapt lane.json --source routing=lanes.csv
+```
+
+核对来源和权限，将下方 `REVIEW_PIN` 替换成预览中的 `pin`。使用全新输出目录。
+
+```sh
+./node_modules/.bin/any2mcp adapt lane.json --source routing=lanes.csv \
+  --pin REVIEW_PIN --confirm-samples --out lanes
+```
+
+把 `lanes/mcp.json` 中的服务交给 MCP 客户端，调用 `find_lane({"job":"J98"})` 应返回 `{"lane":"north"}`。保留目录和原始数据。若数据文件改版，先为两条命令都加上 `--previous lanes/adapt.json`，重新核对变更，再用新的批准摘要生成到另一目录。
+
+其他入口同样使用 `--source 标识=位置`。本机匿名网页额外要求 `--confirm-read`。对于 Python 和带文档示例的 JavaScript，另行明确 `--candidate 标识.函数名`。本地计算和交互网页在生成时额外要求 `--confirm-run`。只在已审核的可信程序或页面上使用。`--help` 列出具体参数。
+
 ## 首次使用
 
 以下命令会运行受支持的本机程序，用固定样例核对输入输出，将通过检查的清单写入新目录。请先确认本机系统工具与 PATH 中的 Pandoc 来源可信。本地 CLI 功能主要针对 macOS 和 Linux，实际可用条目取决于系统版本。

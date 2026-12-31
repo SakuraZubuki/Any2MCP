@@ -1,5 +1,34 @@
 # 验证记录
 
+## v0.26.0
+
+在 macOS arm64、Node.js 20.20.2 和本地 Chrome 上，启用下列外部程序后完成 620 项回归。补齐网页及文档示例后，重新执行统一入口 15 项测试，包含前一轮的 7 项。两轮覆盖 628 项不同测试，均无失败、取消或跳过。新入口覆盖三类网页、六种文件数据集、公式模板、Python、JavaScript 和 WebAssembly。网页来自本地测试服务，未测试任意公网应用。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_SHEET_TEST=1 ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 \
+  ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_SHEET_TEST=1 ANY2MCP_WIZARD_TEST=1 ANY2MCP_PYTHON_TEST=1 \
+  ANY2MCP_RASTER_TEST=1 npm run test:package
+npm run adapt -- --out .any2mcp/rooms
+npm run adapt-libraries -- --out .any2mcp/libraries
+npm run adapt-desk -- --check --out .any2mcp/planetarium
+```
+
+| 验收 | 结果 |
+| --- | --- |
+| [排练室](adapt-demo.md) | 三版共 9 次新输入调用。13 项拒绝涵盖缺少授权、旧批准、错误字段、直接访问内部工具和来源变化。原网页已关闭时仍可从上一版记录迁移 |
+| [天文馆](adapt-desk.md) | CSV、SQLite、XLSX 各复验 4 笔。重启后每版再查 2 笔。错误验收、原地替换、旧预览和无效输入被拒绝 |
+| [本地网页](adapt-web.md) | 计算器与向导共用一份示范，生成两个独立服务。新输入 `19` 都返回 `38`。页面脚本不在预览时执行 |
+| [文档示例](adapt.md#直接使用软件自带示例) | Lodash 和 Inflection 各验证 3 笔自带示例和 1 笔独立检查。组合后 3 笔任务记录通过，另用两个独立客户端验证新输入 |
+| 更换计算程序 | 同一份存量计算示范先后接入 JavaScript 导出与整数 WebAssembly，两个新输入的可用存量均为 53、37 |
+| 标准库与工作簿 | `calendar.monthrange` 验证 1900 和 2000 年的二月。Calc 复算 10 间考场所需 22 名监考员 |
+
+独立私有安装包的 SHA-256 为 `c4ad57e1b64223ee03143004c16fa438ed340bf72f90b2436920c8134ec6586c`。安装测试直接读取包内说明中的 `find_lane` 示例生成服务，真实客户端复核训练外工单。上表前三个 npm 示例也在独立安装目录通过 `--installed` 复验。输出记录中的复核摘要包含路径或端口，不同目录运行时应重新生成。
+
 ## v0.25.0
 
 在 macOS arm64、Node.js 20.20.2、Chrome 和 LibreOfficeDev 26.8.0.0.alpha0 上，613 个测试全部通过，0 失败、0 取消、0 跳过。完整回归使用已审核的本机软件以及独立编写合成工作簿的 Python 依赖。安装包中的命令行教学还复验了一个错误缓存为 99 的装箱表。45 件、每箱 8 件得到 6 箱。真实客户端接着用 24 件和 25 件验证边界变化。

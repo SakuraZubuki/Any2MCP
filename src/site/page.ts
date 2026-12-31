@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Browser, Page } from 'playwright-core'
 import { fetchDocument } from '../widget/page.js'
 
@@ -10,10 +11,12 @@ export async function withDocument<T>(
   browser: Browser,
   url: string,
   read: (page: Page) => Promise<T>,
+  checkDocument?: (digest: string) => void | Promise<void>,
 ) {
   const html = await fetchDocument(url).catch(() => {
     throw new SiteFailure('SITE_DOCUMENT')
   })
+  if (checkDocument) await checkDocument(createHash('sha256').update(html).digest('hex'))
   const context = await browser.newContext({
     javaScriptEnabled: false,
     offline: true,

@@ -53,6 +53,49 @@ try {
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  const demos = [
+    ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(
+      /^```json\n([\s\S]*?)\n```$/gm,
+    ),
+  ]
+    .map(([, json]) => JSON.parse(json))
+    .filter((x) => x.name === 'find_lane')
+  assert.equal(demos.length, 1)
+  await writeFile(join(temp, 'lane.json'), JSON.stringify(demos[0]))
+  await writeFile(join(temp, 'lanes.csv'), 'job,lane\nJ26,west\nJ48,east\nJ72,south\nJ98,north\n')
+  const laneScope = ['lane.json', '--source', 'routing=lanes.csv']
+  const plan = request('preview-adapt', ...laneScope)
+  assert.equal(plan.sources[0].format, 'csv')
+  const adapted = request(
+    'adapt',
+    ...laneScope,
+    '--pin',
+    plan.pin,
+    '--confirm-samples',
+    '--out',
+    'lanes',
+  )
+  assert.equal(adapted.verification.passed, 3)
+  assert.equal(adapted.adapt.pin, plan.pin)
+  const laneClient = new Client({ name: 'installed-adapt', version: pkg.version })
+  try {
+    const config = JSON.parse(await readFile(join(temp, 'lanes/mcp.json'), 'utf8')).mcpServers
+      .any2mcp
+    await laneClient.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await laneClient.listTools()).tools.map((t) => t.name),
+      ['find_lane'],
+    )
+    for (const [job, lane] of [
+      ['J98', 'north'],
+      ['J72', 'south'],
+    ]) {
+      const reply = await laneClient.callTool({ name: 'find_lane', arguments: { job } })
+      assert.deepEqual(reply.structuredContent, { lane })
+    }
+  } finally {
+    await laneClient.close()
+  }
   const lessonFile = join(root, 'examples/labels/lookup.json')
   const preview = request('preview-lesson', lessonFile)
   assert.equal(preview.observations.taskHoldout, 1)
@@ -967,6 +1010,7 @@ try {
         pythonChecked,
         wizardChecked,
         sheetChecked,
+        adapted: adapted.verification.passed,
         ...jsdocEvidence,
         pagedJson: true,
         openApiProjection: true,

@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>同一份示范，换一种来源 · Any2MCP</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --navy: #172546;
+        --muted: #526378;
+        --line: #d7dde6;
+        --lilac: #ececff;
+        --indigo: #5346b1;
+        --teal: #096c63;
+        --mint: #e3f5ef;
+        --paper: #fff;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: #f2f4f8;
+        color: var(--navy);
+        font:
+          15px/1.55 system-ui,
+          'PingFang SC',
+          sans-serif;
+      }
+      main {
+        max-width: 1232px;
+        padding: 22px 30px;
+        margin: auto;
+      }
+      header,
+      .bar,
+      .line,
+      .fieldrow,
+      .legend,
+      summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        background: linear-gradient(108deg, #152342, #292967 68%, #38367c);
+        padding: 21px 27px;
+        border-radius: 20px;
+        color: white;
+        isolation: isolate;
+        position: relative;
+        overflow: hidden;
+      }
+      header svg {
+        position: absolute;
+        right: 0;
+        top: 0;
+        height: 100%;
+        width: auto;
+        z-index: -1;
+      }
+      small {
+        font-weight: 650;
+        font-size: 12px;
+        letter-spacing: 1.1px;
+        color: var(--muted);
+      }
+      header small {
+        color: #ffd583;
+      }
+      h1,
+      h2,
+      p,
+      h3 {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(25px, 2.5vw, 32px);
+        letter-spacing: 0.5px;
+        margin: 4px 0;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      p {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      header p {
+        color: #dddef8;
+        font-size: 15px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        align-items: start;
+        gap: 18px;
+        margin-top: 18px;
+      }
+      section {
+        border: 1px solid #e0e4ec;
+        border-radius: 18px;
+        background: #fff;
+        padding: 22px;
+        box-shadow: 0 3px 9px #25396d05;
+        display: grid;
+        gap: 14px;
+      }
+      section + section {
+        margin-top: 16px;
+      }
+      b.step {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--indigo);
+        margin-right: 10px;
+      }
+      #files {
+        display: grid;
+        gap: 8px;
+        grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+      }
+      button,
+      input {
+        font: inherit;
+        border-radius: 9px;
+        color: inherit;
+      }
+      button {
+        border: 1px solid var(--line);
+        background: white;
+        cursor: pointer;
+        padding: 10px 14px;
+        font-weight: 650;
+      }
+      button:enabled:hover {
+        border-color: var(--indigo);
+        box-shadow: 0 1px 5px #36316f1f;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.53;
+      }
+      button.strong {
+        background: var(--indigo);
+        border-color: var(--indigo);
+        color: white;
+      }
+      button.strong:hover:enabled {
+        background: #4338a0;
+      }
+      #files button {
+        display: grid;
+        gap: 6px;
+        text-align: left;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+        padding: 10px 12px;
+      }
+      #files button small {
+        font-size: 12px;
+        letter-spacing: 0;
+      }
+      #files [aria-pressed='true'] {
+        background: var(--lilac);
+        border-color: var(--indigo);
+        color: #3c318f;
+        box-shadow: inset 0 0 0 1px var(--indigo);
+      }
+      #files button[data-done] small {
+        color: var(--teal);
+      }
+      input {
+        width: 100%;
+        padding: 7px 9px;
+        border: 1px solid #ccd4e1;
+        min-height: 36px;
+        background: white;
+      }
+      input[readonly] {
+        background: #f6f8fb;
+        border-color: transparent;
+      }
+      input:focus-visible,
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid #968df0;
+        outline-offset: 2px;
+      }
+      label {
+        overflow-wrap: anywhere;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      #name {
+        max-width: 190px;
+        margin-left: 6px;
+      }
+      .edit {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .edit button {
+        font-size: 13px;
+        padding: 5px 9px;
+        color: var(--indigo);
+      }
+      .grid {
+        display: grid;
+        gap: 6px;
+        align-items: center;
+      }
+      .grid > small {
+        letter-spacing: 0;
+        font-weight: 550;
+      }
+      .grid > div {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .grid > input:first-of-type,
+      .alias {
+        font-weight: 650;
+      }
+      .grid > .alias {
+        background: var(--lilac);
+        border-color: transparent;
+        color: #443d8a;
+      }
+      .grid > .hold,
+      .grid > input.hold:first-of-type {
+        background: #fff5df;
+        border-color: #eed9a4;
+        color: #765011;
+      }
+      .grid > .final {
+        color: #885409;
+        font-weight: 650;
+      }
+      code,
+      .alias,
+      #name {
+        font:
+          14px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      .tag {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--teal);
+        background: var(--mint);
+        padding: 4px 10px;
+        border-radius: 8px;
+      }
+      #next {
+        background: #f6f7fc;
+        border-radius: 14px;
+        padding: 17px;
+      }
+      #next ul {
+        display: grid;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        gap: 17px;
+      }
+      #next li {
+        display: grid;
+        gap: 4px;
+      }
+      #side {
+        gap: 16px;
+      }
+      details,
+      .panel {
+        border-radius: 12px;
+        background: #f3f5fa;
+        padding: 13px 15px;
+      }
+      .panel {
+        display: grid;
+        gap: 9px;
+      }
+      #diff {
+        color: var(--indigo);
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 14px;
+      }
+      summary::after {
+        content: '＋';
+      }
+      details[open] summary::after {
+        content: '－';
+      }
+      details code {
+        display: block;
+        margin: 10px 0;
+        color: #394380;
+        font-size: 12px;
+      }
+      #approval {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        cursor: pointer;
+      }
+      #approval input {
+        width: 18px;
+        min-width: 18px;
+        min-height: 18px;
+        margin: 2px 0;
+        accent-color: var(--indigo);
+      }
+      #done,
+      #gate {
+        display: grid;
+        gap: 13px;
+      }
+      #map {
+        display: grid;
+        gap: 6px;
+      }
+      #map .line {
+        background: #f4f6fa;
+        border-radius: 9px;
+        padding: 7px 12px;
+      }
+      #map code {
+        font-weight: 650;
+      }
+      #map span {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      #test {
+        border-top: 1px solid var(--line);
+        padding-top: 13px;
+        display: grid;
+        gap: 9px;
+      }
+      .fieldrow {
+        flex-wrap: nowrap;
+        gap: 8px;
+      }
+      .fieldrow button {
+        flex: none;
+      }
+      #answer {
+        background: var(--mint);
+        color: #045950;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+        padding: 12px 17px;
+        gap: 9px;
+        border-radius: 12px;
+      }
+      #answer strong {
+        display: block;
+        font-size: 22px;
+        font-weight: 640;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      #answer code {
+        white-space: pre-wrap;
+      }
+      #notice {
+        color: var(--indigo);
+        background: var(--lilac);
+        padding: 10px 13px;
+        border-radius: 9px;
+      }
+      #notice.error {
+        color: #9b321d;
+        background: #fff1eb;
+      }
+      #notice:empty,
+      #answer:empty {
+        display: none;
+      }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 16px;
+      }
+      @media (max-width: 1020px) {
+        main {
+          padding: 16px;
+        }
+        .layout {
+          gap: 12px;
+        }
+        section {
+          padding: 16px;
+        }
+        header svg {
+          right: -76px;
+        }
+      }
+      @media (max-width: 880px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        header svg {
+          opacity: 0.38;
+        }
+        header p {
+          max-width: 75%;
+        }
+      }
+      @media (max-width: 600px) {
+        header svg {
+          display: none;
+        }
+        header p {
+          max-width: none;
+        }
+        header {
+          padding: 18px;
+        }
+        main {
+          padding: 10px;
+        }
+        .grid {
+          gap: 4px;
+        }
+        .grid input {
+          padding: 5px 4px;
+          font-size: 13px;
+        }
+        .grid > small {
+          font-size: 11px;
+        }
+        #name {
+          max-width: 158px;
+        }
+        #files {
+          grid-template-columns: 1fr;
+        }
+        #files button {
+          display: flex;
+          justify-content: space-between;
+        }
+        #files small {
+          flex: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>ANY2MCP　/　离线学习台</small>
+          <h1 id="title">天文馆场次查询</h1>
+          <p id="subtitle">凭场次编号找出影厅和片长。换一份排期表，沿用同一套示范。</p>
+        </div>
+        <svg aria-hidden="true" viewBox="0 0 430 150" fill="none">
+          <defs>
+            <linearGradient id="planet" x2=".7" y2="1">
+              <stop stop-color="#ffedb8" />
+              <stop offset=".5" stop-color="#ffb676" />
+              <stop offset="1" stop-color="#db769b" />
+            </linearGradient>
+            <clipPath id="face"><circle r="53" /></clipPath>
+          </defs>
+          <g stroke="#dbd9ff" stroke-width=".8" opacity=".52">
+            <path d="M0 157Q190 -28 447 66M60 -9Q178 38 170 169M115 161Q295 51 454 124" />
+          </g>
+          <g transform="translate(260 75) rotate(-18)">
+            <ellipse rx="115" ry="20" stroke="#ffdc92" stroke-width="7" />
+            <circle r="53" fill="url(#planet)" />
+            <g clip-path="url(#face)" stroke="#ffe8bd" stroke-width="7" opacity=".44">
+              <path d="M-54 -33Q0 -14 60 -29 M-60 -8Q0 10 58 -6 M-54 30Q0 48 63 28" />
+            </g>
+            <path d="M-115 0a115 20 0 0 0 230 0" stroke="#ffe1a6" stroke-width="7" />
+            <ellipse rx="126" ry="26" stroke="#ffffff" opacity=".6" />
+          </g>
+          <g fill="#fff4cc">
+            <circle cx="111" cy="72" r="4" />
+            <circle cx="351" cy="116" r="5" />
+            <circle cx="158" cy="38" r="2.5" />
+            <circle cx="83" cy="25" r="1.8" />
+            <circle cx="183" cy="123" r="2.6" />
+            <circle cx="404" cy="59" r="2" />
+            <circle cx="51" cy="104" r="1.5" />
+            <path d="m74 113 2 8 7 2-7 2-2 8-2-8-7-2 7-2Zm314-37 2 8 7 2-7 2-2 8-2-8-7-2 7-2Z" />
+          </g>
+        </svg>
+      </header>
+      <div class="layout">
+        <div>
+          <section>
+            <div class="bar">
+              <h2><b class="step">01</b>选择一份来源</h2>
+              <span class="tag" id="progress"></span>
+            </div>
+            <div id="files" aria-label="本机文件"></div>
+            <p id="tip">三份表的列名与顺序各不相同。每次只读取选中的文件。</p>
+          </section>
+          <section>
+            <div class="bar">
+              <h2><b class="step">02</b>提供示范</h2>
+              <label
+                >工具名<input id="name" value="lookup_record" maxlength="63" spellcheck="false"
+              /></label>
+            </div>
+            <div class="grid" id="examples"></div>
+            <div class="edit" id="edit">
+              <button id="more">＋ 训练行</button><button id="less">－ 训练行</button
+              ><button id="add">＋ 输出列</button><button id="drop">－ 输出列</button>
+            </div>
+            <p id="explain">最后一行只用于验收。首次生成后示范锁定，便于比较不同来源。</p>
+          </section>
+        </div>
+        <section id="side">
+          <div class="bar">
+            <h2><b class="step">03</b><span id="stage">预览与确认</span></h2>
+            <span class="tag" id="state">等候预览</span>
+          </div>
+          <div id="next">
+            <ul>
+              <li>
+                <h3>先识别表格</h3>
+                <p>解析所选表格，显示文件类型、行列数和版本。此时不会试算示范或生成工具。</p>
+              </li>
+              <li>
+                <h3>确认后推断列</h3>
+                <p>用训练行匹配查找列和结果列，再让独立的 MCP 服务核对最后一行。</p>
+              </li>
+              <li>
+                <h3>用新输入复验</h3>
+                <p>每次试用都重新启动服务。你可以随时切回已生成的版本。</p>
+              </li>
+            </ul>
+          </div>
+          <div class="panel" id="identity" hidden>
+            <div class="bar">
+              <h3 id="format"></h3>
+              <span id="size"></span>
+            </div>
+            <p id="diff"></p>
+            <p id="version"></p>
+          </div>
+          <details id="audit" hidden>
+            <summary>核对完整摘要</summary>
+            <div id="hashes"></div>
+          </details>
+          <button id="preview" class="strong">预览所选来源　→</button>
+          <div id="gate" hidden>
+            <label id="approval"
+              ><input type="checkbox" id="approve" /><span id="scope"></span></label
+            ><button id="publish" class="strong">学习并生成 MCP</button>
+          </div>
+          <div id="done" hidden>
+            <div id="map"></div>
+            <p id="config"></p>
+            <div id="test">
+              <h3>换个输入试一试</h3>
+              <label id="prompt" for="query"></label>
+              <div class="fieldrow">
+                <input id="query" maxlength="256" autocomplete="off" /><button
+                  class="strong"
+                  id="call"
+                >
+                  启动并查询
+                </button>
+              </div>
+              <div id="answer" aria-live="polite"></div>
+            </div>
+          </div>
+          <p id="notice" role="status"></p>
+        </section>
+      </div>
+      <footer>仅限本机 · 每份配置只允许读取一份已确认的表 · 请勿输入敏感信息</footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      function node(tag, value) {
+        const el = document.createElement(tag)
+        el.textContent = value
+        return el
+      }
+      const saved = new Map()
+      let info,
+        fields,
+        rows,
+        selected = 0,
+        reviewed,
+        busy = false
+      function message(value = '', error = false) {
+        $('notice').textContent = value
+        $('notice').className = error ? 'error' : ''
+      }
+      function buttons() {
+        const locked = saved.size > 0
+        $('name').readOnly = locked
+        $('edit').hidden = locked
+        $('name').disabled = busy
+        for (const x of $('examples').querySelectorAll('input')) {
+          x.disabled = busy
+          x.readOnly = locked
+        }
+        for (const x of $('files').children) x.disabled = busy
+        $('more').disabled = busy || rows.length === 7
+        $('less').disabled = busy || rows.length === 3
+        $('add').disabled = busy || fields.length === 4
+        $('drop').disabled = busy || fields.length === 2
+        $('approve').disabled = busy
+        $('publish').disabled = busy || !reviewed || !$('approve').checked
+        $('preview').disabled =
+          busy || !$('name').value || [...fields, ...rows.flat()].some((x) => !x || x.trim() !== x)
+        $('query').disabled = busy
+        $('call').disabled = busy || !$('query').value.trim() || !saved.has(selected)
+      }
+      function grid() {
+        const box = $('examples')
+        box.replaceChildren()
+        const count = fields.length
+        box.style.gridTemplateColumns = '43px repeat(' + count + ', minmax(0,1fr))'
+        box.append(node('small', '用途'))
+        fields.forEach((_, i) => box.append(node('small', i ? '输出 ' + i : '输入')))
+        ;[fields, ...rows].forEach((cells, i) => {
+          const kind = i === 0 ? '字段' : i === rows.length ? '验收' : '训练 ' + i
+          const prefix = node('div', kind)
+          if (i === rows.length) prefix.className = 'final'
+          box.append(prefix)
+          cells.forEach((v, j) => {
+            const input = document.createElement('input')
+            input.value = v
+            input.maxLength = i ? 256 : 63
+            input.spellcheck = false
+            input.className = i === 0 ? 'alias' : i === rows.length ? 'hold' : ''
+            input.setAttribute('aria-label', kind + ' · ' + (j ? '输出 ' + j : '输入'))
+            input.oninput = () => {
+              cells[j] = input.value
+              reset()
+            }
+            box.append(input)
+          })
+        })
+      }
+      function sources() {
+        $('progress').textContent = saved.size + ' / ' + info.files.length + ' 已生成'
+        $('files').replaceChildren()
+        info.files.forEach((file, i) => {
+          const item = node('button', file)
+          item.setAttribute('aria-pressed', String(i === selected))
+          if (saved.has(i)) item.dataset.done = 'true'
+          item.append(
+            node('small', saved.has(i) ? '✓ 已生成' : i === selected ? '● 当前来源' : '切换到此表'),
+          )
+          item.onclick = () => {
+            if (selected !== i) {
+              selected = i
+              reset()
+            }
+          }
+          $('files').append(item)
+        })
+      }
+      function render() {
+        const ready = saved.get(selected),
+          view = ready || reviewed
+        $('next').hidden = !!view
+        $('preview').hidden = !!view
+        $('gate').hidden = !reviewed || !!ready
+        $('done').hidden = !ready
+        $('identity').hidden = !view
+        $('audit').hidden = !view
+        $('audit').open = false
+        $('state').textContent = ready
+          ? ready.passed + ' / ' + rows.length + ' 复验通过'
+          : view
+            ? '待确认'
+            : '等候预览'
+        $('stage').textContent = ready ? '学到的查找规则' : '预览与确认'
+        $('explain').textContent = saved.size
+          ? '示范已锁定。切换其他来源时会复用同一份输入和答案。'
+          : '最后一行只用于验收。首次生成后示范锁定，便于比较不同来源。'
+        if (view) {
+          $('format').textContent = view.format.toUpperCase() + ' · 单表查询'
+          $('size').textContent = view.count + ' 行 × ' + view.columns + ' 列'
+          const change = view.change
+          $('diff').textContent = change
+            ? change.beforeFormat.toUpperCase() +
+              ' → ' +
+              change.afterFormat.toUpperCase() +
+              '　示范相同，' +
+              (change.contentChanged ? '文件内容已变化' : '文件内容相同')
+            : '独立来源 · 只读'
+          $('version').textContent = '文件版本 ' + view.sourceDigest.slice(0, 12) + '…'
+          $('hashes').replaceChildren()
+          for (const [label, value] of [
+            ['示范', view.lessonDigest],
+            ['来源', view.sourceDigest],
+            ['审核', view.pin],
+            ['运行', view.runtimePin],
+          ])
+            if (value) $('hashes').append(node('small', label), node('code', value))
+          $('scope').textContent =
+            '允许用这 ' +
+            rows.length +
+            ' 行示范查询 ' +
+            info.files[selected] +
+            '，生成只读工具 ' +
+            $('name').value +
+            '。配置和审核记录将保存在本机。'
+        }
+        if (ready) {
+          $('map').replaceChildren()
+          fields.forEach((f, i) => {
+            const line = node('div', '')
+            line.className = 'line'
+            line.append(
+              node('code', f),
+              node('span', (i ? '读取第 ' : '查找第 ') + ready.positions[i] + ' 列'),
+            )
+            $('map').append(line)
+          })
+          $('config').textContent = '已保存 ' + ready.bundle + '/mcp.json'
+          $('prompt').textContent =
+            fields[0] + (info.demo ? '　可试 SKY-05 至 SKY-08' : '　填写一个新的查找值')
+          $('query').value = info.demo ? 'SKY-05' : ''
+        }
+        buttons()
+      }
+      function reset() {
+        reviewed = undefined
+        $('approve').checked = false
+        $('answer').replaceChildren()
+        message()
+        sources()
+        render()
+      }
+      async function perform(hint, run, done) {
+        if (busy) return
+        busy = true
+        buttons()
+        message(hint)
+        try {
+          const reply = await run()
+          if (reply.error) {
+            if (reviewed) reset()
+            message(reply.error, true)
+            return
+          }
+          message()
+          done(reply)
+        } catch {
+          if (reviewed) reset()
+          message('未能完成。请检查已授权的文件与示范。', true)
+        } finally {
+          busy = false
+          buttons()
+        }
+      }
+      $('preview').onclick = () =>
+        perform(
+          '正在检查文件和示范结构…',
+          () => window.train({ index: selected, name: $('name').value, fields, rows }),
+          (reply) => {
+            reviewed = reply
+            render()
+          },
+        )
+      $('approve').onchange = buttons
+      $('publish').onclick = () => {
+        if (!reviewed || !$('approve').checked) return
+        const pin = reviewed.pin
+        perform(
+          '正在匹配列并启动 MCP 复验…',
+          () => window.train({ index: selected, pin, approved: true }),
+          (reply) => {
+            saved.set(selected, reply)
+            reset()
+          },
+        )
+      }
+      $('call').onclick = () => {
+        $('answer').replaceChildren()
+        perform(
+          '正在启动独立服务并查询…',
+          () => window.ask({ index: selected, value: $('query').value }),
+          (reply) => {
+            for (const key of fields.slice(1)) {
+              const item = node('div', '')
+              item.append(node('code', key), node('strong', reply.result[key]))
+              $('answer').append(item)
+            }
+          },
+        )
+      }
+      $('query').oninput = () => {
+        $('answer').replaceChildren()
+        message()
+        buttons()
+      }
+      $('query').onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing) $('call').click()
+      }
+      $('name').oninput = reset
+      $('more').onclick = () => {
+        rows.splice(
+          -1,
+          0,
+          fields.map(() => ''),
+        )
+        grid()
+        reset()
+      }
+      $('less').onclick = () => {
+        rows.splice(-2, 1)
+        grid()
+        reset()
+      }
+      $('add').onclick = () => {
+        fields.push('')
+        rows.forEach((r) => r.push(''))
+        grid()
+        reset()
+      }
+      $('drop').onclick = () => {
+        fields.pop()
+        rows.forEach((r) => r.pop())
+        grid()
+        reset()
+      }
+      window.init = (data) => {
+        info = data
+        fields = data.fields
+        rows = data.rows
+        if (!data.demo) {
+          $('title').textContent = '用示范学习查表'
+          $('subtitle').textContent = '填入你熟悉的输入和答案，验证来源，再试用生成的只读工具。'
+          $('tip').textContent =
+            '每次只读取选中的文件。请使用唯一的查找值，确保每列训练值都至少有两种。'
+        } else if (info.files.length === 2)
+          $('tip').textContent = '本机缺少受支持的 SQLite 运行环境。可使用 CSV 与 XLSX。'
+        grid()
+        reset()
+      }
+    </script>
+  </body>
+</html>

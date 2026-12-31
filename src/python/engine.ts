@@ -57,6 +57,8 @@ const changed = () => new Error('PYTHON_CHANGED')
 const failure = () => new Error('PYTHON_EXECUTION')
 const modules = ['stdlib:calendar', 'stdlib:math', 'stdlib:unicodedata', 'stdlib:colorsys']
 
+export const isPythonLibrary = (id: string) => modules.includes(id)
+
 async function read(file: string, max: number) {
   const before = await lstat(file)
   if (!before.isFile() || before.size < 1 || before.size > max || before.mode & 2) throw failure()
@@ -108,7 +110,7 @@ async function interpreter() {
   throw new Error('PYTHON_UNAVAILABLE')
 }
 async function snapshot(path: string) {
-  if (modules.includes(path)) return { file: path, module: path.slice(7) }
+  if (isPythonLibrary(path)) return { file: path, module: path.slice(7) }
   try {
     if (typeof path !== 'string' || path.startsWith('stdlib:') || extname(path) !== '.py')
       throw failure()

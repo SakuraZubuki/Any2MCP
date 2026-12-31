@@ -6,6 +6,14 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 如何判断换了一种软件后是否仍能交付同一任务
+
+[W3C PROV-DM](https://www.w3.org/TR/prov-dm/) 将溯源信息组织为实体、活动、参与者及其关系。结合 [REA 的声明证据](rea.md)，我们把“观察到了哪个来源”“哪次试算选中了哪条路线”“哪份服务实际通过了什么验证”分别保存。`adapt.json` 只用于本地对照，不宣称实现完整 PROV 标准。旧记录不能自行批准新程序。
+
+[Python AST 文档](https://docs.python.org/3/library/ast.html)和 [Node.js VM 文档](https://nodejs.org/api/vm.html)帮助区分静态结构检查与执行。前者可读取函数和参数声明，后者的执行环境不能用作不可信代码的安全边界。故预览只检查受支持的程序结构和示例，执行需另行确认。两个真实程序库都接受了一条新的独立验收，另两次客户端调用再检查生成的组合。
+
+[MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)定义工具发现和调用中的名称、输入与结构化结果。[stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)给出由客户端拉起服务的方式。我们的[换源实验](adapt-demo.md)检查新客户端可见的操作名、参数、结果、拒绝和重启行为。三次验收使用完全相同的任务示范。它没有证明未覆盖输入的行为都相同。
+
 ### 让已有电子表格参与学习
 
 [微软的 SpreadsheetML 说明](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)区分公式 `f` 和上次计算的缓存 `v`。缓存可以省略。[XlsxWriter 的写入说明](https://xlsxwriter.readthedocs.io/working_with_formulas.html)指出，默认写入的零可以是占位值。这使“查表”和“复算”需要分开授权。旧的[数据集入口](xlsx.md)保留无公式约束；[计算模板](sheet.md)单独解析运算、提取依赖、记下缓存分歧，再使用新的示范检查列的含义。

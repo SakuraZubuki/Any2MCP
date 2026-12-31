@@ -108,10 +108,17 @@ function witness(plan: Wiring, values: (number | null)[]) {
   if (values.some((v) => v === null)) throw new Error('WASM_PROBE_FAILED')
   return hash(JSON.stringify([plan.exportName, plan.parameters, values]))
 }
-export async function learnWasm(file: string, name: string, examples: unknown) {
+export async function learnWasm(
+  file: string,
+  name: string,
+  examples: unknown,
+  expectedDigest?: string,
+) {
   if (!identifier.safeParse(name).success) throw new Error('WASM_NAME')
   const { training, heldOut, keys } = validateExamples(examples)
   const source = await snapshot(file)
+  if (expectedDigest !== undefined && source.sourceDigest !== expectedDigest)
+    throw new Error('WASM_CHANGED')
   const orders = permutations(keys)
   const plans = source.functions
     .filter((f) => f.arity === keys.length)

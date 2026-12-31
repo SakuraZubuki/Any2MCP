@@ -106,13 +106,26 @@ export function parseTableExamples(raw: unknown) {
 }
 
 export class Failure extends Error {}
-export async function render<T>(url: string, work: (page: Page) => Promise<T>) {
+export async function render<T>(
+  url: string,
+  work: (page: Page) => Promise<T>,
+  expectedDigest?: string,
+) {
   const { launch, ExecutionFailure } = await import('../browser.js')
   const browser = await launch().catch(() => {
     throw new ExecutionFailure('TABLE_BROWSER')
   })
   try {
-    return await withDocument(browser, url, work)
+    return await withDocument(
+      browser,
+      url,
+      work,
+      expectedDigest === undefined
+        ? undefined
+        : (digest) => {
+            if (digest !== expectedDigest) throw new Failure('TABLE_CHANGED')
+          },
+    )
   } catch (error) {
     throw new ExecutionFailure(error instanceof Failure ? error.message : 'TABLE_PAGE')
   } finally {
@@ -162,41 +175,46 @@ export function projectionTarget(url: string) {
 export async function inferProjection(
   url: string,
   { key, aliases, training }: Omit<ReturnType<typeof parseTableExamples>, 'heldOut'>,
+  expectedDigest?: string,
 ) {
   const { origin, path } = projectionTarget(url)
-  const selected = await render(origin + path, async (page) => {
-    let winner: { caption: string | null; columns: Column[]; projection: Projection } | undefined
-    for (const { caption, headings } of await tables(page)) {
-      if (headings.length <= aliases.length || sensitive(caption, headings)) continue
-      const result = await page.evaluate(inspectTable, { caption, headings, training })
-      if ('error' in result) continue
-      for (const candidate of result.candidates ?? []) {
-        const outputs = resolve(candidate.choices)
-        if (!outputs) continue
-        if (winner) throw new Failure('TABLE_AMBIGUOUS')
-        const positions = [candidate.key, ...outputs]
-        const columns = [key, ...aliases].map((alias, i) => ({
-          header: headings[positions[i]!]!,
-          alias,
-        }))
-        const evidence = {
-          training: training.length,
-          heldOut: 1 as const,
-          positions,
-          width: headings.length,
-          target: hash(origin + path),
-          schemaDigest: projectionSchema(caption, headings),
-        }
-        winner = {
-          caption,
-          columns,
-          projection: { ...evidence, binding: binding(caption, columns, evidence) },
+  const selected = await render(
+    origin + path,
+    async (page) => {
+      let winner: { caption: string | null; columns: Column[]; projection: Projection } | undefined
+      for (const { caption, headings } of await tables(page)) {
+        if (headings.length <= aliases.length || sensitive(caption, headings)) continue
+        const result = await page.evaluate(inspectTable, { caption, headings, training })
+        if ('error' in result) continue
+        for (const candidate of result.candidates ?? []) {
+          const outputs = resolve(candidate.choices)
+          if (!outputs) continue
+          if (winner) throw new Failure('TABLE_AMBIGUOUS')
+          const positions = [candidate.key, ...outputs]
+          const columns = [key, ...aliases].map((alias, i) => ({
+            header: headings[positions[i]!]!,
+            alias,
+          }))
+          const evidence = {
+            training: training.length,
+            heldOut: 1 as const,
+            positions,
+            width: headings.length,
+            target: hash(origin + path),
+            schemaDigest: projectionSchema(caption, headings),
+          }
+          winner = {
+            caption,
+            columns,
+            projection: { ...evidence, binding: binding(caption, columns, evidence) },
+          }
         }
       }
-    }
-    if (!winner) throw new Failure('TABLE_NO_MATCH')
-    return winner
-  })
+      if (!winner) throw new Failure('TABLE_NO_MATCH')
+      return winner
+    },
+    expectedDigest,
+  )
   return { origin, path, ...selected }
 }
 
@@ -205,6 +223,7 @@ export async function readProjection(
   path: string,
   c: TableContract,
   value: string,
+  expectedDigest?: string,
 ) {
   const { ExecutionFailure } = await import('../browser.js')
   const p = c.projection!
@@ -214,27 +233,31 @@ export async function readProjection(
     p.target !== hash(origin + path)
   )
     throw new ExecutionFailure('TABLE_TARGET')
-  return render(origin + path, async (page) => {
-    const sources = (await tables(page)).filter((t) => t.caption === c.caption)
-    const table = sources[0]
-    if (sources.length !== 1 || !table) throw new Failure('TABLE_DRIFT')
-    const { caption, headings } = table
-    if (
-      p.width !== headings.length ||
-      sensitive(caption, headings) ||
-      projectionSchema(caption, headings) !== p.schemaDigest ||
-      c.columns.some((col, i) => headings[p.positions[i]!] !== col.header)
-    )
-      throw new Failure('TABLE_DRIFT')
-    const result = await page.evaluate(inspectTable, {
-      caption,
-      headings,
-      key: c.columns[0]!.header,
-      value,
-      project: p.positions.slice(1),
-    })
-    if ('error' in result) throw new Failure(result.error)
-    if (!result.match) throw new Failure('TABLE_NOT_FOUND')
-    return Object.fromEntries(c.outputs.map((f, i) => [f.name, result.match![i]!]))
-  })
+  return render(
+    origin + path,
+    async (page) => {
+      const sources = (await tables(page)).filter((t) => t.caption === c.caption)
+      const table = sources[0]
+      if (sources.length !== 1 || !table) throw new Failure('TABLE_DRIFT')
+      const { caption, headings } = table
+      if (
+        p.width !== headings.length ||
+        sensitive(caption, headings) ||
+        projectionSchema(caption, headings) !== p.schemaDigest ||
+        c.columns.some((col, i) => headings[p.positions[i]!] !== col.header)
+      )
+        throw new Failure('TABLE_DRIFT')
+      const result = await page.evaluate(inspectTable, {
+        caption,
+        headings,
+        key: c.columns[0]!.header,
+        value,
+        project: p.positions.slice(1),
+      })
+      if ('error' in result) throw new Failure(result.error)
+      if (!result.match) throw new Failure('TABLE_NOT_FOUND')
+      return Object.fromEntries(c.outputs.map((f, i) => [f.name, result.match![i]!]))
+    },
+    expectedDigest,
+  )
 }

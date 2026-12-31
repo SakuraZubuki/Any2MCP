@@ -19,7 +19,7 @@ const text = z
   .min(1)
   .max(256)
   .refine((v) => v === v.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v))
-export { text as widgetText, key as widgetKey }
+export { text as widgetText, key as widgetKey, sensitive as sensitiveWidgetField }
 const output = z
   .string()
   .min(1)
@@ -183,10 +183,12 @@ async function session<T>(
   url: string,
   expected: WidgetContract | undefined,
   run: (s: Session) => Promise<T>,
+  expectedDigest = expected?.documentDigest,
 ) {
   const { launch } = await import('../browser.js')
   const html = await fetchDocument(url)
-  if (expected && expected.documentDigest !== hash(html)) throw new WidgetFailure('WIDGET_CHANGED')
+  if (expectedDigest !== undefined && expectedDigest !== hash(html))
+    throw new WidgetFailure('WIDGET_CHANGED')
   const browser = await launch()
   try {
     const doc = { url, html }
@@ -263,14 +265,22 @@ async function checked<T>(work: () => Promise<T>) {
   }
 }
 
-export function discoverWidget(url: string, options: { examples: unknown }) {
+export function discoverWidget(
+  url: string,
+  options: { examples: unknown; expectedDigest?: string },
+) {
   return checked(async () => {
     const target = new URL(url)
     const origin = localOrigin.parse(target.origin)
     const path = pathName.parse(target.pathname)
     if (url !== origin && url !== origin + path) throw new WidgetFailure('WIDGET_TARGET')
     const samples = parseExamples(options.examples)
-    const contract = await session(origin + path, undefined, (s) => infer(s, samples))
+    const contract = await session(
+      origin + path,
+      undefined,
+      (s) => infer(s, samples),
+      options.expectedDigest,
+    )
     return { origin, path, contract }
   })
 }

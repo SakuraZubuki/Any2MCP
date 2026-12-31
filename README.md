@@ -4,7 +4,28 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.25.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.26.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 用同一份示范换软件
+
+要查天文馆场次，给出几组“场次编号 → 影厅和片长”即可。把 CSV 换成 SQLite 或列顺序不同的 XLSX 后，仍然可以用 `lookup_record({"show":"SKY-05"})` 查到银河厅、48 分钟。每次换源都先核对来源，再独立验收。
+
+[统一入口](docs/adapt.md)使用 `preview-adapt` 识别来源，`adapt` 学习并发布。示范文件不需要填写提供方类型。可从下面三组例子开始，使用不存在的输出目录。
+
+```sh
+npm ci --ignore-scripts
+npm run adapt-desk -- --out .any2mcp/planetarium
+npm run adapt -- --out .any2mcp/rooms
+npm run adapt-libraries -- --out .any2mcp/words
+```
+
+| 场景 | 可以验证什么 | 额外环境 |
+| --- | --- | --- |
+| [天文馆中文工作台](docs/adapt-desk.md) | 一套示范匹配不同列，换源后再次试查，也可传入自己的表格 | Chrome，SQLite 支持取决于本地环境 |
+| [排练室报价](docs/adapt-demo.md) | 本机网页与 Python 协作，换为 CSV 和另一份程序后继续使用，再换成 XLSX | Chrome、Python 3 |
+| [两个真实程序库](docs/adapt.md#直接使用软件自带示例) | 从 Lodash 和 Inflection 各提取三条示例，学习执行顺序，再用新输入核对 | 仅仓库依赖 |
+
+目前统一入口支持指定格式的本地文件、受限计算程序和[本机网页](docs/adapt-web.md)。现有 API、编辑器和其他工具仍可通过下方专用入口学习。只授权可信且允许自动运行的来源。
 
 ## 把已有的计算表教给 MCP
 

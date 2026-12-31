@@ -204,13 +204,17 @@ export function describeTable(contract: TableContract) {
   )
 }
 
-export async function learnTableExamples(url: string, examples: unknown) {
+export async function learnTableExamples(url: string, examples: unknown, expectedDigest?: string) {
   const { key, aliases, training, heldOut } = parseTableExamples(examples)
-  const { origin, path, caption, columns, projection } = await inferProjection(url, {
-    key,
-    aliases,
-    training,
-  })
+  const { origin, path, caption, columns, projection } = await inferProjection(
+    url,
+    {
+      key,
+      aliases,
+      training,
+    },
+    expectedDigest,
+  )
   const parsed = tableContract.safeParse({
     provider: 'table',
     caption,
@@ -223,9 +227,17 @@ export async function learnTableExamples(url: string, examples: unknown) {
   const contract = parsed.data
   // Freeze the sole explanation before a fresh, independent lookup. Never
   // search again if the final example or the underlying page disagrees.
-  const observed = await runTable(origin, path, contract, heldOut.input).catch(() => {
-    throw new Error('TABLE_HOLDOUT_FAILED')
-  })
+  const observed = await runTable(origin, path, contract, heldOut.input, expectedDigest).catch(
+    (error) => {
+      if (
+        expectedDigest !== undefined &&
+        error instanceof Error &&
+        error.message === 'TABLE_CHANGED'
+      )
+        throw error
+      throw new Error('TABLE_HOLDOUT_FAILED')
+    },
+  )
   if (aliases.some((name) => observed[name] !== heldOut.output[name]))
     throw new Error('TABLE_HOLDOUT_FAILED')
   return { origin, path, contract }
@@ -266,6 +278,7 @@ export async function runTable(
   path: string,
   contract: TableContract,
   input: Record<string, string>,
+  expectedDigest?: string,
 ): Promise<Record<string, string>> {
   const { ExecutionFailure } = await import('../browser.js')
   const spec = tableContract.safeParse(contract)
@@ -275,7 +288,7 @@ export async function runTable(
   if (!parsed.success) throw new ExecutionFailure('TABLE_INPUT')
   const value = normalize(parsed.data[c.key]!)
   if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new ExecutionFailure('TABLE_INPUT')
-  if (c.projection) return readProjection(origin, path, c, value)
+  if (c.projection) return readProjection(origin, path, c, value, expectedDigest)
   const headings = c.headings ?? c.columns.map((i) => i.header)
   const key = headings[c.columns.findIndex((i) => i.alias === c.key)]!
   const filter = { key, caption: c.caption, headings, value }

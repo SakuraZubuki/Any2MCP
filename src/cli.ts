@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { previewAdapt, adapt } from './adapt/index.js'
 import { discover } from './discover/index.js'
 import { previewDiscovery } from './discover/graph/flow.js'
 import { exportProfiles } from './profiles.js'
@@ -87,6 +88,40 @@ const program = new Command()
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]
+const adaptation = (name: string) =>
+  program
+    .command(name + ' <lesson>')
+    .requiredOption(
+      '--source <id=location>',
+      'approved local file or loopback page (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--candidate <id.method>',
+      'approved Python or documented JavaScript function (repeatable)',
+      add,
+      [],
+    )
+    .option('--confirm-read', 'read the named anonymous loopback pages')
+    .option(
+      '--previous <adapt.json>',
+      'require the same demonstrations and compare a previous receipt',
+    )
+adaptation('preview-adapt')
+  .description('Identify source types and review evidence without running supplied programs.')
+  .action(async (file, o) => {
+    console.log(JSON.stringify(await previewAdapt(file, o), null, 2))
+  })
+adaptation('adapt')
+  .description('Learn the reviewed sources, compose a task and publish a verified MCP bundle.')
+  .requiredOption('--pin <digest>', 'review pin returned by preview-adapt')
+  .requiredOption('--out <directory>', 'new output directory')
+  .option('--confirm-samples', 'run the examples through approved sources and verify over MCP')
+  .option('--confirm-run', 'run the reviewed local computations or interactive pages')
+  .action(async (file, o) => {
+    console.log(JSON.stringify(await adapt(file, o), null, 2))
+  })
 async function reviewedExamples(file: string) {
   const info = await lstat(file)
   if (!info.isFile() || info.size > 512 * 1024) throw new Error('INVALID_EXAMPLES_FILE')

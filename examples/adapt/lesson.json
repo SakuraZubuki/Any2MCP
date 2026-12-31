@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "room_quote",
+  "maxSteps": 2,
+  "maxCalls": 96,
+  "sources": [
+    {
+      "name": "calculator",
+      "from": ["tariffs.included", "input.minutes", "tariffs.unit"],
+      "examples": [
+        {
+          "input": { "unit": "255", "included": "13", "duration": "43" },
+          "output": { "blocks": "1", "cents": "255" }
+        },
+        {
+          "input": { "unit": "345", "included": "9", "duration": "87" },
+          "output": { "blocks": "3", "cents": "1035" }
+        },
+        {
+          "input": { "unit": "470", "included": "22", "duration": "152" },
+          "output": { "blocks": "5", "cents": "2350" }
+        },
+        {
+          "input": { "unit": "225", "included": "7", "duration": "97" },
+          "output": { "blocks": "3", "cents": "675" }
+        }
+      ]
+    },
+    {
+      "name": "tariffs",
+      "from": ["input.room"],
+      "examples": [
+        { "input": { "studio": "R-01" }, "output": { "unit": "375", "included": "15" } },
+        { "input": { "studio": "R-02" }, "output": { "unit": "240", "included": "5" } },
+        { "input": { "studio": "R-03" }, "output": { "unit": "560", "included": "0" } }
+      ]
+    }
+  ],
+  "examples": [
+    { "input": { "room": "R-04", "minutes": "46" }, "output": { "blocks": "2", "cents": "960" } },
+    { "input": { "room": "R-05", "minutes": "91" }, "output": { "blocks": "3", "cents": "975" } },
+    { "input": { "room": "R-06", "minutes": "64" }, "output": { "blocks": "2", "cents": "420" } }
+  ]
+}

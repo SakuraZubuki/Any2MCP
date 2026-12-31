@@ -74,9 +74,13 @@ function collect(source: string, sourceDigest: string) {
   }
 }
 
-export async function inspectJsdoc(file: string, show = false) {
+export async function documentedExamples(file: string) {
   const { source, grant } = await snapshot(file)
-  const report = collect(source, grant.sourceDigest)
+  return collect(source, grant.sourceDigest)
+}
+
+export async function inspectJsdoc(file: string, show = false) {
+  const report = await documentedExamples(file)
   if (show) return report
   return { ...report, groups: report.groups.map(({ rows: _, ...g }) => g) }
 }

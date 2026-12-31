@@ -23,7 +23,7 @@ async function session<T>(
   try {
     const html = await fetchDocument(url)
     const digest = createHash('sha256').update(html).digest('hex')
-    if (expected && expected !== digest) throw new WidgetFailure('WIZARD_CHANGED')
+    if (expected !== undefined && expected !== digest) throw new WidgetFailure('WIZARD_CHANGED')
     const browser = await launch()
     try {
       const deadline = performance.now() + 90000
@@ -69,7 +69,7 @@ async function session<T>(
 }
 
 // Validate all declarations and training sets before any source in a batch runs.
-export function prepareWizard(url: string, raw: unknown) {
+export function prepareWizard(url: string, raw: unknown, expectedDigest?: string) {
   let origin: string, path: string
   try {
     const target = new URL(url)
@@ -95,7 +95,7 @@ export function prepareWizard(url: string, raw: unknown) {
     }
   })()
   return () =>
-    session(origin + path, undefined, async (documentDigest, replay) => {
+    session(origin + path, expectedDigest, async (documentDigest, replay) => {
       const initial = await replay([], {})
       if (!initial || !initial.buttons) throw new WidgetFailure('WIZARD_LAYOUT')
       const route = await search(initial, samples, replay)
@@ -112,8 +112,8 @@ export function prepareWizard(url: string, raw: unknown) {
     })
 }
 
-export async function discoverWizard(url: string, raw: unknown) {
-  return prepareWizard(url, raw)()
+export async function discoverWizard(url: string, raw: unknown, expectedDigest?: string) {
+  return prepareWizard(url, raw, expectedDigest)()
 }
 
 export async function runWizard(
