@@ -110,6 +110,7 @@ input.reserved ────────────────────► d
 | `catalog` | 从 `--tools` 清单目录按名称选择任一受支持的只读操作，包括已经学习的桌面编辑器、表格、命令行及接口工具 | 按提供方传入独立的 `--allow-*`，即使只是用于搜索也需要授权 |
 | `table` | `url` 与 `examples` 形式的[静态网页查询示范](table-examples.md)。从三组以上示范推断表和输出字段 | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `json` | `url` 与内嵌的 [JSON 查询示例对象](json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
+| `wizard` | `url` 与 `examples`，含 2 至 6 组训练和 1 至 3 组[多步页面复验示例](wizard.md) | 精确的 `--allow-origin` 和 `--confirm-wizard` |
 | `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |
 | `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](spec.md)，名称须匹配编译结果。按键读取列表时显式给出 [`lookupKey`](spec-lookup.md) | 精确的 `--allow-origin` |
 | `rpc` | `url`、`operation`、`document` 形式的 [OpenRPC JSON 对象](rpc.md)，见[馆藏示例](../examples/rpc/project.mjs) | `--allow-origin` 与每个 `--allow-rpc 工具名`，须预先核实服务只读 |

@@ -8,6 +8,7 @@ import { importGraphql } from '../graphql/index.js'
 import { importSpec, importSpecLookup } from '../spec/index.js'
 import { learnJson } from '../json/index.js'
 import { learnTableExamples } from '../table/index.js'
+import { prepareWizard } from '../wizard/index.js'
 import { discoverWidget } from '../widget/index.js'
 import { maxCandidates, type Project } from './project.js'
 
@@ -20,6 +21,7 @@ export type Grants = Policy & {
   confirmSamples?: boolean
   keepExamples?: boolean
   recorded?: boolean
+  confirmWizard?: boolean
   confirmWidget?: boolean
   confirmRead?: boolean
   confirmRpcRebind?: boolean
@@ -85,6 +87,12 @@ export async function prepareSources(
     }
     const origin = source.kind === 'spec' ? source.origin : new URL(source.url).origin
     if (!policy.allowOrigin.includes(origin)) throw new Error('GENERATE_ORIGIN_REQUIRED')
+    if (source.kind === 'wizard') {
+      if (!policy.confirmWizard) throw new Error('GENERATE_CONFIRM_WIZARD')
+      const learn = prepareWizard(source.url, source.examples)
+      pending.set(source.name, async () => learned({ name: source.name, ...(await learn()) }))
+      continue
+    }
     if (source.kind === 'widget' && !policy.confirmWidget)
       throw new Error('GENERATE_CONFIRM_WIDGET')
     if ((source.kind === 'json' || source.kind === 'table') && !policy.confirmRead)

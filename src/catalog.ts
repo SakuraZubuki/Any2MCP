@@ -87,6 +87,7 @@ export function access(tool: Capability) {
     case 'journey':
     case 'form':
     case 'flow':
+    case 'wizard':
     case 'widget':
     case 'graphql':
     case 'spec':

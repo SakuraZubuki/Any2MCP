@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>格间 · 定格片长计算器</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #f8f4e6;
+      background: #1e2432;
+      font:
+        17px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      margin: auto;
+      padding: 26px;
+      width: min(100%, 500px);
+    }
+    header,
+    .pair,
+    .status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+    small {
+      font-size: 14px;
+      color: #c2c8d5;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+    .film {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      margin: 22px 0;
+      background: #111621;
+      border-radius: 6px;
+      padding: 15px 6px;
+      position: relative;
+    }
+    .film:after,
+    .film:before {
+      content: '';
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      height: 6px;
+      background: repeating-linear-gradient(to right, #6e778a 0 9px, transparent 9px 20px);
+    }
+    .film:before {
+      top: 5px;
+    }
+    .film:after {
+      bottom: 5px;
+    }
+    .film i {
+      display: block;
+      height: 72px;
+      background: #ffd56b;
+      position: relative;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .film i:before {
+      position: absolute;
+      content: '';
+      width: 24px;
+      height: 24px;
+      background: #ec5a37;
+      border-radius: 50%;
+      top: var(--y);
+      left: calc(50% - 12px);
+    }
+    .film i:after {
+      position: absolute;
+      content: '';
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 13px;
+      background: #236660;
+    }
+    .film i:nth-child(1),
+    .film i:nth-child(5) {
+      --y: 35px;
+    }
+    .film i:nth-child(2),
+    .film i:nth-child(4) {
+      --y: 13px;
+    }
+    .film i:nth-child(3) {
+      --y: 4px;
+    }
+    h1 {
+      font-size: 25px;
+      margin: 0;
+    }
+    #phase {
+      color: #ffd56b;
+      font:
+        700 15px ui-monospace,
+        Menlo,
+        monospace;
+    }
+    p {
+      color: #c2c8d5;
+      margin: 6px 0 18px;
+      font-size: 15px;
+    }
+    label {
+      display: block;
+      font-size: 15px;
+      color: #fbdf9d;
+      margin-bottom: 6px;
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      border: 1px solid #606a80;
+      border-radius: 9px;
+      min-width: 0;
+      padding: 12px;
+      width: 100%;
+      background: #31394c;
+      color: white;
+    }
+    input,
+    select {
+      font:
+        600 20px ui-monospace,
+        Menlo,
+        monospace;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    button:hover,
+    button:focus-visible {
+      background: #484f64;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #ffd56b;
+      outline-offset: 1px;
+    }
+    button:focus {
+      background: #ffd56b;
+      color: #241e22;
+      border-color: #ffd56b;
+    }
+    button:focus:hover {
+      background: #ffeaaf;
+    }
+    .pair {
+      margin-top: 19px;
+    }
+    .pair div {
+      flex: 1;
+      min-width: 0;
+      background: #31394c;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    output {
+      display: block;
+      font:
+        650 clamp(19px, 6vw, 31px)/1.4 ui-monospace,
+        Menlo,
+        monospace;
+      color: #ffde8a;
+      overflow-wrap: anywhere;
+    }
+    @media (max-width: 400px) {
+      main {
+        padding: 15px;
+      }
+      .pair {
+        gap: 8px;
+      }
+      button {
+        font-size: 14px;
+        padding: 10px 5px;
+      }
+      .film i {
+        height: 62px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <header>格间 <small>定格片长计算器</small></header>
+      <div class="film" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="screen"></div>
+    </main>
+    <script>
+      const screenArea = document.getElementById('screen')
+      function el(tag, text, cls) {
+        const element = document.createElement(tag)
+        if (text !== undefined) element.textContent = text
+        if (cls) element.className = cls
+        return element
+      }
+      function show(index, title, hint) {
+        const header = el('div', undefined, 'status')
+        const phase = el('span', index)
+        phase.id = 'phase'
+        header.append(el('h1', title), phase)
+        screenArea.replaceChildren(header, el('p', hint))
+      }
+      function actions(label, control, buttons) {
+        control.id = 'setting'
+        const caption = el('label', label)
+        caption.htmlFor = control.id
+        const pair = el('div', undefined, 'pair')
+        for (const [text, action] of buttons) {
+          const button = el('button', text)
+          button.type = 'button'
+          button.onclick = () => {
+            if (control.reportValidity()) action(Number(control.value))
+          }
+          pair.append(button)
+        }
+        screenArea.append(caption, control, pair)
+      }
+      function pictureCount() {
+        show('01 / 02', '画面数量', '每张原画放映一帧或连续两帧。')
+        const input = el('input')
+        input.type = 'number'
+        input.min = '1'
+        input.max = '9999'
+        input.required = true
+        actions('原画张数', input, [
+          ['单帧曝光', (n) => speed(n)],
+          ['双帧曝光', (n) => speed(2 * n)],
+        ])
+      }
+      function speed(frames) {
+        show('02 / 02', '放映设置', '确定每秒帧数，再选择是否追加两秒片尾。')
+        const select = el('select')
+        for (const fps of [12, 24, 30]) select.add(new Option(fps + ' fps', String(fps)))
+        actions('放映帧率', select, [
+          ['保留原长', (fps) => finish(frames, fps)],
+          ['追加片尾', (fps) => finish(frames + 2 * fps, fps)],
+        ])
+      }
+      function finish(frames, fps) {
+        show('完成', '片长清单', '片长取最接近的整数毫秒。')
+        const pair = el('div', undefined, 'pair')
+        for (const [title, value] of [
+          ['总帧数', frames],
+          ['片长（毫秒）', Math.round((frames * 1000) / fps)],
+        ]) {
+          const box = el('div')
+          const output = el('output', String(value))
+          output.setAttribute('aria-label', title)
+          box.append(el('small', title), output)
+          pair.append(box)
+        }
+        screenArea.append(pair)
+      }
+      pictureCount()
+    </script>
+  </body>
+</html>

@@ -273,6 +273,16 @@ function details(tool: Capability | undefined): Detail {
       d['evidence.candidates'] = c.candidates
       d['evidence.demonstrations'] = c.training + c.heldOut
       break
+    case 'wizard':
+      d['ui.documentDigest'] = c.documentDigest
+      d['ui.layoutDigest'] = digest([...c.steps.map((s) => s.digest), c.terminal.digest])
+      d['ui.routeDigest'] = digest([
+        c.steps.map(({ fields, button }) => [fields, button]),
+        c.terminal.output,
+      ])
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
     case 'widget':
       d['ui.documentDigest'] = c.documentDigest
       d['ui.layoutDigest'] = c.layoutDigest

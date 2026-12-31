@@ -5,6 +5,7 @@ import { decimal } from '../units/engine.js'
 import { accepts as pythonAccepts } from '../python/contract.js'
 import { digest } from '../raster/collection.js'
 import { wasmInteger } from '../wasm/index.js'
+import { wizardText } from '../wizard/contract.js'
 import { widgetText } from '../widget/index.js'
 
 type Domain = (key: string, value: string) => boolean
@@ -27,6 +28,8 @@ export function inputDomain(contract: Contract): Domain | undefined {
     }
     case 'wasm':
       return (_, v) => wasmInteger.safeParse(v).success
+    case 'wizard':
+      return (_, v) => wizardText.safeParse(v).success
     case 'widget':
       return (_, v) => widgetText.safeParse(v).success
     case 'rpc':

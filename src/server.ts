@@ -24,6 +24,7 @@ import { runNative, describeNative, type NativeSource } from './native/index.js'
 import { describeVim, runVim } from './vim/index.js'
 import { describeEditor, runEditor } from './editor/index.js'
 import { describeGraphql, runGraphql } from './graphql/index.js'
+import { runWizard } from './wizard/index.js'
 import { describeWidget, runWidget } from './widget/index.js'
 import { describeSpec, runSpec } from './spec/index.js'
 import { describeJson, runJson } from './json/index.js'
@@ -174,6 +175,13 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runGraphql(tool.origin + tool.path, spec, input),
         failure: 'GRAPHQL_FAILED: check the approved query and local response.',
+      }
+    case 'wizard':
+      return {
+        description: `Replay a verified ${spec.steps.length}-step local calculation, checked on ${spec.heldOut} held-out inputs.`,
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runWizard(tool.origin, tool.path, spec, input),
+        failure: 'WIZARD_FAILED: check the approved document, steps and input.',
       }
     case 'widget':
       return {

@@ -75,6 +75,7 @@ const source = z.discriminatedUnion('kind', [
     examples: z.json(),
   }),
   z.strictObject({ ...base, kind: z.literal('catalog') }),
+  z.strictObject({ ...base, kind: z.literal('wizard'), url: endpoint, examples: z.json() }),
   z.strictObject({ ...base, kind: z.literal('widget'), url: endpoint, examples: z.json() }),
   z.strictObject({ ...base, kind: z.literal('table'), url: endpoint, examples: z.json() }),
   z.strictObject({ ...base, kind: z.literal('json'), url: endpoint, examples: z.json() }),

@@ -23,6 +23,7 @@ import { specContract, isSpecIdentity } from './spec/index.js'
 import { vimContract, isVimIdentity } from './vim/index.js'
 import { editorContract, isEditorIdentity } from './editor/index.js'
 import { graphqlContract, isGraphqlIdentity } from './graphql/index.js'
+import { wizardContract } from './wizard/contract.js'
 import { widgetContract } from './widget/index.js'
 import { jsonContract } from './json/contract.js'
 import { searchContract } from './search/index.js'
@@ -95,6 +96,7 @@ export const contract = z.discriminatedUnion('provider', [
   nativeContract,
   vimContract,
   editorContract,
+  wizardContract,
   widgetContract,
   graphqlContract,
   query,
@@ -120,6 +122,7 @@ const sources = {
   dataset: 'observed-dataset',
   editor: 'observed-editor',
   graphql: 'compiled-query',
+  wizard: 'observed-wizard',
   widget: 'observed-widget',
   native: 'observed-appkit',
   spec: 'compiled-get',
@@ -157,6 +160,8 @@ const limits = {
     'Selected a built-in transformation on temporary plaintext documents in a dedicated VS Code test instance. Availability depends on the installed build.',
   graphql:
     'Static local schema and fixed query. A schema cannot guarantee that a resolver is free of side effects. Use a trusted test endpoint.',
+  wizard:
+    'Inferred a bounded sequence from examples on an approved offline local calculator. Only observed controls and held-out inputs were checked. Review all possible actions before learning.',
   widget:
     'Control route inferred on a trusted self-contained local page. A new document or layout requires review.',
   native:
@@ -211,6 +216,7 @@ const model = z.strictObject({
       'observed-vim',
       'observed-editor',
       'compiled-query',
+      'observed-wizard',
       'observed-widget',
       'observed-submit',
       'verified-office',

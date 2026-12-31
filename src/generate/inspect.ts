@@ -196,6 +196,8 @@ export function compatible(old: Capability, fresh: Capability, confirmRpcRebind 
     )
   if (a.provider === 'graphql' && b.provider === 'graphql')
     return a.operation === b.operation && same(a.parameters, b.parameters)
+  if (a.provider === 'wizard' && b.provider === 'wizard')
+    return same(a.steps, b.steps) && same(a.terminal, b.terminal)
   return a.provider === 'widget'
 }
 

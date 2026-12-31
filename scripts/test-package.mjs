@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { writeWorkbook as writeODS } from '../examples/ods/workbook.mjs'
 import { writeWorkbook } from '../examples/xlsx/workbook.mjs'
 import { fixtures } from '../examples/raster/fixtures.mjs'
+import { fixture as printWizard } from '../examples/wizard/app.mjs'
 import { warehouse } from '../examples/json/warehouse.mjs'
 import { catalogue } from '../examples/spec/catalogue.mjs'
 import { execFile, execFileSync } from 'node:child_process'
@@ -274,6 +275,51 @@ try {
       pythonChecked = true
     } finally {
       await consumer.close()
+    }
+  }
+  let wizardChecked = false
+  if (process.env.ANY2MCP_WIZARD_TEST === '1') {
+    const print = await printWizard()
+    const client = new Client({ name: 'installed-wizard', version: pkg.version })
+    try {
+      const report = await runAsync(
+        'learn-wizard',
+        print.url,
+        '--tools',
+        'printing',
+        '--name',
+        'quote',
+        '--examples',
+        join(root, 'examples/wizard/lesson.json'),
+        '--confirm-wizard',
+      )
+      assert.deepEqual(report.survivors, [2, 1, 1])
+      assert.equal(report.output, 1)
+      assert.equal(report.candidates, 8)
+      const config = request(
+        'config',
+        '--tools',
+        'printing',
+        '--allow-origin',
+        print.origin,
+        '--only',
+        'quote',
+      ).mcpServers.any2mcp
+      await client.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+      assert.deepEqual(
+        (await client.listTools()).tools.map((t) => t.name),
+        ['quote'],
+      )
+      const response = await client.callTool({
+        name: 'quote',
+        arguments: { paper: 'Plain', pages: '25', copies: '8' },
+      })
+      assert.deepEqual(response.structuredContent, { result: '984' })
+      assert.deepEqual(print.audit, { reads: 2, unexpected: 0 })
+      wizardChecked = true
+    } finally {
+      await client.close()
+      await print.close()
     }
   }
   const app = await warehouse()
@@ -783,6 +829,7 @@ try {
         roles,
         imageChecked,
         pythonChecked,
+        wizardChecked,
         pagedJson: true,
         openApiProjection: true,
         verifiedTools: kit.total,

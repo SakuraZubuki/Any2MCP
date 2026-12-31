@@ -1,0 +1,8 @@
+{
+  "training": [
+    { "input": { "copies": "3", "pages": "3", "paper": "Plain" }, "expected": "171" },
+    { "input": { "copies": "2", "pages": "8", "paper": "Satin" }, "expected": "162" },
+    { "input": { "copies": "4", "pages": "11", "paper": "Heavy" }, "expected": "468" }
+  ],
+  "heldOut": [{ "input": { "copies": "5", "pages": "9", "paper": "Satin" }, "expected": "450" }]
+}

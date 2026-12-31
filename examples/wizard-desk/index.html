@@ -1,0 +1,955 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>多步教学 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --ink: #222b3b;
+      --faint: #535d6b;
+      --line: #dfdfdd;
+      --ok: #11685c;
+      --mint: #e1f3ed;
+      --amber: #9b4a1c;
+      --cream: #fff0d5;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      background: #f6f5f0;
+      color: var(--ink);
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    main {
+      width: min(1160px, 94vw);
+      margin: auto;
+      padding-bottom: 26px;
+    }
+    header,
+    .bar,
+    .actions,
+    .line,
+    .brand,
+    .scope,
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .bar,
+    .actions {
+      justify-content: space-between;
+    }
+    .bar,
+    .actions,
+    .line,
+    .stats {
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #d6d7d5;
+      padding: 17px 0;
+    }
+    .brand {
+      font-size: 18px;
+      letter-spacing: -0.4px;
+      font-weight: 760;
+    }
+    .logo {
+      background: var(--ink);
+      border-radius: 7px;
+      display: inline-grid;
+      grid-template-columns: repeat(3, 6px);
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      width: 34px;
+      height: 28px;
+    }
+    .logo i {
+      background: #ffd56b;
+      height: 12px;
+      border-radius: 2px;
+    }
+    .logo i:nth-child(2) {
+      height: 18px;
+    }
+    .brand span {
+      border-left: 1px solid #c4c6c4;
+      padding-left: 12px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--faint);
+    }
+    header small {
+      font-weight: 650;
+      color: var(--ok);
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3vw, 33px);
+      line-height: 1.3;
+      letter-spacing: -0.6px;
+      margin: 21px 0 7px;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.3px;
+    }
+    h3 {
+      font-size: 16px;
+    }
+    p,
+    small,
+    .status {
+      color: var(--faint);
+    }
+    small {
+      font-size: 13px;
+    }
+    code,
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    fieldset {
+      border: 0;
+      padding: 0;
+      margin: 0;
+      min-width: 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 37fr) minmax(0, 63fr);
+      align-items: start;
+      gap: 18px;
+      margin-top: 20px;
+    }
+    .stack {
+      display: grid;
+      gap: 15px;
+      min-width: 0;
+    }
+    section,
+    aside,
+    article {
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      padding: 21px;
+      background: white;
+      box-shadow: 0 3px 8px #36433907;
+      min-width: 0;
+    }
+    .bar {
+      margin-bottom: 8px;
+    }
+    .tag,
+    .mark {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #ebeef4;
+      color: #3a475d;
+      font-size: 13px;
+      font-weight: 620;
+      white-space: nowrap;
+    }
+    .success {
+      background: var(--mint);
+      color: var(--ok);
+    }
+    .note,
+    .status {
+      font-size: 14px;
+    }
+    #studio {
+      background: #1e2432;
+      border: none;
+    }
+    #studio h2 {
+      color: white;
+    }
+    #studio small {
+      color: #ffd56b;
+      font: 600 12px/1.4 var(--mono);
+      letter-spacing: 1px;
+    }
+    #studio p {
+      color: #d7d9e0;
+      font-size: 14px;
+    }
+    .film {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      margin: 22px 0;
+      background: #111621;
+      border-radius: 6px;
+      padding: 15px 6px;
+      position: relative;
+    }
+    .film:after,
+    .film:before {
+      content: '';
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      height: 6px;
+      background: repeating-linear-gradient(to right, #6e778a 0 9px, transparent 9px 20px);
+    }
+    .film:before {
+      top: 5px;
+    }
+    .film:after {
+      bottom: 5px;
+    }
+    .film i {
+      display: block;
+      height: 72px;
+      background: #ffd56b;
+      position: relative;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .film i:before {
+      position: absolute;
+      content: '';
+      width: 24px;
+      height: 24px;
+      background: #ec5a37;
+      border-radius: 50%;
+      top: var(--y);
+      left: calc(50% - 12px);
+    }
+    .film i:after {
+      position: absolute;
+      content: '';
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 13px;
+      background: #236660;
+    }
+    .film i:nth-child(1),
+    .film i:nth-child(5) {
+      --y: 35px;
+    }
+    .film i:nth-child(2),
+    .film i:nth-child(4) {
+      --y: 13px;
+    }
+    .film i:nth-child(3) {
+      --y: 4px;
+    }
+    #url {
+      display: block;
+      padding: 9px 11px;
+      font-size: 13px;
+      background: #f3f4f6;
+      border-radius: 7px;
+      margin: 10px 0;
+    }
+    ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      color: var(--faint);
+      font-size: 14px;
+    }
+    li + li {
+      margin-top: 6px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid #bfc8d2;
+      padding: 8px 10px;
+      min-width: 0;
+      max-width: 100%;
+      border-radius: 8px;
+    }
+    input:not([type='checkbox']) {
+      font: 15px/1.55 var(--mono);
+    }
+    input[type='checkbox'] {
+      flex: none;
+      accent-color: var(--ok);
+      margin: 2px 0 0;
+      width: 18px;
+      height: 18px;
+    }
+    button,
+    select,
+    summary,
+    .scope,
+    input[type='checkbox'] {
+      cursor: pointer;
+    }
+    button {
+      color: #30405b;
+      font-weight: 650;
+      font-size: 14px;
+      padding: 7px 13px;
+    }
+    button:not(:disabled):hover {
+      background: #f1f4f7;
+    }
+    button:disabled {
+      opacity: 0.54;
+      cursor: default;
+    }
+    button.primary {
+      background: #1e3f40;
+      color: white;
+      border: 0;
+      padding: 12px 17px;
+      min-width: 145px;
+      font-size: 15px;
+    }
+    button.primary:not(:disabled):hover {
+      background: #11685c;
+    }
+    :focus-visible {
+      outline: 3px solid #df8c18;
+      outline-offset: 2px;
+    }
+    #setup {
+      margin: 14px 0;
+    }
+    #setup label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--faint);
+      font-size: 14px;
+      min-width: 0;
+    }
+    #setup input {
+      max-width: 200px;
+    }
+    #setup label:first-child {
+      flex: 1 1 160px;
+    }
+    #sheet {
+      overflow-x: auto;
+      padding: 3px;
+    }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      min-width: var(--minimum);
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th,
+    td {
+      padding: 4px;
+      text-align: center;
+      color: var(--faint);
+      font-weight: 500;
+    }
+    th:first-child,
+    td:first-child {
+      width: 66px;
+      text-align: left;
+    }
+    th:first-child {
+      vertical-align: bottom;
+      padding-bottom: 14px;
+    }
+    th input,
+    td input {
+      width: 100%;
+      text-align: center;
+      color: var(--ink);
+    }
+    th input,
+    .outname {
+      display: block;
+      margin-top: 6px;
+      background: #e9edf4;
+      font: 600 14px/1.65 var(--mono) !important;
+      border: 1px solid transparent;
+      padding: 8px;
+      border-radius: 8px;
+    }
+    .outname {
+      background: var(--mint);
+      color: var(--ok);
+    }
+    td:last-child input {
+      border-color: #b5d7c9;
+      background: #f4fbf9;
+    }
+    tbody tr:last-child {
+      background: #fff4dc;
+    }
+    tbody tr:last-child td:first-child {
+      color: var(--amber);
+      font-weight: 650;
+    }
+    #controls {
+      margin: 13px 0 17px;
+    }
+    .scope {
+      padding: 12px;
+      border-radius: 10px;
+      background: #f1f4f6;
+      align-items: flex-start;
+      font-size: 14px;
+    }
+    .status {
+      flex: 1 1 210px;
+    }
+    .error {
+      color: #a2351b;
+      font-weight: 600;
+    }
+    .actions {
+      margin-top: 16px;
+    }
+    #timeline {
+      margin: 18px 0 12px;
+    }
+    .stats {
+      gap: 9px;
+      font-size: 14px;
+    }
+    .stats strong {
+      font: 650 19px var(--mono);
+    }
+    .stats span {
+      padding: 7px 13px;
+      background: #f3f4f6;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stats span:last-child {
+      color: var(--ok);
+      background: var(--mint);
+    }
+    .stats i {
+      color: #9ca4b1;
+      font-style: normal;
+    }
+    #route {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+      gap: 15px;
+      align-items: start;
+    }
+    article {
+      padding: 12px;
+    }
+    article img {
+      display: block;
+      width: 100%;
+      border-radius: 10px;
+    }
+    article h3 {
+      margin: 10px 3px 2px;
+      font-size: 15px;
+    }
+    article p {
+      font-size: 14px;
+      margin: 0 3px;
+    }
+    article .mark {
+      margin-right: 9px;
+      display: inline-block;
+    }
+    .lower {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+      gap: 15px;
+      margin-top: 15px;
+    }
+    #trial {
+      align-items: stretch;
+    }
+    #trial label {
+      display: grid;
+      flex: 1 1 125px;
+      min-width: 0;
+      gap: 4px;
+      font: 14px/1.45 var(--mono);
+    }
+    #trial input {
+      width: 100%;
+    }
+    #newName {
+      color: var(--ok);
+    }
+    #answer {
+      background: var(--mint);
+      color: var(--ok);
+      padding: 13px 15px;
+      border-radius: 9px;
+      margin-top: 13px;
+    }
+    #value {
+      font: 650 27px/1.35 var(--mono);
+      white-space: pre-wrap;
+    }
+    #restart {
+      display: block;
+      font-size: 13px;
+      padding: 7px 10px;
+      background: #f2f4f6;
+      border-radius: 6px;
+      margin: 8px 0;
+    }
+    #restartText {
+      margin-top: 9px;
+    }
+    details {
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    details code {
+      display: block;
+      color: var(--faint);
+      margin-top: 5px;
+    }
+    @media (max-width: 930px) {
+      .grid,
+      .lower {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .stack {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      }
+      #route {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      }
+      section,
+      aside {
+        padding: 16px;
+      }
+    }
+    @media (max-width: 540px) {
+      .brand span {
+        display: none;
+      }
+      section,
+      aside {
+        padding: 12px;
+      }
+      .actions button {
+        width: 100%;
+      }
+      h1 {
+        margin-top: 17px;
+      }
+      .grid {
+        margin-top: 15px;
+      }
+      #setup input {
+        max-width: 160px;
+      }
+      .line {
+        gap: 8px;
+      }
+      .stats span {
+        padding: 4px 6px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <div class="logo" aria-hidden="true"><i></i><i></i><i></i></div>
+          Any2MCP<span>多步网页教学</span>
+        </div>
+        <small>● 本机试用台</small>
+      </header>
+      <h1 id="heading">让 MCP 自己找出操作步骤</h1>
+      <p id="intro">给几组原始输入和最终答案。系统会尝试不同的填表顺序、按钮和结果位置。</p>
+      <fieldset id="lesson" class="grid">
+        <div class="stack">
+          <aside id="studio">
+            <div class="bar">
+              <h2>格间 · 片长计算器</h2>
+              <small>FRAME / 01</small>
+            </div>
+            <div class="film" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <p>
+              定格短片有多少张原画？每秒放映几帧？工作单只记了最后的片长，曝光和片尾设置要从示范中找出来。
+            </p>
+          </aside>
+          <aside>
+            <div class="bar">
+              <h3>允许试算的页面</h3>
+              <span id="source" class="tag"></span>
+            </div>
+            <code id="url"></code>
+            <ul>
+              <li>
+                仅获取指定页面，离线试填可见控件。可能尝试多个按钮，请确认所有操作都是纯计算。
+              </li>
+              <li>只使用非敏感的合成数据。答案留在本机核对，不填入计算器。</li>
+              <li>工具绑定页面版本，网页内容或控件有变时停止调用。</li>
+            </ul>
+          </aside>
+        </div>
+        <section>
+          <div class="bar">
+            <h2>输入与最终答案</h2>
+            <span id="count" class="tag"></span>
+          </div>
+          <p class="note" id="tip"></p>
+          <div class="line" id="setup">
+            <label>工具名<input id="name" maxlength="63" autocomplete="off" /></label
+            ><label id="size"
+              >输入列数<select id="arity">
+                <option>1</option>
+                <option>2</option>
+                <option>3</option>
+                <option>4</option>
+              </select></label
+            >
+          </div>
+          <div id="sheet" role="region" aria-label="教学记录" tabindex="0">
+            <table>
+              <thead>
+                <tr id="aliases"></tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="line" id="controls">
+            <button id="add">＋ 添加训练行</button><button id="remove">移除训练行</button
+            ><small>末行只用于验收</small>
+          </div>
+          <label class="scope"
+            ><input
+              type="checkbox"
+              id="agree"
+            />我已审阅这个本机页面，同意用上面的示范离线试算，独立验收通过后保存只读 MCP
+            配置。</label
+          >
+          <div class="actions">
+            <div class="status" role="status" id="status"></div>
+            <button class="primary" id="learn" disabled>学习多步操作 →</button>
+          </div>
+        </section>
+      </fieldset>
+      <div id="ready" hidden>
+        <section id="timeline">
+          <div class="bar">
+            <h2>逐轮核对结果</h2>
+            <span id="verified" class="tag success"></span>
+          </div>
+          <div id="stats" class="stats"></div>
+          <p class="note" id="explain"></p>
+        </section>
+        <div id="route"></div>
+        <div class="lower">
+          <section>
+            <div class="bar">
+              <h2>换组输入试算</h2>
+              <code id="newName"></code>
+            </div>
+            <fieldset id="trial" class="line"></fieldset>
+            <div class="actions">
+              <div class="status" role="status" id="runStatus"></div>
+              <button id="run" class="primary">调用 MCP →</button>
+            </div>
+            <div id="answer" hidden>
+              <small id="unit"></small>
+              <div id="value"></div>
+            </div>
+          </section>
+          <aside>
+            <h3>在本机客户端使用</h3>
+            <div id="restartText">
+              <p class="note">关闭窗口后，在源码目录重启相同端口的示例站。</p>
+              <code id="restart"></code>
+            </div>
+            <p class="note">
+              保留原页面和工具目录，载入
+              <code>bundle/mcp.json</code>。配置包含本机路径，请妥善保管。
+            </p>
+            <details>
+              <summary>页面与工具版本摘要</summary>
+              <code id="digest"></code><code id="pin"></code>
+            </details>
+          </aside>
+        </div>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const all = (selector) => Array.from(document.querySelectorAll(selector))
+      function el(tag, text, cls) {
+        const node = document.createElement(tag)
+        if (text !== undefined) node.textContent = text
+        if (cls) node.className = cls
+        return node
+      }
+      function box(label, value = '', limit = 256) {
+        const inp = el('input')
+        inp.setAttribute('aria-label', label)
+        inp.value = value
+        inp.autocomplete = 'off'
+        inp.maxLength = limit
+        inp.spellcheck = false
+        return inp
+      }
+      function status(id, text, error = false) {
+        $(id).textContent = text
+        $(id).classList.toggle('error', error)
+      }
+      window.init = ({ url, synthetic, restart }) => {
+        const aliases = () => all('#aliases input').map((v) => v.value)
+        const matrix = () =>
+          all('#rows tr').map((r) => Array.from(r.querySelectorAll('input'), (i) => i.value))
+        const valid = (key) =>
+          /^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(key) &&
+          !(key in Object.prototype) &&
+          key !== 'prototype'
+        $('studio').hidden = !synthetic
+        $('source').textContent = synthetic ? '内置示例' : '自选页面'
+        $('url').textContent = url
+        $('size').hidden = synthetic
+        $('arity').value = '2'
+        $('name').value = synthetic ? 'clip_time' : 'calculate'
+        $('tip').textContent = synthetic
+          ? '用原画张数和放映帧率，找出能复现全部片长的路线。单位为毫秒。'
+          : '每一列对应一个原始输入。填写英文列名和最后看到的结果。'
+        $('restartText').hidden = !restart
+        $('restart').textContent = restart || ''
+        let busy = false
+        function state() {
+          const data = matrix()
+          const names = aliases()
+          $('count').textContent = data.length - 1 + ' 组训练 · 1 组验收'
+          $('add').disabled = data.length >= 7
+          $('remove').disabled = data.length <= 3
+          let issue = ''
+          if (![$('name').value, ...names].every(valid) || new Set(names).size !== names.length)
+            issue = '检查名称，输入列名请使用不同的英文标识符。'
+          else if (data.some((row) => row.some((v) => !v || v !== v.trim())))
+            issue = '请填写每一格并去掉首尾空格。'
+          else if (
+            new Set(data.map((row) => JSON.stringify(row.slice(0, -1)))).size !== data.length
+          )
+            issue = '每次示范都需要一组不同的输入。'
+          else if (data[0].some((_, i) => new Set(data.slice(0, -1).map((row) => row[i])).size < 2))
+            issue = '每一列在训练行中都要有变化。'
+          $('agree').disabled = !!issue
+          $('learn').disabled = !!issue || !$('agree').checked
+          status(
+            'status',
+            issue ||
+              ($('agree').checked
+                ? '会用全新页面单独核对最后一行。'
+                : '核对页面与示范后请勾选确认。'),
+          )
+        }
+        function change() {
+          $('agree').checked = false
+          state()
+        }
+        function render(names, data) {
+          $('sheet').style.setProperty('--minimum', 70 + names.length * 95 + 105 + 'px')
+          $('aliases').replaceChildren(el('th', '记录'))
+          names.forEach((key, i) => {
+            const title = synthetic ? ['原画张数', '帧率'][i] : '输入 ' + (i + 1)
+            const th = el('th', title)
+            th.append(box(title + '列名', key, 63))
+            $('aliases').append(th)
+          })
+          const final = el('th', synthetic ? '片长（毫秒）' : '最终答案')
+          final.append(el('span', 'result', 'outname'))
+          $('aliases').append(final)
+          $('rows').replaceChildren()
+          data.forEach((values, i) => {
+            const tr = el('tr')
+            const role = i === data.length - 1 ? '验收' : '训练 ' + (i + 1)
+            tr.append(el('td', role))
+            for (let n = 0; n <= names.length; n++) {
+              const td = el('td')
+              td.append(
+                box(role + ' 第 ' + (n + 1) + ' 列', values[n], n === names.length ? 4096 : 256),
+              )
+              tr.append(td)
+            }
+            $('rows').append(tr)
+          })
+          change()
+        }
+        $('arity').onchange = () => {
+          const old = aliases()
+          const names = Array.from(
+            { length: Number($('arity').value) },
+            (_, i) => old[i] ?? 'arg' + (i + 1),
+          )
+          render(
+            names,
+            matrix().map((row) => [
+              ...names.map((_, i) => (i < old.length ? row[i] : '')),
+              row.at(-1),
+            ]),
+          )
+        }
+        $('add').onclick = () => {
+          const data = matrix()
+          if (data.length >= 7) return
+          data.splice(-1, 0, [])
+          render(aliases(), data)
+        }
+        $('remove').onclick = () => {
+          const data = matrix()
+          if (data.length <= 3) return
+          data.splice(-2, 1)
+          render(aliases(), data)
+        }
+        $('lesson').oninput = (e) => (e.target === $('agree') ? state() : change())
+        if (synthetic)
+          render(
+            ['pictures', 'fps'],
+            [
+              ['48', '24', '4000'],
+              ['90', '12', '15000'],
+              ['390', '30', '26000'],
+              ['300', '24', '25000'],
+            ],
+          )
+        else render(['arg1', 'arg2'], [[], [], []])
+        function trialChange() {
+          $('answer').hidden = true
+          $('value').textContent = ''
+          $('run').disabled = all('#trial input').some(
+            (i) => !i.value || i.value !== i.value.trim(),
+          )
+          status('runStatus', $('run').disabled ? '请填入每个参数。' : '从新页面执行学到的路线。')
+        }
+        function ready(report, names) {
+          $('heading').textContent = '已找到唯一匹配路线'
+          $('intro').textContent = synthetic
+            ? '下方是第一组训练数据在原页面上的实际回放。'
+            : '按页面顺序填写各屏输入，点击指定位置的按钮，再读取选中的输出。'
+          $('verified').textContent = report.heldOut + ' 组独立验收通过'
+          const stages = [report.candidates, ...report.survivors]
+          stages.forEach((v, i) => {
+            if (i) $('stats').append(el('i', '→'))
+            const tile = el('span', i ? '训练 ' + i + ' 后' : '初始候选')
+            tile.append(el('strong', v))
+            $('stats').append(tile)
+          })
+          $('explain').textContent =
+            '每个候选是一条完整路线和一个输出位置的组合。共试算 ' +
+            report.probes +
+            ' 次，包含中间步骤和独立验收。'
+          for (let i = 0; i <= report.steps.length; i++) {
+            const stage = report.steps[i]
+            const shot = report.shots[i]
+            const card = el('article')
+            if (shot) {
+              const img = el('img')
+              img.src = shot.image
+              img.alt = '实际页面 · ' + shot.action
+              card.append(img)
+            }
+            const title = el('h3')
+            title.append(
+              el('span', stage ? '第 ' + (i + 1) + ' 屏' : '结果', 'mark'),
+              shot?.action ??
+                (stage
+                  ? '第 ' + (stage.button + 1) + ' 个按钮'
+                  : '第 ' + (report.output + 1) + ' 个输出'),
+            )
+            const hint = stage
+              ? (stage.fields.length ? '填入 ' + stage.fields.join('、') + '，' : '') +
+                '点击第 ' +
+                (stage.button + 1) +
+                ' 个按钮。'
+              : '读取第 ' + (report.output + 1) + ' 个输出，返回 result。'
+            card.append(title, el('p', hint))
+            $('route').append(card)
+          }
+          $('pin').textContent = report.pin
+          $('digest').textContent = report.documentDigest
+          $('unit').textContent = report.shots.at(-1)?.action ?? 'result'
+          $('newName').textContent = report.name
+          names.forEach((key, i) => {
+            const label = el('label', key)
+            const input = box(key, synthetic ? ['222', '12'][i] : '')
+            input.dataset.key = key
+            label.append(input)
+            $('trial').append(label)
+          })
+          trialChange()
+          $('lesson').hidden = true
+          $('ready').hidden = false
+          window.scrollTo(0, 0)
+        }
+        $('learn').onclick = async () => {
+          if (busy || $('learn').disabled) return
+          const names = aliases()
+          const rows = matrix().map((row) => ({
+            input: Object.fromEntries(names.map((key, i) => [key, row[i]])),
+            expected: row.at(-1),
+          }))
+          const body = {
+            approved: $('agree').checked,
+            url,
+            name: $('name').value,
+            examples: { training: rows.slice(0, -1), heldOut: rows.slice(-1) },
+          }
+          busy = $('lesson').disabled = true
+          status('status', '正在离线试算候选路线，逐组核对答案…')
+          const report = await window.train(body)
+          busy = $('lesson').disabled = false
+          if (report.error) {
+            change()
+            status('status', report.error, true)
+            return
+          }
+          ready(report, names)
+        }
+        $('trial').oninput = trialChange
+        $('run').onclick = async () => {
+          if (busy || $('run').disabled) return
+          trialChange()
+          const input = Object.fromEntries(all('#trial input').map((i) => [i.dataset.key, i.value]))
+          busy = $('trial').disabled = $('run').disabled = true
+          status('runStatus', '正在启动 MCP 并回放操作…')
+          const reply = await window.ask(input)
+          busy = $('trial').disabled = $('run').disabled = false
+          if (reply.error) {
+            status('runStatus', reply.error, true)
+            return
+          }
+          $('value').textContent = reply.result
+          $('answer').hidden = false
+          status('runStatus', 'MCP 已返回结果。')
+        }
+      }
+    </script>
+  </body>
+</html>

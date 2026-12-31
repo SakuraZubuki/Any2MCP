@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>纸上 · 印刷估价</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f0ede4;
+      color: #1e3530;
+      font:
+        17px/1.6 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(92vw, 440px);
+      background: #fffcf4;
+      box-shadow: 7px 7px #2f564f;
+      padding: 32px;
+      border: 1px solid #2f564f;
+    }
+    header {
+      letter-spacing: 3px;
+      font-size: 13px;
+      font-weight: bold;
+      color: #ae4d2a;
+    }
+    h1 {
+      font-size: 28px;
+      margin: 6px 0 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px dashed;
+    }
+    section {
+      min-height: 180px;
+    }
+    select,
+    input,
+    button {
+      font: inherit;
+      border: 1px solid;
+      padding: 10px 16px;
+      border-radius: 4px;
+    }
+    select,
+    input {
+      display: block;
+      background: white;
+      width: 100%;
+      margin: 6px 0 24px;
+    }
+    button {
+      background: #24574d;
+      color: white;
+      cursor: pointer;
+    }
+    button + button {
+      background: #ac4728;
+    }
+    output {
+      display: block;
+      font: bold 30px/1.4 monospace;
+      color: #ac4728;
+      margin-bottom: 10px;
+    }
+    footer {
+      border-top: 1px dashed;
+      padding-top: 12px;
+      font-size: 14px;
+    }
+  </style>
+  <main>
+    <header>纸上印务 / 小册子</header>
+    <h1>印刷估价</h1>
+    <section>
+      <label
+        >纸张
+        <select>
+          <option value="Plain">普通纸 · 6 分/张</option>
+          <option value="Satin">哑粉纸 · 9 分/张</option>
+          <option value="Heavy">厚纸 · 12 分/张</option>
+        </select>
+      </label>
+      <button type="button">选择纸张</button>
+    </section>
+    <footer>装订每份 45 分。双面印刷时每份单独取整。</footer>
+  </main>
+  <script>
+    const panel = document.querySelector('section')
+    const button = () => panel.querySelector('button')
+    const number = () => panel.querySelector('input').valueAsNumber
+    const rates = { Plain: 6, Satin: 9, Heavy: 12 }
+    button().onclick = () => {
+      const rate = rates[panel.querySelector('select').value]
+      panel.innerHTML = `
+        <label>每份页数<input type="number" min="1" max="200" required></label>
+        <button type="button">设置份数</button>`
+      button().onclick = () => {
+        const pages = number()
+        if (!panel.querySelector('input').reportValidity()) return
+        setTimeout(() => {
+          panel.innerHTML = `
+            <label>印刷份数<input type="number" min="1" max="200" required></label>
+            <button type="button">单面估价</button>
+            <button type="button">双面估价</button>`
+          function quote(sides) {
+            const copies = number()
+            if (!panel.querySelector('input').reportValidity()) return
+            const sheets = Math.ceil(pages / sides) * copies
+            const cents = sheets * rate + 45 * copies
+            panel.innerHTML = `
+              纸张用量（张）<output aria-label="纸张用量">${sheets}</output>
+              含装订总价（分）<output aria-label="含装订总价">${cents}</output>`
+          }
+          button().onclick = () => quote(1)
+          panel.lastElementChild.onclick = () => quote(2)
+        }, 40)
+      }
+    }
+  </script>
+</html>

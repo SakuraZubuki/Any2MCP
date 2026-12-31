@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "job_quote",
+  "maxSteps": 2,
+  "maxCalls": 32,
+  "sources": [
+    { "kind": "catalog", "name": "duplex_price" },
+    { "kind": "catalog", "name": "orders" }
+  ],
+  "bindings": {
+    "arguments": {
+      "orders": { "key": ["input.job"] },
+      "duplex_price": {
+        "paper": ["orders.value_1"],
+        "pages": ["orders.value_2", "orders.value_3"],
+        "copies": ["orders.value_2", "orders.value_3"]
+      }
+    },
+    "outputs": { "cents": ["duplex_price.result"] }
+  },
+  "examples": [
+    { "input": { "job": "P-101" }, "output": { "cents": "297" } },
+    { "input": { "job": "P-102" }, "output": { "cents": "621" } },
+    { "input": { "job": "P-103" }, "output": { "cents": "774" } }
+  ]
+}

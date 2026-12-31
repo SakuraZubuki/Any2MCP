@@ -4,7 +4,23 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.22.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.23.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 从答案学会操作多步网页
+
+给出纸种、每份页数、印刷份数和几笔已知的总价。Any2MCP 在本机页面的离线副本里逐屏试算，学会在哪里填页数、点单面还是双面，以及应该返回用纸量还是总价。再给它一张 CSV 工单表，就能让另一个客户端只凭工单号查报价。
+
+需要 Node.js 20.19+ 和本机 Chrome 或已安装的 Playwright Chromium。在仓库根目录运行以下命令，选用尚不存在的输出目录。
+
+```sh
+npm ci --ignore-scripts
+npm run wizard -- --out .any2mcp/print
+npm run wizard-desk -- --out .any2mcp/frames
+```
+
+第一条演示命令[学习三屏印刷估价](docs/wizard-demo.md)，验证两张新工单和服务重启。第二条打开[定格动画时长教学窗口](docs/wizard-desk.md)，可以亲手检查两种都能答对第一组样例的算法，查看最后学出的按钮顺序，再用新参数试算。两个示例均使用合成数据，不会发出印刷任务或制作视频。
+
+[接入自己的多步页面](docs/wizard.md)时，只使用已审阅、获授权、无副作用的本机单文件应用。学习会尝试多条路径。单屏操作可以用[录制](docs/show.md)，无脚本表格和卡片可以用[网站发现](docs/site.md)。已有的[工具库](docs/library.md)可独立安装和授权。
 
 ## 从已有函数生成 MCP
 

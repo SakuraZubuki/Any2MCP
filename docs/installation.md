@@ -42,6 +42,23 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 从多步本机网页生成工具
+
+`learn-wizard` 从合成输入和预期结果学习 2 至 4 次点击。只在自己审阅过的、无登录、无副作用的单文件本机 HTML 上试用。学习会尝试页面上的多个按钮。初始 GET 必须是只读的，JavaScript 需内联。每次点击切换到下一组有标签的输入框、单选下拉框和普通按钮。终屏仅显示 `output` 或 `role="status"` 结果。详情随私有源码提供，见 `docs/wizard.md`。
+
+例如，使用源码中的印刷演示时，先在另一个终端运行 `node examples/wizard/app.mjs 43124`。在已安装 CLI 的目录将 `REPO` 设为源码仓库的绝对路径。确认该页面由你刚启动的服务提供。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+ORIGIN=http://127.0.0.1:43124
+"$CLI" learn-wizard "$ORIGIN/print" --name duplex_price --confirm-wizard \
+  --examples "$REPO/examples/wizard/lesson.json" --tools .any2mcp/print
+"$CLI" call duplex_price '{"paper":"Plain","pages":"25","copies":"8"}' \
+  --tools .any2mcp/print --allow-origin "$ORIGIN" --only duplex_price
+```
+
+示例预期返回 984 分。接入自己的页面时，将 `training` 设为 2 至 6 组示范，`heldOut` 设为 1 至 3 组独立验收。每组形如 `{"input":{"copies":"3","pages":"3","paper":"Plain"},"expected":"171"}`。全程只允许 1 至 4 项业务输入，每项恰好填写一次。使用不同的示范来消除歧义。保留原服务和端口，页面内容变化后需另行复核。
+
 ## 直接录制一次任务的多轮示范
 
 本机准备好 Chrome 或 Playwright Chromium 后，可用 `teacher-ui` 打开一个独立的中文教学窗口。以下命令只授权已经审阅的去重排序。工作区的父目录须存在，并与基础工具目录分开。

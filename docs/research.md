@@ -6,6 +6,12 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 从可见操作检验多步假设
+
+[Playwright 的操作条件](https://playwright.dev/docs/actionability)包括可见性、接收事件以及元素边框是否稳定。页面上按钮已经能点，并不代表计算已完成。因而在[多步学习](wizard.md)中，我们另行检查布局变化、字段回读、结果文字是否稳定以及是否符合样例。选择 [HTML output](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/output) 作为候选区域，符合该元素展示计算结果的用途。一个页面有多个结果时，仍需示范确定要返回哪一项。
+
+[Playwright 的浏览器上下文](https://playwright.dev/docs/browser-contexts)将本地存储、Cookie 等会话状态分隔开。我们让每条候选序列从同一份内存 HTML 在新上下文中开始。这样做方便对照不同操作，其代价是要反复走到同一中间屏。预先限制尝试次数，超过预算就报告失败。与[REA 证据](rea.md)一样，保留观察来源和推断范围。在这项实验中，页面内容、逐屏布局、选中的控件位置和独立复验分别可查，未覆盖的输入仍需人工判断。
+
 ### 无需导入用户模块的函数预览
 
 [Python AST 文档](https://docs.python.org/3/library/ast.html#ast.parse)说明了如何把源码解析为语法树，也指出语法树成功构造不保证可以正常编译。[inspect.signature](https://docs.python.org/3/library/inspect.html#inspect.signature) 对部分内置函数无法提供参数信息。本机实际尝试 `unicodedata.name` 时出现签名错误。由此采用两种发现方式，用户文件只解析支持的静态定义，标准库对选定函数检查真实签名。两条路径都在示范验收之前保留为候选。

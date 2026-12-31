@@ -19,7 +19,7 @@ const text = z
   .min(1)
   .max(256)
   .refine((v) => v === v.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v))
-export { text as widgetText }
+export { text as widgetText, key as widgetKey }
 const output = z
   .string()
   .min(1)
@@ -73,7 +73,7 @@ const examples = z.strictObject({
   training: z.array(example).min(2).max(6),
   heldOut: z.array(example).min(1).max(3),
 })
-function parseExamples(raw: unknown) {
+export function parseExamples(raw: unknown, maxFields = 3) {
   const parsed = examples.safeParse(raw)
   if (!parsed.success) throw new WidgetFailure('WIDGET_EXAMPLES')
   const { training, heldOut } = parsed.data
@@ -81,7 +81,7 @@ function parseExamples(raw: unknown) {
   const all = [...training, ...heldOut]
   if (
     !keys.length ||
-    keys.length > 3 ||
+    keys.length > maxFields ||
     all.some((s) => !isDeepStrictEqual(Object.keys(s.input).sort(), keys)) ||
     keys.some((k) => new Set(training.map((s) => s.input[k])).size < 2) ||
     new Set(training.map((s) => s.expected)).size < 2 ||

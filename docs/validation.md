@@ -1,5 +1,32 @@
 # 验证记录
 
+## v0.23.0
+
+macOS arm64、Node.js 20.20.2、Chrome。原有 562 个测试通过，新增[控件](../test/wizard-dom.test.mjs)和[多步学习](../test/wizard.test.mjs)各 7 个测试，合计 576 个不同测试。独立的 52 个专项复测包含新增的 14 个测试和相关旧用例，均无失败和跳过。安装包在新目录安装后，用生成的配置在不同工作目录启动真实 MCP 客户端。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 ANY2MCP_ODS_REFERENCE=1 \
+  ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 ANY2MCP_EDITOR_CHAIN_TEST=1 \
+  node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_WIZARD_TEST=1 ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 npm run test:package
+node examples/wizard/demo.mjs --out .any2mcp/print
+node examples/wizard-desk/window.mjs --out .any2mcp/frames --check
+```
+
+| 场景 | 实测结果 |
+| --- | --- |
+| [三屏估价与 CSV 工单](wizard-demo.md) | 11 次非空序列回放，8 种路线与输出组合，三轮筛选后剩余 2、1、1 种，留出报价为 450 分。新工单先后得到 984 分和 693 分，覆盖恢复原端口后重启服务。全流程共 19 次获准的文档 GET，额外请求为 0。 |
+| [两屏片长试算](wizard-desk.md) | 12 次回放。错误的留出值阻止发布。纠正后窗口依次得到 37000 和 18800 毫秒，重启后独立调用得到 14000 和 6733 毫秒。改变原文档后调用失败，还原后重新通过。 |
+| 四屏本地化 | 合成页面使用浏览器的 `Intl.NumberFormat`。从美元、欧元示范推断地区、金额、币种与小数位的填写顺序。使用新地区和英镑得到 `£4,621.860`，未提供的地区选项被拒绝。 |
+| 内嵌来源复验 | 未授权、后续声明错误时不取页面。操作按钮变化和只在任务留出值上出错的两个版本均未发布。仅文档注释改变的版本通过 3 行复验，原版文件保留，新客户端可用。 |
+
+工具库仍单独核对 12 类、190 份配置。首次与其他回归并行时 `icu_nfkd` 返回 `ICU_FAILED`，未获得更细的失败原因。以原配置单独运行三次均成功，随后在相同权限和超时条件下重新执行 `verifyProfiles`，190 项逐一通过。未加入失败自动重试。运费学习从 190 个候选中使用 502 次调用找到三步组合，独立验收 12 个新包裹。多步页面按来源授权，未计入 190 项。
+
+上述界面都是用于验证学习逻辑的本机测试应用。未测试外网账户、跨站操作或需要登录的商业系统。
+
 ## v0.22.0
 
 在 macOS arm64、Node.js 20.20.2 和 CPython 3.15.2 上完整回归通过 561 项，无失败或跳过。之后新增并运行[宽表与参数候选测试](../test/domains.test.mjs)，总计通过 562 个不同测试。最后的 107 项针对性复测包含该新增测试，不重复计数。安装包在新目录中独立学习已有模块的三个候选函数，生成配置，使用真实 MCP 客户端核对新的输入。

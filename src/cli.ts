@@ -32,6 +32,7 @@ import { learnNative } from './native/index.js'
 import { learnVim } from './vim/index.js'
 import { learnEditor } from './editor/index.js'
 import { importGraphql } from './graphql/index.js'
+import { discoverWizard } from './wizard/index.js'
 import { discoverWidget } from './widget/index.js'
 import { importSpec, importSpecLookup, learnSpecExamples } from './spec/index.js'
 import { learnJson } from './json/index.js'
@@ -862,6 +863,37 @@ cmd('show-widget <url>')
       JSON.stringify({ file, inputs, route, training, heldOut, authorization: 'none' }, null, 2),
     )
   })
+cmd('learn-wizard <url>')
+  .description('Infer a multi-step action sequence on a reviewed, self-contained local calculator.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption(
+    '--confirm-wizard',
+    'exercise multiple approved buttons with non-sensitive samples',
+  )
+  .action(async (url, o) => {
+    await ensureVacant(o.tools, o.name)
+    const spec = await discoverWizard(url, await reviewedExamples(o.examples))
+    const file = await saveTool(o.tools, learned({ name: o.name, ...spec }))
+    const { training, heldOut, candidates, steps, terminal, probes, survivors } = spec.contract
+    console.log(
+      JSON.stringify(
+        {
+          file,
+          steps: steps.map(({ fields, button }) => ({ fields, button })),
+          output: terminal.output,
+          candidates,
+          probes,
+          survivors,
+          training,
+          heldOut,
+          authorization: 'none',
+        },
+        null,
+        2,
+      ),
+    )
+  })
 cmd('learn-widget <url>')
   .description('Infer a control route on a self-contained read-only local test page.')
   .requiredOption('--name <name>')
@@ -1286,6 +1318,7 @@ runtime('refresh <project...>')
     '--allow-column-reorder',
     'permit reviewed snapshot columns to change order while preserving all column identities',
   )
+  .option('--confirm-wizard', 'exercise approved multi-step local calculators')
   .option('--confirm-widget', 'exercise reviewed controls when relearning a widget')
   .option(
     '--confirm-rpc-rebind',
@@ -1327,6 +1360,7 @@ runtime('challenge <project>')
     'allow the read-only candidates to receive the examples and probe inputs',
   )
   .option('--discover', 'search a granted catalog when requested by the project')
+  .option('--confirm-wizard', 'exercise approved multi-step local calculators')
   .option('--confirm-widget', 'exercise approved controls')
   .option('--confirm-read', 'use approved endpoint demonstrations')
   .option('--answer <file>', 'verified answer for a probe')
@@ -1369,6 +1403,7 @@ runtime('generate <project...>')
     '--confirm-samples',
     'allow the selected tools to receive non-sensitive examples and intermediate fields during search',
   )
+  .option('--confirm-wizard', 'exercise approved multi-step local calculators')
   .option('--confirm-widget', 'exercise reviewed local page controls for inline demonstrations')
   .option('--confirm-read', 'send inline demonstrations to the specified read-only GET endpoints')
   .action(async (file, o) =>
