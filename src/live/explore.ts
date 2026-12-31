@@ -54,6 +54,7 @@ function session(
         evidence && inScope(evidence) && available(c, evidence, s) ? names.get(key) : undefined
       return {
         label: c.label,
+        ...(c.destination ? { destination: c.destination } : {}),
         ...(c.row ? { row: c.row } : {}),
         kind: c.kind,
         value: c.value,
@@ -64,6 +65,9 @@ function session(
     })
     return {
       title: s.title,
+      ...(s.path ? { path: s.path } : {}),
+      ...(s.heading ? { heading: s.heading } : {}),
+      ...(s.rowTitles ? { rowTitles: s.rowTitles } : {}),
       ...(s.dialog
         ? {
             dialog: {
@@ -104,13 +108,16 @@ function session(
     const c = e.control,
       name = names.get(c.key)!
     const inputSchema = schemaFor(c)
-    const verb = c.submit
-      ? 'Submit the completed form using'
-      : c.kind === 'press'
-        ? 'Press'
-        : c.kind === 'radio'
-          ? 'Choose'
-          : 'Set'
+    const verb =
+      c.kind === 'link'
+        ? 'Follow link'
+        : c.submit
+          ? 'Submit the completed form using'
+          : c.kind === 'press'
+            ? 'Press'
+            : c.kind === 'radio'
+              ? 'Choose'
+              : 'Set'
     const hints = e.path
       .slice(0, -1)
       .map((s) => learned.get(s.key)?.control.label)
@@ -123,6 +130,9 @@ function session(
         (c.multiline ? 'multiline ' : '') +
         c.kind +
         ').',
+      e.sourcePage && 'Available on ' + e.sourcePage + '.',
+      e.arrivedAt &&
+        'Opens ' + e.arrivedAt + ' in the same window. Read the returned page before continuing.',
       c.row &&
         'Use the exact row title shown for this tool in the current controls. Never use a position.',
       e.example && 'Observed text change: ' + JSON.stringify(e.example) + '.',
@@ -215,6 +225,7 @@ function session(
                 : []
             return {
               applied: true,
+              ...(current.destination ? { navigated: { from: before.path, to: after.path } } : {}),
               ...(current.row
                 ? { row: current.row, rowEffect: effect.rowEffect, otherRows: effect.otherRows }
                 : {}),
@@ -273,6 +284,7 @@ export async function openExplorer(
   edit: boolean,
   expected?: Record<string, unknown>,
   scope?: string[],
+  pages?: string[],
 ): Promise<LiveApp> {
   const target = address(url)
   let browser = await launch(visible && expected ? false : true).catch(failure)
@@ -280,7 +292,7 @@ export async function openExplorer(
   const timeout = setTimeout(() => void close(), expected ? 30000 : 110000)
   try {
     const learned = expected ? profile.parse(expected) : undefined
-    const source = await snapshot(browser, target)
+    const source = await snapshot(browser, target, pages)
     if (learned) requireWeb(learned.resourceDigest === source.resourceDigest, 'CHANGED')
     let b = await board(browser, source)
     const start = await settle(b)

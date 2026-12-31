@@ -153,6 +153,54 @@ try {
   } finally {
     await dialogClient.close()
   }
+  // Exercise real document requests through the installed CLI. The page
+  // names are the only routing configuration. Never supply a URL to MCP.
+  await writeFile(
+    join(temp, 'entry.html'),
+    '<a href="details.html">Details</a><output></output><script>document.querySelector("output").value=sessionStorage.getItem("note") || "Fresh"</script>',
+  )
+  await writeFile(
+    join(temp, 'details.html'),
+    '<label>Memo<input></label><a href="entry.html">Home</a><script>document.querySelector("input").onchange=e=>sessionStorage.setItem("note",e.target.value)</script>',
+  )
+  const pageReport = await runAsync(
+    'live-explore',
+    'entry.html',
+    '--page',
+    'details.html',
+    '--confirm-open',
+    '--confirm-edit',
+    '--out',
+    'site',
+  )
+  assert.deepEqual(pageReport.actions, [
+    'web_read',
+    'web_open_details',
+    'web_set_memo',
+    'web_open_home',
+  ])
+  const siteConfig = JSON.parse(await readFile(join(temp, 'site/mcp.json'), 'utf8'))
+  const siteClient = new Client({ name: 'installed-navigation', version: pkg.version })
+  try {
+    await siteClient.connect(new StdioClientTransport(Object.values(siteConfig.mcpServers)[0]))
+    const run = async (name, args = {}) => {
+      const response = await siteClient.callTool({ name, arguments: args })
+      assert.ok(!response.isError)
+      return response.structuredContent
+    }
+    assert.equal((await run('web_set_memo', { value: 'Other' })).applied, false)
+    assert.equal((await run('web_open_details')).path, '/details.html')
+    await run('web_set_memo', { value: 'Glass 85' })
+    assert.deepEqual((await run('web_open_home')).navigated, {
+      from: '/details.html',
+      to: '/entry.html',
+    })
+    const final = await run('web_read')
+    assert.equal(final.path, '/entry.html')
+    assert.match(final.text, /Glass 85/)
+  } finally {
+    await siteClient.close()
+  }
   const demos = [
     ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(
       /^```json\n([\s\S]*?)\n```$/gm,

@@ -138,6 +138,13 @@ export function liveCommands(program: Command) {
           repeat,
           [],
         )
+    if (family === 'explore')
+      cmd.option(
+        '--page <relative-file>',
+        'approve an additional HTML file relative to the local entry directory (repeatable, up to 12)',
+        repeat,
+        [],
+      )
     cmd.action(async (target, o) => {
       console.log(JSON.stringify(await createLive(family, target, o), null, 2))
     })

@@ -9,7 +9,8 @@ export type Control = {
   collection?: string
   rowDigest?: string
   label: string
-  kind: 'press' | 'text' | 'number' | 'range' | 'select' | 'check' | 'radio'
+  destination?: string
+  kind: 'link' | 'press' | 'text' | 'number' | 'range' | 'select' | 'check' | 'radio'
   disabled: boolean
   value?: string | number | boolean
   options?: string[]
@@ -23,6 +24,9 @@ export type Control = {
   hint?: string
 }
 export type Surface = {
+  path?: string
+  heading?: string
+  rowTitles?: string[]
   title: string
   text: string
   dialog?: { key: string; title: string; kind: 'native' | 'aria' }
@@ -32,7 +36,7 @@ export type Surface = {
 
 // This function is serialized by Playwright. It receives no model input.
 // Retain the exact elements on the browser side until the operation finishes.
-function scan() {
+function scan(paths: string[]) {
   type Raw = Omit<Control, 'key'>
   const entries: { el: HTMLElement; control: Raw; role: string; indices: number[] }[] = []
   const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/gu, ' ').trim()
@@ -97,7 +101,7 @@ function scan() {
       return clean(el.value)
     if (
       el.matches(
-        'button,summary,[role=button],[role=tab],[role=switch],[role=radio],[role=checkbox]',
+        'a[href],button,summary,[role=button],[role=tab],[role=switch],[role=radio],[role=checkbox]',
       )
     ) {
       const text = words(el)
@@ -281,6 +285,26 @@ function scan() {
     role: string,
     indices: number[],
   ): Omit<Raw, 'label' | 'disabled'> | undefined {
+    if (el instanceof HTMLAnchorElement) {
+      // The server grants a fixed destination, never a model-supplied URL.
+      // Do not interpret links embedded in other controls as navigation.
+      const href = el.getAttribute('href') ?? ''
+      if (
+        modal ||
+        !paths.length ||
+        !/^(?:\/|(?:\.\.?\/)*)?(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.html$/.test(href) ||
+        el.origin !== location.origin ||
+        el.pathname === location.pathname ||
+        !paths.includes(el.pathname) ||
+        el.matches(
+          '[target],[download],[ping],[rel~=external],[onclick],[contenteditable], [role]:not([role=link])',
+        ) ||
+        el.closest('button,[role=button],[contenteditable],label,summary') ||
+        el.querySelector('button,textarea,input,select,[role=button],[href],[contenteditable]')
+      )
+        return
+      return { kind: 'link', destination: el.pathname }
+    }
     if (el instanceof HTMLSelectElement) {
       if (el.multiple || el.options.length > 80) return
       const all = Array.from(el.options)
@@ -367,11 +391,18 @@ function scan() {
     }
   }
   const candidates = scope.querySelectorAll<HTMLElement>(
-    'input,textarea,select,button,summary,[role]',
+    paths.length
+      ? 'input,textarea,select,button,summary,[role],a[href]'
+      : 'input,textarea,select,button,summary,[role]',
   )
   if (candidates.length > 1024) return null
   for (const el of candidates) {
-    if (!(el instanceof HTMLElement) || !visible(el) || blocked(el)) continue
+    if (
+      !(el instanceof HTMLElement) ||
+      !visible(el) ||
+      (!(el instanceof HTMLAnchorElement) && blocked(el))
+    )
+      continue
     const role = clean(el.getAttribute('role')).toLowerCase()
     const indices: number[] = []
     const data = describe(el, role, indices)
@@ -381,7 +412,9 @@ function scan() {
     const disabled =
       el.matches(':disabled,[disabled],[readonly]') ||
       !!el.closest('[aria-disabled=true],[aria-readonly=true]')
-    const identity = rowOf(el)
+    // Navigation menus commonly use list items. A link addresses a
+    // document directly, and duplicate link labels on that page are omitted.
+    const identity = data.kind === 'link' ? undefined : rowOf(el)
     if (identity === null) continue
     const control: Raw = {
       label,
@@ -469,7 +502,27 @@ function scan() {
         .filter((line) => !choices.has(clean(line)))
         .join('\n')
   }
+  const headings = paths.length
+    ? Array.from(scope.querySelectorAll<HTMLElement>('h1,[role=heading][aria-level="1"]')).filter(
+        visible,
+      )
+    : []
+  const heading = headings.length === 1 ? words(headings[0]!).slice(0, 240) : undefined
+  // Read-only tables on an entry page often supply values for forms on
+  // subsequent pages. Keep recognized row names separate from menu text.
+  const rowTitles: string[] = []
+  if (paths.length) {
+    const anchors = scope.querySelectorAll<HTMLElement>('th[scope=row],[role=rowheader]')
+    if (anchors.length <= 80)
+      for (const anchor of anchors) {
+        if (!visible(anchor)) continue
+        const identity = rowOf(anchor)
+        if (identity) rowTitles.push(identity.row)
+      }
+  }
   return {
+    rowTitles,
+    heading,
     highlights: highlights(),
     title: clean(document.title).slice(0, 240),
     text: text.trim().slice(0, 4000),
@@ -492,13 +545,16 @@ async function capture<T>(
   ) => Promise<T>,
 ): Promise<T> {
   await b.check()
-  const snapshot = await b.page.evaluateHandle(scan)
+  const path = b.paths.length ? new URL(b.page.url()).pathname : undefined
+  const snapshot = await b.page.evaluateHandle(scan, b.paths)
   try {
     const data = await snapshot.evaluate(
       (s) =>
         s && {
           highlights: s.highlights,
           dialog: s.dialog,
+          rowTitles: s.rowTitles,
+          heading: s.heading,
           title: s.title,
           text: s.text,
           entries: s.entries.map(({ role, control, indices }) => ({ role, control, indices })),
@@ -515,7 +571,9 @@ async function capture<T>(
     const entries = data.entries
       .map(({ role, control, indices }, index) => {
         const verb = digest([control.kind, control.label.normalize('NFC')])
-        const family = digest(dialog ? [verb, role, dialog.key] : [verb, role])
+        const family = path
+          ? digest([path, verb, role, dialog?.key, control.destination])
+          : digest(dialog ? [verb, role, dialog.key] : [verb, role])
         const name = control.row ? digest([verb, control.row]) : verb
         if (labels.has(name)) ambiguous.add(name)
         labels.add(name)
@@ -532,6 +590,11 @@ async function capture<T>(
       .filter((e) => !ambiguous.has(e.name))
     requireWeb(entries.length <= 80, 'LIMIT')
     const view = {
+      ...(path ? { path } : {}),
+      ...(data.heading ? { heading: data.heading } : {}),
+      ...(data.rowTitles.length && new Set(data.rowTitles).size === data.rowTitles.length
+        ? { rowTitles: data.rowTitles }
+        : {}),
       ...(dialog ? { dialog } : {}),
       ...(data.highlights.length ? { highlights: data.highlights } : {}),
       title: data.title,
@@ -583,6 +646,10 @@ export async function actOnSurface(
       try {
         requireWeb((await node.isVisible()) && (await node.isEnabled()), 'CONTROL')
         switch (current.kind) {
+          case 'link':
+            requireWeb(value === undefined && current.destination, 'INPUT')
+            await b.follow(node, current.destination)
+            break
           case 'press':
           case 'radio':
             requireWeb(value === undefined, 'INPUT')

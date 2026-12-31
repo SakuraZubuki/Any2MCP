@@ -1,9 +1,6 @@
+import { simulate } from './live-model-peer.mjs'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { createServer } from 'node:http'
-import { json } from 'node:stream/consumers'
 import test from 'node:test'
-import { runAgent } from '../dist/live/agent.js'
 
 const read = 'web_read'
 const open = 'web_press_adjust'
@@ -40,49 +37,8 @@ const adjust = call(open, { row: 'Oak' })
 const edit = call(field, { value: 8 })
 const answer = { answer: 'Finished.' }
 
-// Both the model and MCP peer are synthetic. Responses can deliberately
-// violate the dynamic grammar to test local enforcement before dispatch.
-async function scenario(t, outputs, decisions, tools = catalog()) {
-  const calls = [],
-    requests = [],
-    events = []
-  const peer = {
-    listTools: async () => ({ tools }),
-    callTool: async ({ name, arguments: input }) => {
-      const structuredContent = outputs[calls.length]
-      calls.push(call(name, input))
-      return { structuredContent, content: [] }
-    },
-  }
-  const endpoint = createServer(async (req, res) => {
-    const content = JSON.stringify(decisions[requests.length] ?? answer)
-    requests.push(await json(req))
-    res
-      .writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
-  })
-  endpoint.listen(0, '127.0.0.1')
-  await once(endpoint, 'listening')
-  t.after(() => {
-    endpoint.close()
-    endpoint.closeAllConnections()
-  })
-  const run = (goal, maxSteps = 6) =>
-    runAgent(peer, {
-      goal,
-      maxSteps,
-      model: 'test',
-      endpoint: 'http://127.0.0.1:' + endpoint.address().port,
-      observeLivePages: true,
-      onEvent: (event) => events.push(event),
-    })
-  const names = (round) =>
-    requests[round].response_format.json_schema.schema.anyOf.flatMap(
-      (item) => item.properties.tool?.enum ?? [],
-    )
-  const last = (round) => requests[round].messages.at(-1).content
-  return { run, calls, requests, events, names, last }
-}
+const scenario = (t, outputs, decisions, tools = catalog()) =>
+  simulate(t, outputs, decisions, tools)
 
 test('untitled native dialogs expose every choice and review an early answer before a model-selected save', async (t) => {
   const f = await scenario(

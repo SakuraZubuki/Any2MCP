@@ -119,6 +119,9 @@ try {
   } else if (process.argv[2] === '--desktop') {
     process.argv.splice(2, 1)
     await import('../desktop-live/demo.mjs')
+  } else if (process.argv[2] === '--navigation') {
+    process.argv.splice(2, 1)
+    await import('../navigation/demo.mjs')
   } else if (process.argv[2] === '--dialogs') {
     process.argv.splice(2, 1)
     await import('../dialogs/demo.mjs')

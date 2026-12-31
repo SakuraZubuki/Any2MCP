@@ -2,18 +2,34 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.31.0 私有原型**　[弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.32.0 私有原型**　[多页网站](docs/navigation.md) · [弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 先试自己的应用
 
-在仓库里运行 `npm ci --ignore-scripts`，再按目标选择一条命令。原生应用需要 macOS、Swift 和辅助功能权限，单文件 HTML 需要 Chrome。两者都需要 Node.js 20.19+，生成 MCP 无需模型。
+在仓库里运行 `npm ci --ignore-scripts`，再按目标选择一条命令。原生应用需要 macOS、Swift 和辅助功能权限，本机网页需要 Chrome。两者都需要 Node.js 20.19+，生成 MCP 无需模型。
 
 ```sh
 npm run connect -- /path/to/MyApp.app
 npm run connect -- /path/to/my-app.html
+npm run connect -- examples/navigation/desk/index.html --page edit.html --page review.html --asset style.css --asset app.js
 ```
 
 使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许在离线副本中尝试操作，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+
+## 给一个网站，生成跨页面工作的 MCP Server
+
+> 请按待办先完成海风明信片的打样，再完成春山画册的打样。每项都要录入、暂存、复核、确认，回到工作台告诉我各自的费用。
+
+[这个本地网站](examples/navigation/desk/index.html)有工作台、录入和复核三页。生成器只接收文件和授权。它自己试出哪些操作可以到达下一页，为这些操作生成 MCP 工具。AI 看到的目标里没有数量、材料、费用或工具名。它要从页面读出数据，根据每步结果决定下一步。
+
+```sh
+npm run build
+node dist/cli.js live-explore examples/navigation/desk/index.html \
+  --page edit.html --page review.html --asset style.css --asset app.js \
+  --confirm-open --confirm-edit --visible --out .any2mcp/desk
+```
+
+把 `.any2mcp/desk/mcp.json` 中的服务加入 AI 客户端，保持同一连接，下达上面的任务。也可以先试“只处理春山画册，停在复核页，不要确认”。[七个任务和复验方法](docs/navigation.md)覆盖连续处理、只保留草稿、阅读两个第三方站点、向独立笔记应用转交信息。多页操作目前限于获准试用的本机 HTML 文件。
 
 ## 看 AI 如何使用一个之前没接过的网页
 

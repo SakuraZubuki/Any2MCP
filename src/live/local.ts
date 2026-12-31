@@ -1,15 +1,15 @@
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { lstat, open, realpath } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { dirname, resolve, join } from 'node:path'
+import { basename, dirname, resolve, join } from 'node:path'
 import { z } from 'zod'
 import { endpoint, digest } from '../generate/project.js'
 import { parseJson } from '../strict-json.js'
 
 export const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
-export async function regular(file: string, limit: number) {
+export async function regular(file: string, limit: number, seen?: Set<string>) {
   const f = await open(
     file,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -19,6 +19,11 @@ export async function regular(file: string, limit: number) {
   try {
     const info = await f.stat()
     if (!info.isFile() || info.size < 1 || info.size > limit) throw new Error('LIVE_FILE')
+    if (seen) {
+      const id = info.dev + ':' + info.ino
+      if (seen.has(id)) throw new Error('LIVE_PAGES')
+      seen.add(id)
+    }
     const bytes = Buffer.alloc(info.size + 1)
     const { bytesRead } = await f.read(bytes, 0, bytes.length, 0)
     const after = await f.stat()
@@ -39,6 +44,15 @@ const asset = z
   .string()
   .max(256)
   .regex(/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css)$/)
+const pagePath = z
+  .string()
+  .max(256)
+  .regex(/^(?:[A-Za-z0-9_-]{1,64}\/)*[A-Za-z0-9_-]+\.html$/)
+const pageList = z.array(pagePath).min(1).max(12)
+function distinctPages(file: string, pages: string[]) {
+  const entry = basename(file)
+  return pagePath.safeParse(entry).success && new Set([entry, ...pages]).size === pages.length + 1
+}
 export const desktopSource = z.strictObject({
   type: z.literal('desktop'),
   file: absolute,
@@ -65,12 +79,15 @@ export const source = z.discriminatedUnion('type', [
         ),
     ]),
   }),
-  z.strictObject({
-    type: z.literal('page'),
-    file: absolute,
-    assets: z.array(asset).max(32),
-    digest,
-  }),
+  z
+    .strictObject({
+      type: z.literal('page'),
+      file: absolute,
+      assets: z.array(asset).max(32),
+      pages: pageList.optional(),
+      digest,
+    })
+    .refine(({ file, pages }) => !pages || distinctPages(file, pages)),
 ])
 export type Source = z.infer<typeof source>
 export async function readCode(file: string) {
@@ -79,28 +96,53 @@ export async function readCode(file: string) {
   if (!text.length || text.length > 4096 || /[\r\0]/.test(text)) throw new Error('LIVE_TEXT')
   return { text, digest: hash(bytes) }
 }
-async function readPage(file: string, assets: string[]) {
+async function readPage(file: string, assets: string[], pages: string[] = []) {
+  if (pages.length && (!pageList.safeParse(pages).success || !distinctPages(file, pages)))
+    throw new Error('LIVE_PAGES')
   if (!file.endsWith('.html') || new Set(assets).size !== assets.length || assets.length > 32)
     throw new Error('LIVE_ASSETS')
-  const files = new Map([['/', await regular(file, 512 * 1024)]])
-  const root = await realpath(dirname(file))
+  const directory = dirname(file)
+  const root = await realpath(directory).catch(() => {
+    throw new Error('LIVE_FILE')
+  })
+  if (pages.length && (await lstat(directory)).isSymbolicLink()) throw new Error('LIVE_PAGES')
+  // Bind each declared path and its bytes. Requests never access the disk.
+  const seen = pages.length ? new Set<string>() : undefined
+  const start = pages.length ? '/' + basename(file) : '/'
+  const files = new Map([[start, await regular(join(root, basename(file)), 512 * 1024, seen)]])
+  async function load(name: string, limit: number, error: string) {
+    const path = join(root, name)
+    if ((await realpath(path).catch(() => undefined)) !== path) throw new Error(error)
+    const bytes = await regular(path, limit, seen)
+    if ((await realpath(path).catch(() => undefined)) !== path) throw new Error(error)
+    files.set('/' + name, bytes)
+    return bytes.length
+  }
+  let html = 0
+  for (const name of pages) {
+    html += await load(name, 512 * 1024, 'LIVE_PAGES')
+    if (html > 4 * 1024 * 1024) throw new Error('LIVE_PAGES')
+  }
   let total = 0
   for (const name of assets) {
     if (!asset.safeParse(name).success) throw new Error('LIVE_ASSETS')
-    const path = join(root, name)
-    if ((await realpath(path)) !== path) throw new Error('LIVE_ASSETS')
-    const bytes = await regular(path, 2 * 1024 * 1024)
-    total += bytes.length
+    total += await load(name, 2 * 1024 * 1024, 'LIVE_ASSETS')
     if (total > 6 * 1024 * 1024) throw new Error('LIVE_ASSETS')
-    files.set('/' + name, bytes)
   }
-  return { files, digest: hash(JSON.stringify([...files].map(([k, v]) => [k, hash(v)]))) }
+  return { files, start, digest: hash(JSON.stringify([...files].map(([k, v]) => [k, hash(v)]))) }
 }
 export async function getSource(
-  family: 'code' | 'web',
+  family: 'code' | 'web' | 'explore',
   value: string,
   assets: string[] = [],
+  pages: string[] = [],
 ): Promise<Source> {
+  if (
+    !Array.isArray(pages) ||
+    pages.length > 12 ||
+    (pages.length && (family !== 'explore' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)))
+  )
+    throw new Error('LIVE_PAGES')
   const file = resolve(value)
   if (family === 'code') {
     if (assets.length) throw new Error('LIVE_ASSETS')
@@ -114,11 +156,13 @@ export async function getSource(
     })
   }
   const list = assets.slice().sort()
+  const additional = pages.slice().sort()
   return source.parse({
     type: 'page',
     file,
     assets: list,
-    digest: (await readPage(file, list)).digest,
+    ...(additional.length ? { pages: additional } : {}),
+    digest: (await readPage(file, list, additional)).digest,
   })
 }
 
@@ -128,7 +172,7 @@ export async function mounted<T>(
   s: Extract<Source, { type: 'page' }>,
   fn: (url: string) => Promise<T>,
 ) {
-  const { files, digest } = await readPage(s.file, s.assets)
+  const { files, digest, start } = await readPage(s.file, s.assets, s.pages)
   if (digest !== s.digest) throw new Error('LIVE_CHANGED')
   const server = createServer((req, res) => {
     const name = req.url ?? ''
@@ -136,7 +180,7 @@ export async function mounted<T>(
     if (!bytes || req.method !== 'GET') return res.writeHead(404).end()
     res.setHeader(
       'Content-Type',
-      name === '/'
+      name === '/' || name.endsWith('.html')
         ? 'text/html; charset=utf-8'
         : name.endsWith('.js')
           ? 'text/javascript'
@@ -149,7 +193,7 @@ export async function mounted<T>(
     await once(server, 'listening')
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('LIVE_MOUNT')
-    return await fn('http://127.0.0.1:' + address.port + '/')
+    return await fn('http://127.0.0.1:' + address.port + start)
   } finally {
     server.closeAllConnections()
     server.close()

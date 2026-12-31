@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>打样工作台</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body data-page="desk">
+    <header>
+      <div class="wrap mast">
+        <div class="brand"><span aria-hidden="true"></span>纸构印务</div>
+        <ol aria-label="打样流程">
+          <li aria-current="step">工作台</li>
+          <li>录入</li>
+          <li>复核</li>
+        </ol>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>打样工作台</h1>
+          <p>按待办要求录入打样，复核后在这里查看结果。</p>
+        </div>
+        <a class="primary new" href="edit.html">新建打样</a>
+      </div>
+      <div class="layout">
+        <div class="jobs">
+          <section class="panel">
+            <div class="section-title">
+              <h2 id="pending-title">待办任务</h2>
+              <span class="count" id="pending-count">2 项</span>
+            </div>
+            <table id="pending" aria-labelledby="pending-title">
+              <thead>
+                <tr>
+                  <th scope="col">项目名</th>
+                  <th scope="col">材料</th>
+                  <th scope="col">份数</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">
+                    <div class="project">
+                      <span class="cover hills" aria-hidden="true"></span>春山画册
+                    </div>
+                  </th>
+                  <td>铜版纸</td>
+                  <td><data value="12">12 份</data></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <div class="project">
+                      <span class="cover waves" aria-hidden="true"></span>海风明信片
+                    </div>
+                  </th>
+                  <td>白卡纸</td>
+                  <td><data value="8">8 份</data></td>
+                </tr>
+              </tbody>
+            </table>
+            <p id="no-pending" class="empty" hidden>全部待办均已完成。</p>
+          </section>
+          <section class="panel">
+            <div class="section-title">
+              <h2 id="records-title">已确认打样</h2>
+              <span class="count" id="records-count">0 项</span>
+            </div>
+            <p id="no-records" class="empty">暂无记录，确认打样后会在这里显示。</p>
+            <table id="records" aria-labelledby="records-title" hidden>
+              <thead>
+                <tr>
+                  <th scope="col">项目名</th>
+                  <th scope="col">材料</th>
+                  <th scope="col">份数</th>
+                  <th scope="col">费用</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </section>
+        </div>
+        <aside class="panel">
+          <div class="swatches" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h2>打样单价</h2>
+          <dl class="rates"></dl>
+          <p>费用按材料单价和份数计算。</p>
+        </aside>
+      </div>
+    </main>
+    <footer class="wrap">记录仅保留在当前标签页，关闭后清空。</footer>
+  </body>
+</html>

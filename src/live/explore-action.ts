@@ -5,9 +5,14 @@ import { actOnSurface, inspectSurface, type Control, type Surface } from './surf
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/)
 const label = z.string().min(1).max(160)
-const kind = z.enum(['press', 'text', 'number', 'range', 'select', 'check', 'radio'])
+const sitePath = z
+  .string()
+  .max(257)
+  .regex(/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.html$/)
+const kind = z.enum(['link', 'press', 'text', 'number', 'range', 'select', 'check', 'radio'])
 const descriptor = z.strictObject({
   key: hash,
+  destination: sitePath.optional(),
   row: z.literal(true).optional(),
   label,
   kind,
@@ -32,6 +37,8 @@ const observation = z.strictObject({
   before: hash,
   after: hash,
   textChanged: z.boolean(),
+  sourcePage: sitePath.optional(),
+  arrivedAt: sitePath.optional(),
   rowEffect: z.enum(['changed', 'unavailable', 'opened']).optional(),
   dialogEffect: z.enum(['opened', 'closed', 'updated', 'unchanged']).optional(),
   dialogKey: hash.optional(),
@@ -51,6 +58,8 @@ export const evidence = observation
     ({
       control,
       rowEffect,
+      sourcePage,
+      arrivedAt,
       otherRows,
       secondRow,
       secondDialog,
@@ -60,6 +69,18 @@ export const evidence = observation
       dialogOpener,
       dialogEffect,
     }) => {
+      if (control.kind === 'link') {
+        if (
+          !sourcePage ||
+          !arrivedAt ||
+          control.destination !== arrivedAt ||
+          sourcePage === arrivedAt ||
+          control.row ||
+          dialogKey ||
+          path.at(-1)?.value !== undefined
+        )
+          return false
+      } else if (control.destination || arrivedAt) return false
       if ((dialogKey === undefined) !== (dialogTitle === undefined)) return false
       if (dialogEffect && (!dialogKey || control.kind !== 'press')) return false
       if ((dialogEffect === 'updated' || dialogEffect === 'unchanged') !== !!dialogOpener)
@@ -70,6 +91,7 @@ export const evidence = observation
         (control.row ||
           (dialogEffect !== 'updated' && dialogEffect !== 'unchanged') ||
           secondDialog.dialogEffect !== dialogEffect ||
+          secondDialog.sourcePage !== sourcePage ||
           secondDialog.dialogKey !== dialogKey ||
           secondDialog.dialogOpener !== dialogOpener ||
           secondDialog.path.at(-1)?.key !== path.at(-1)?.key ||
@@ -81,6 +103,7 @@ export const evidence = observation
       return (
         !secondRow ||
         ((secondRow.otherRows ?? 0) > 0 &&
+          secondRow.sourcePage === sourcePage &&
           secondRow.rowEffect === rowEffect &&
           secondRow.dialogKey === dialogKey &&
           secondRow.dialogEffect === dialogEffect &&
@@ -120,6 +143,7 @@ export function available(c: Control, e: Evidence, view: Surface) {
   // A second distinct, repeated observation permits a row parameter.
   return (
     !c.disabled &&
+    view.path === e.sourcePage &&
     equal(describe(c), e.control) &&
     (!e.control.row ||
       e.secondRow !== undefined ||
@@ -129,7 +153,14 @@ export function available(c: Control, e: Evidence, view: Surface) {
 export function toolNames(actions: Evidence[]) {
   const result = new Map<string, string>()
   for (const { control: c } of actions) {
-    const verb = c.kind === 'press' ? 'press' : c.kind === 'radio' ? 'choose' : 'set'
+    const verb =
+      c.kind === 'link'
+        ? 'open'
+        : c.kind === 'press'
+          ? 'press'
+          : c.kind === 'radio'
+            ? 'choose'
+            : 'set'
     const slug = c.label
       .normalize('NFKD')
       .toLowerCase()
@@ -137,7 +168,14 @@ export function toolNames(actions: Evidence[]) {
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 32)
-    const base = 'web_' + verb + '_' + (slug || c.kind + '_' + c.key.slice(0, 7))
+    const stem = c.destination
+      ?.split('/')
+      .at(-1)
+      ?.replace(/\.html$/, '')
+      .replace(/-/g, '_')
+      .toLowerCase()
+      .slice(0, 32)
+    const base = 'web_' + verb + '_' + (slug || stem || c.kind + '_' + c.key.slice(0, 7))
     const name = [...result.values()].includes(base) ? base + '_' + c.key.slice(0, 7) : base
     requireWeb(!result.has(c.key) && ![...result.values()].includes(name), 'AMBIGUOUS')
     result.set(c.key, name)
@@ -153,7 +191,7 @@ export function schemaFor(c: Descriptor): Record<string, z.ZodType> {
   }
 }
 function valueSchema(c: Descriptor): Record<string, z.ZodType> {
-  if (c.kind === 'press' || c.kind === 'radio') return {}
+  if (c.kind === 'link' || c.kind === 'press' || c.kind === 'radio') return {}
   if (c.kind === 'check') return { value: z.boolean() }
   if (c.kind === 'text')
     return {
@@ -187,7 +225,7 @@ export function valid(c: Descriptor, value: Step['value']) {
 }
 export function samples(c: Control): Step[] {
   if (c.disabled) return []
-  if (c.kind === 'press' || c.kind === 'radio')
+  if (c.kind === 'link' || c.kind === 'press' || c.kind === 'radio')
     return c.kind === 'radio' && c.value === true ? [] : [{ key: c.key }]
   let candidates: Step['value'][]
   if (c.kind === 'select') candidates = c.options ?? []
@@ -287,6 +325,9 @@ export async function perform(b: Board, before: Surface, step: Step, focus?: Foc
   requireWeb(c && !c.disabled && valid(describe(c), step.value), 'CONTROL')
   await actOnSurface(b, c, step.value)
   const after = await settle(b, (view) => {
+    if (c.kind === 'link')
+      return view.path === c.destination && before.path !== view.path && !view.dialog
+    requireWeb(view.path === before.path, 'DENIED')
     if (equal(before, view)) return false
     if (c.kind !== 'press') {
       const field = view.controls.find((v) => v.key === c.key)
@@ -334,6 +375,7 @@ export async function perform(b: Board, before: Surface, step: Step, focus?: Foc
 }
 export function stateKey(view: Surface) {
   return digest([
+    view.path,
     view.dialog?.key,
     view.controls.map((c) => [describe(c), c.key, c.disabled, c.kind === 'radio' ? c.value : null]),
   ])

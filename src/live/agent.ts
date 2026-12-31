@@ -1,3 +1,4 @@
+import { verifyRoute, reviewReturn, onArrival, type RouteReview } from './agent-site.js'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { completion, localPort, record, type Message, type ObjectValue } from './agent-model.js'
@@ -95,7 +96,7 @@ export function desktopState(view: ObjectValue) {
 
 // Keep llama.cpp's grammar simple. The original MCP input schema, including
 // bounds omitted from this grammar, is always checked before dispatch.
-function grammar(schema: unknown, rows?: Set<string>): ObjectValue {
+function grammar(schema: unknown, rows?: Set<string>, recordNames?: Set<string>): ObjectValue {
   if (!record(schema)) return {}
   if (Array.isArray(schema.enum)) return { enum: schema.enum }
   if (schema.const !== undefined) return { enum: [schema.const] }
@@ -105,7 +106,11 @@ function grammar(schema: unknown, rows?: Set<string>): ObjectValue {
       Object.fromEntries(
         Object.entries(properties).map(([k, v]) => [
           k,
-          k === 'row' && rows ? { enum: [...rows] } : grammar(v),
+          k === 'row' && rows
+            ? { enum: [...rows] }
+            : k === 'value' && recordNames
+              ? { enum: [...recordNames] }
+              : grammar(v),
         ]),
       ),
       Array.isArray(schema.required) ? schema.required : [],
@@ -139,8 +144,8 @@ async function catalog(client: Peer) {
       name,
       validate,
       summary: { name, description, input: input.properties ?? {}, required: input.required ?? [] },
-      action: (rows?: Set<string>) =>
-        strict({ tool: { enum: [name] }, input: grammar(input, rows) }),
+      action: (rows?: Set<string>, recordNames?: Set<string>) =>
+        strict({ tool: { enum: [name] }, input: grammar(input, rows, recordNames) }),
     }
   })
   return {
@@ -152,9 +157,15 @@ async function catalog(client: Peer) {
           /^(?:first_|second_)?(?:web|desktop)_read$/.test(t.name),
       )
       .map((t) => t.name),
-    actions: (allowed: (name: string) => boolean, rows: Map<string, Set<string>>) => ({
+    actions: (
+      allowed: (name: string) => boolean,
+      rows: Map<string, Set<string>>,
+      recordNames: Map<string, Set<string>>,
+    ) => ({
       anyOf: [
-        ...entries.filter((e) => allowed(e.name)).map((e) => e.action(rows.get(e.name))),
+        ...entries
+          .filter((e) => allowed(e.name))
+          .map((e) => e.action(rows.get(e.name), recordNames.get(e.name))),
         finalAnswer,
       ],
     }),
@@ -226,17 +237,19 @@ export async function runAgent(
   const initial: Record<string, ObjectValue> = {}
   const active = new Map<string, Set<string>>()
   const rows = new Map<string, Set<string>>()
+  const recordNames = new Map<string, Set<string>>()
   const latest = new Map<string, ObjectValue>()
   const pending = new Map<string, string>()
   const dialogs = new Map<string, Dialog>()
   const reviewedDialogs = new Set<string>()
-  const update = (prefix: string, output: ObjectValue) => {
+  const update = (prefix: string, output: ObjectValue, invoked?: string) => {
     if (!Array.isArray(output.controls) || (desktopPrefix.test(prefix) && !desktopState(output)))
       throw new Error('LIVE_AGENT_VIEW')
     const names = new Set([prefix + 'read'])
     // Each observation replaces that window's complete view. Never carry an
     // old row over to a different tool, page or later revision of this view.
     if (webPrefix.test(prefix)) {
+      verifyRoute(latest.get(prefix + 'read'), output, invoked)
       const previous = dialogs.get(prefix)
       const dialog = dialogOf(output)
       latest.set(prefix + 'read', output)
@@ -303,6 +316,12 @@ export async function runAgent(
   }
   const observedAll = tools.every(({ name }) => Object.hasOwn(initial, name))
   const allowed = (name: string, input?: ObjectValue) => {
+    const entries = recordNames.get(name)
+    if (
+      entries &&
+      (!entries.size || (input && (typeof input.value !== 'string' || !entries.has(input.value))))
+    )
+      return false
     const choices = rows.get(name)
     if (
       choices &&
@@ -318,7 +337,10 @@ export async function runAgent(
       Array.isArray(view.controls) &&
       view.controls.some((c) => record(c) && c.submit === true),
   )
+  const site = Object.values(initial).some((view) => typeof view.path === 'string')
   const pageGuide = [
+    site &&
+      'On a multi-page site, heading is the actual main heading. Use the visible values from the page, including earlier pages. A link opens a different document. Follow one current link per requested transition, including the return trip. Check the current path before answering. Do not repeat a save or confirmation.',
     dialogs.size && dialogGuide,
     rows.size &&
       'For a row action, copy the exact row title paired with that tool in the latest view of its window. Never use a position or a title from another control. If asked to remove a row, call its removal tool after it appears. Reporting a shorter list cannot remove rows. Read results from the observation directly. Never change sort order unless requested.',
@@ -342,7 +364,8 @@ export async function runAgent(
   // Keep full snapshots in the audit record. Repeating every button name
   // three times in the prompt can obscure the result of a text operation.
   function present(tool: string, output: ObjectValue) {
-    if (webPrefix.test(tool) && output.dialog !== undefined) return output
+    if (webPrefix.test(tool) && (output.dialog !== undefined || output.path !== undefined))
+      return output
     if (desktopPrefix.test(tool) && Array.isArray(output.controls) && output.controls.length > 8) {
       // The catalog already describes the buttons. Retain fields and
       // disabled controls; avoid burying the result under another keypad.
@@ -395,23 +418,28 @@ export async function runAgent(
     },
   ]
   const steps: Step[] = []
+  let roundStart = 0
   let checkedInitial = false
   let checkedPending = false
   let reviewedWindows = false
   let reviewedRows = false
+  let reviewedHops = 0
   let rowReview: Message[] | undefined
+  let routeReview: RouteReview | undefined
   let corrections = 0
   for (;;) {
     const done = steps.length >= maxSteps
     const review: Message[] | undefined = rowReview
     rowReview = undefined
+    const route: RouteReview | undefined = routeReview
+    routeReview = undefined
     const permitted = (name: string, input?: ObjectValue) =>
-      allowed(name, input) && (!review || rows.has(name))
+      allowed(name, input) && (!review || rows.has(name)) && (!route || route.names.has(name))
     const choice = await completion(
       port,
       model,
-      review ?? messages,
-      done ? finalAnswer : actions(permitted, rows),
+      route?.messages ?? review ?? messages,
+      done ? finalAnswer : actions(permitted, rows, recordNames),
     )
     if (
       record(choice) &&
@@ -430,6 +458,22 @@ export async function runAgent(
             'Only initial observations were taken. No edits were made. Use an available tool for the request, or explicitly read the relevant state for a question. Never claim an unperformed edit.',
         })
         continue
+      }
+      // Check for a missing trip back at most once per arrival.
+      const hops = site ? steps.filter((s) => s.output.navigated).length : 0
+      if (!done && !dialogs.size && hops > reviewedHops) {
+        reviewedHops = hops
+        routeReview = await reviewReturn({
+          initial,
+          latest,
+          steps,
+          allowed,
+          onEvent,
+          port,
+          model,
+          goal,
+        })
+        if (routeReview) continue
       }
       const pendingDialogs = Object.fromEntries(
         [...dialogs].map(([prefix, dialog]) => [prefix + 'read', dialog]),
@@ -601,7 +645,7 @@ export async function runAgent(
     for (const prefix of active.keys())
       if (tool.startsWith(prefix)) {
         const wasDialog = dialogs.has(prefix)
-        update(prefix, output)
+        update(prefix, output, tool)
         if (webPrefix.test(prefix)) hint = dialogHint(output)
         if (tool === prefix + 'read' || wasDialog || dialogs.has(prefix)) continue
         pending.delete(prefix)
@@ -622,8 +666,52 @@ export async function runAgent(
         )
         if (ready.length === 1) pending.set(prefix, ready[0]!)
       }
+    const progress = onArrival(webPrefix.exec(tool)?.[0], output, initial, steps, goal)
+    const remaining = progress.remaining
+    if (progress.field && active.size === 1 && tools.every((t) => webPrefix.test(t.name))) {
+      recordNames.set(progress.field, new Set(remaining))
+    }
+    hint += progress.hint
     steps.push({ tool, input, output })
     onEvent?.(structuredClone({ type: 'result', tool, input, output }))
+    // Separate rounds on a multi-page site can look identical. On return
+    // with more named records, replace the old prompts with actual inputs
+    // and the current view. Never preselect the next tool or enter a value.
+    if (
+      remaining.length &&
+      active.size === 1 &&
+      steps.length < maxSteps &&
+      tools.every((t) => webPrefix.test(t.name))
+    ) {
+      roundStart = steps.length
+      onEvent?.({ type: 'review', remaining })
+      messages.splice(1, messages.length - 1, {
+        role: 'user',
+        content:
+          'Current application state after one or more completed rounds: ' +
+          JSON.stringify(output) +
+          '\nOriginal request: ' +
+          goal +
+          '\nInputs already supplied in previous rounds: ' +
+          JSON.stringify(
+            steps
+              .filter((s) => s.output.applied && s.input.value !== undefined)
+              .map((s) => s.input.value),
+          ) +
+          '\nRequested row names with NO inputs entered yet: ' +
+          JSON.stringify(remaining) +
+          '. If the user asked to process these rows, continue with the next one now. Only report completion for operations actually performed. Leave any rows the user asked to preserve untouched.',
+      })
+      continue
+    }
+    for (const [field, names] of recordNames)
+      if (allowed(field))
+        hint +=
+          '\nCurrently eligible entries for ' +
+          field +
+          ': ' +
+          JSON.stringify([...names]) +
+          '. Use only the matching row data from the latest entry page. Never copy fields from a previous record.'
     messages.push(
       { role: 'assistant', content: JSON.stringify({ tool, input }) },
       {
@@ -641,8 +729,9 @@ export async function runAgent(
             ? 'Action limit reached. Report completed actions and any remaining work.'
             : 'Original request: ' +
               goal +
-              '\nAlready called: ' +
+              (roundStart ? '\nAlready called for this record ONLY: ' : '\nAlready called: ') +
               steps
+                .slice(roundStart)
                 .filter((s) => s.output.applied !== false || s.output.dispatched === true)
                 .map((s) =>
                   output.dialog && s.output.dialog && Object.keys(s.input).length

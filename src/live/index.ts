@@ -25,6 +25,7 @@ type Create = Grant & {
   confirmTrials?: boolean
   out: string
   asset?: string[]
+  page?: string[]
   visible?: boolean
   only?: string[]
 }
@@ -35,16 +36,18 @@ const action = z.strictObject({
   mutates: z.boolean(),
   inputSchema: proof,
 })
-const manifest = z.strictObject({
-  version: z.literal(1),
-  engine: z.literal(VERSION),
-  source,
-  visible: z.boolean(),
-  explore: z.boolean().optional(),
-  edit: z.boolean(),
-  identity: proof,
-  actions: z.array(action).min(1).max(80),
-})
+const manifest = z
+  .strictObject({
+    version: z.literal(1),
+    engine: z.literal(VERSION),
+    source,
+    visible: z.boolean(),
+    explore: z.boolean().optional(),
+    edit: z.boolean(),
+    identity: proof,
+    actions: z.array(action).min(1).max(80),
+  })
+  .refine((m) => m.source.type !== 'page' || !m.source.pages || !!m.explore)
 type Manifest = z.infer<typeof manifest>
 function authorize(o: Grant, edit: boolean) {
   if (!o.confirmOpen) throw new Error('LIVE_CONFIRM_OPEN')
@@ -65,7 +68,9 @@ async function open(
     return openCode(initial.text)
   }
   const launch = (url: string) =>
-    explore ? openExplorer(url, visible, edit, expected, scope) : openWeb(url, visible, expected)
+    explore
+      ? openExplorer(url, visible, edit, expected, scope, s.type === 'page' ? s.pages : undefined)
+      : openWeb(url, visible, expected)
   return s.type === 'url' ? launch(s.url) : mounted(s, launch)
 }
 function describe(app: LiveApp) {
@@ -108,6 +113,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (family !== 'explore' && o.page?.length) throw new Error('LIVE_PAGES')
   const dest = resolve(o.out)
   if (
     await lstat(dest).catch((e) => {
@@ -119,7 +125,7 @@ export async function createLive(
   const s =
     family === 'desktop'
       ? await getDesktopSource(target, o)
-      : await getSource(family === 'explore' ? 'web' : family, target, o.asset)
+      : await getSource(family, target, o.asset, o.page)
   const visible = family !== 'code' && !!o.visible
   const app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
   let m: Manifest

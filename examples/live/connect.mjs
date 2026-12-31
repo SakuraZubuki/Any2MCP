@@ -3,7 +3,18 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-const installed = process.argv[3] === '--installed'
+import { Command } from 'commander'
+const collect = (value, values) => [...values, value]
+const command = new Command()
+  .name('npm run connect --')
+  .argument('<app-or-entry>', 'macOS 应用或本机 HTML 入口')
+  .option('--installed', '使用当前目录安装的 Any2MCP')
+  .option('--headless', '在后台操作网页')
+  .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
+  .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
+  .allowExcessArguments(false)
+  .parse()
+const { installed, headless, page, asset } = command.opts()
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
 const terminal = createInterface({ input: process.stdin, output: process.stdout })
 const lines = terminal[Symbol.asyncIterator]()
@@ -14,17 +25,19 @@ async function prompt(s) {
 }
 const pretty = (s) => JSON.stringify(s).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '�')
 async function run() {
-  if (!process.argv[2] || process.argv.length !== (installed ? 4 : 3))
-    throw Error('使用 npm run connect -- ./Test.app 或 npm run connect -- ./app.html')
-  const target = realpathSync(process.argv[2])
+  const target = realpathSync(command.args[0])
   const desktop = target.endsWith('.app')
-  if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或单文件 HTML。')
+  if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或本机 HTML 入口。')
+  if (desktop && (page.length || asset.length || headless))
+    throw Error('附页、网页资源和后台模式仅适用于 HTML。')
   console.log('将启动并读取', pretty(target))
   console.log(
     desktop
       ? '只选可信应用。启动可能联网、恢复数据或更改偏好。没有系统沙箱。请先退出应用。'
-      : '仅支持可离线运行的单文件页面。请使用允许执行和查看的非敏感网页。',
+      : '请使用可信、允许执行和查看的非敏感离线网页。打开时可能执行页面脚本。',
   )
+  if (page.length) console.log('允许访问的附页', pretty(page))
+  if (asset.length) console.log('允许载入的资源', pretty(asset))
   if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   const parent = installed ? process.cwd() : resolve('.any2mcp')
   mkdirSync(parent, { recursive: true, mode: 0o700 })
@@ -40,7 +53,9 @@ async function run() {
           '--confirm-open',
           '--out',
           dir,
-          ...(desktop ? [] : ['--visible']),
+          ...(desktop || headless ? [] : ['--visible']),
+          ...page.map((path) => '--page=' + path),
+          ...asset.map((path) => '--asset=' + path),
           ...args,
         ],
         {
@@ -107,6 +122,7 @@ async function run() {
       report.pin,
       '--confirm-open',
       ...(report.edit ? ['--confirm-edit'] : []),
+      ...(page.length ? ['--max-steps', '24'] : []),
       '--goal',
       goal,
       '--out',

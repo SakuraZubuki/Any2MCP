@@ -75,6 +75,8 @@ async function trial(
         before: digest(view),
         after: digest(after),
         textChanged: view.text !== after.text,
+        ...(view.path ? { sourcePage: view.path } : {}),
+        ...(c.kind === 'link' ? { arrivedAt: after.path } : {}),
         ...effect,
         revealed: after.controls
           .filter((x) => !x.disabled && !view.controls.some((v) => v.key === x.key && !v.disabled))
@@ -146,6 +148,10 @@ function candidates(node: Node, known: Map<string, Evidence>) {
   // representative inputs before testing it, then fall back to the bare press.
   const fill: Step[] = []
   for (const c of active) {
+    if (c.kind === 'link') {
+      add(c, [...node.path, { key: c.key }])
+      continue
+    }
     if (c.kind === 'press') continue
     const choices = samples(c)
     const first = choices[0]
@@ -158,8 +164,9 @@ function candidates(node: Node, known: Map<string, Evidence>) {
         !c.row &&
         (node.view.dialog
           ? c.kind === 'text' || c.kind === 'number' || (!fill.length && c.kind === 'select')
-          : (c.kind === 'text' || c.kind === 'number') &&
-            (c.value === '' || c.value === undefined)) &&
+          : ((c.kind === 'text' || c.kind === 'number') &&
+              (c.value === '' || c.value === undefined)) ||
+            (c.kind === 'select' && !c.options?.includes(String(c.value)))) &&
         node.path.length + fill.length < MAX_PATH - 1
       )
         fill.push(first)

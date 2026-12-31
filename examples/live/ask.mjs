@@ -20,7 +20,12 @@ export async function ask(cli, args, root = process.cwd()) {
         if (event.type === 'review')
           console.log(
             '重新核对',
-            event.untouched ?? event.pendingForms ?? event.pendingDialogs ?? event.visibleRows,
+            event.untouched ??
+              event.pendingForms ??
+              event.pendingDialogs ??
+              event.routes ??
+              event.remaining ??
+              event.visibleRows,
           )
         if (event.type === 'result' && event.output.addedLines?.length)
           console.log('界面 →', event.output.addedLines.join(' · '))

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>复核打样</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body data-page="review">
+    <header>
+      <div class="wrap mast">
+        <div class="brand"><span aria-hidden="true"></span>纸构印务</div>
+        <ol aria-label="打样流程">
+          <li>工作台</li>
+          <li>录入</li>
+          <li aria-current="step">复核</li>
+        </ol>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>复核打样</h1>
+          <p>核对项目明细和费用。确认后，记录会出现在工作台。</p>
+        </div>
+      </div>
+      <div class="layout">
+        <section class="panel entry">
+          <div class="section-title">
+            <h2>打样明细</h2>
+            <span class="count" id="state">待确认</span>
+          </div>
+          <div id="summary">
+            <dl class="details">
+              <div>
+                <dt>项目名</dt>
+                <dd id="project"></dd>
+              </div>
+              <div>
+                <dt>材料</dt>
+                <dd id="stock"></dd>
+              </div>
+              <div>
+                <dt>份数</dt>
+                <dd id="copies"></dd>
+              </div>
+              <div>
+                <dt>单价</dt>
+                <dd id="rate"></dd>
+              </div>
+            </dl>
+            <div class="total"><span>打样费用</span><output id="amount"></output></div>
+          </div>
+          <div class="actions">
+            <p role="status" id="status"></p>
+            <button class="primary" type="button" id="confirm" disabled>确认打样</button>
+            <a class="primary next" href="index.html" hidden>返回工作台</a>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="swatches" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h2>打样单价</h2>
+          <dl class="rates"></dl>
+          <p>费用按材料单价和份数计算。</p>
+        </aside>
+      </div>
+    </main>
+    <footer class="wrap">记录仅保留在当前标签页，关闭后清空。</footer>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { request } from 'node:http'
-import type { Browser, BrowserContext, Page } from 'playwright-core'
+import type { Browser, BrowserContext, ElementHandle, Page } from 'playwright-core'
 import { localOrigin } from '../primitives.js'
 import { fetchDocument } from '../widget/page.js'
 
@@ -27,12 +27,18 @@ export function address(input: string) {
 }
 
 type Asset = { type: 'script' | 'stylesheet'; body: Buffer }
-type Snapshot = {
+type CapturedDocument = {
   url: string
   html: string
   assets: Map<string, Asset>
   resourceDigest: string
   inline: string[]
+}
+
+type Snapshot = {
+  url: string
+  documents: Map<string, CapturedDocument>
+  resourceDigest: string
 }
 
 // GETs are issued only from Node, once per approved, static reference. Neither
@@ -91,7 +97,12 @@ function isolate(browser: Browser, javaScriptEnabled: boolean) {
 
 // Parse in a script-free context. Validate every reference before loading any
 // asset. No CSS imports, lazy scripts, remote fonts or dynamic URLs are fetched.
-export async function snapshot(browser: Browser, url: string): Promise<Snapshot> {
+async function readDocument(
+  browser: Browser,
+  url: string,
+  shared: Map<string, Asset>,
+  site: boolean,
+): Promise<CapturedDocument> {
   const html = await fetchDocument(url).catch(() => {
     throw new WebFailure('LIVE_WEB_DOCUMENT')
   })
@@ -128,10 +139,11 @@ export async function snapshot(browser: Browser, url: string): Promise<Snapshot>
     )
     const paths = new Map<string, Asset['type']>()
     for (const { type, path } of refs) {
+      const local = site ? path.replace(/^(?:\.\.\/)+/, '') : path
       const ext = type === 'script' ? /\.m?js$/ : /\.css$/
       requireWeb(
         path.length <= 240 &&
-          /^(?:\/|\.\/)?(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(path) &&
+          /^(?:\/|\.\/)?(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(local) &&
           ext.test(path),
         'RESOURCE',
       )
@@ -143,7 +155,10 @@ export async function snapshot(browser: Browser, url: string): Promise<Snapshot>
     const hashes: string[] = []
     let size = Buffer.byteLength(html)
     for (const [href, type] of paths) {
-      const body = await asset(href, type)
+      const known = shared.get(href)
+      requireWeb(!known || known.type === type, 'RESOURCE')
+      const body = known?.body ?? (await asset(href, type))
+      shared.set(href, { type, body })
       size += body.length
       requireWeb(size <= 4 * 1024 * 1024, 'RESOURCE')
       assets.set(href, { type, body })
@@ -163,9 +178,40 @@ export async function snapshot(browser: Browser, url: string): Promise<Snapshot>
   }
 }
 
+// Build a closed set of reviewed documents before executing application JS.
+// No additional HTML requests are derived from the contents of an anchor.
+export async function snapshot(
+  browser: Browser,
+  url: string,
+  pages: string[] = [],
+): Promise<Snapshot> {
+  const targets = [url]
+  if (pages.length) {
+    requireWeb(
+      pages.length <= 12 && /^\/[A-Za-z0-9_-]+\.html$/.test(new URL(url).pathname),
+      'TARGET',
+    )
+    for (const name of pages) {
+      requireWeb(
+        name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.html$/.test(name),
+        'TARGET',
+      )
+      const target = address(new URL(name, url).href)
+      requireWeb(!targets.includes(target), 'TARGET')
+      targets.push(target)
+    }
+  }
+  const documents = new Map<string, CapturedDocument>()
+  const shared = new Map<string, Asset>()
+  for (const target of targets)
+    documents.set(target, await readDocument(browser, target, shared, pages.length > 0))
+  const hashes = [...documents.values()].map((d) => d.resourceDigest)
+  return { url, documents, resourceDigest: pages.length ? digest(hashes) : hashes[0]! }
+}
+
 // This is an additional tripwire for audited static apps, not a sandbox for
-// hostile code. Only hash links are available to mode controls.
-function restrict() {
+// hostile code. Each permitted document request is checked again in Node.
+function restrict(targets: string[]) {
   let blocked = false
   function deny(): never {
     blocked = true
@@ -237,7 +283,13 @@ function restrict() {
         link &&
         (link.hasAttribute('download') ||
           link.hasAttribute('target') ||
-          !/^#[A-Za-z0-9_/-]{0,64}$/.test(link.getAttribute('href') ?? ''))
+          (!/^#[A-Za-z0-9_/-]{0,64}$/.test(link.getAttribute('href') ?? '') &&
+            !(
+              event.isTrusted &&
+              link instanceof HTMLAnchorElement &&
+              !link.hasAttribute('ping') &&
+              targets.includes(link.href)
+            )))
       ) {
         blocked = true
         event.preventDefault()
@@ -247,7 +299,13 @@ function restrict() {
   )
 }
 
-export type Board = { page: Page; check: () => Promise<void>; close: () => Promise<void> }
+export type Board = {
+  page: Page
+  check: () => Promise<void>
+  close: () => Promise<void>
+  paths: string[]
+  follow: (el: ElementHandle<HTMLElement>, destination: string) => Promise<void>
+}
 const policy = [
   "default-src 'none'",
   "style-src 'self' 'unsafe-inline'",
@@ -263,13 +321,18 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
   const close = () => context.close().catch(() => {})
   try {
     context.setDefaultTimeout(1800)
-    let denied = false,
-      served = false
-    const pending = new Set(source.assets.keys())
+    let denied = false
+    let active: CapturedDocument | undefined
+    // There is one initial load. After that, only follow() can authorize
+    // the next document. An unrelated press, reload or redirect cannot.
+    let expected: string | undefined = source.url
+    let pending = new Set<string>()
+    const targets = source.documents.size > 1 ? [...source.documents.keys()] : []
+    const paths = targets.map((target) => new URL(target).pathname)
     const block = () => {
       denied = true
     }
-    await context.addInitScript(restrict)
+    await context.addInitScript(restrict, targets)
     const page = await context.newPage()
     context.on('page', (popup) => {
       block()
@@ -288,7 +351,7 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
     page.on('websocket', block)
     page.on('worker', block)
     page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame() || frame.url().split('#')[0] !== source.url) block()
+      if (frame !== page.mainFrame() || frame.url().split('#')[0] !== active?.url) block()
     })
     await context.routeWebSocket('**/*', (socket) => {
       block()
@@ -306,21 +369,28 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
           'Permissions-Policy':
             'clipboard-read=(), clipboard-write=(), camera=(), microphone=(), geolocation=()',
         }
-        if (!served && r.url() === source.url && r.isNavigationRequest()) {
-          served = true
+        if (r.isNavigationRequest()) {
+          const doc = source.documents.get(r.url())
+          requireWeb(
+            !denied && doc && r.url() === expected && !pending.size && !r.redirectedFrom(),
+            'DENIED',
+          )
+          expected = undefined
+          active = doc
+          pending = new Set(doc.assets.keys())
           await route.fulfill({
             status: 200,
-            body: source.html,
+            body: doc.html,
             headers: {
               ...headers,
               'Content-Type': 'text/html; charset=utf-8',
-              'Content-Security-Policy': policy + "; script-src 'self' " + source.inline.join(' '),
+              'Content-Security-Policy': policy + "; script-src 'self' " + doc.inline.join(' '),
             },
           })
         } else {
-          const asset = source.assets.get(r.url())
+          const asset = active?.assets.get(r.url())
           requireWeb(
-            served &&
+            active &&
               asset &&
               !r.isNavigationRequest() &&
               asset.type === r.resourceType() &&
@@ -347,8 +417,10 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
     const check = async () => {
       requireWeb(
         !denied &&
-          served &&
-          page.url().split('#')[0] === source.url &&
+          active &&
+          !pending.size &&
+          !expected &&
+          page.url().split('#')[0] === active.url &&
           (await page.evaluate(
             () =>
               Reflect.get(window, '__liveWebBlocked') === false &&
@@ -362,7 +434,36 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
     await page.goto(source.url, { waitUntil: 'load', timeout: 4500 })
     requireWeb(!pending.size, 'RESOURCE')
     await check()
-    return { page, check, close }
+    const follow: Board['follow'] = async (el, destination) => {
+      await check()
+      requireWeb(paths.includes(destination) && !expected, 'TARGET')
+      const next = new URL(destination, source.url).href
+      requireWeb(
+        next !== active?.url &&
+          targets.includes(next) &&
+          (await el.evaluate(
+            (a, url) =>
+              a instanceof HTMLAnchorElement &&
+              a.href === url &&
+              !a.matches('[target],[download],[ping],[rel~=external]'),
+            next,
+          )),
+        'CONTROL',
+      )
+      expected = next
+      try {
+        await el.click()
+        await page.waitForURL(next, { waitUntil: 'load', timeout: 3500 })
+        await check()
+        requireWeb(active?.url === next, 'DENIED')
+      } catch {
+        block()
+        throw new WebFailure('LIVE_WEB_DENIED')
+      } finally {
+        expected = undefined
+      }
+    }
+    return { page, check, close, paths, follow }
   } catch (e) {
     await close()
     throw e

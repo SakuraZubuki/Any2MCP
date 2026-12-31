@@ -44,6 +44,20 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 将 `page-service/mcp.json` 里的服务加入支持 stdio 的客户端即可。连接后调用 `web_read` 获取实际可用动作。生成器会在独立临时副本中为每条候选路径尝试两次，包括可能改变页面的操作。`--only` 限制发布给模型的工具。只使用可信、非敏感、允许自动试用的页面，禁止外部联网效果、普通表单导航和剪贴板访问。使用独立的 Chrome 上下文，不登录，断开即清空。隔离措施无法保障运行不可信网页的安全。
 
+### 接入包含多个 HTML 文件的本机网站
+
+选择一个已审阅、可自动试用的本机入口。用 `--page` 逐一声明其他 HTML 文档，用 `--asset` 声明各页所需的脚本和样式。文件名相对于入口所在目录。下例假设有三张页面和两个公共资源。
+
+```sh
+./node_modules/.bin/any2mcp live-explore ./index.html \
+  --page edit.html --page review.html --asset style.css --asset app.js \
+  --confirm-open --confirm-edit --out site
+```
+
+将 `site/mcp.json` 中的服务加入客户端。`web_read` 返回当前文档 `path` 和可见控件。使用带 `tool` 的链接时无需参数。每个跳转工具都绑定到一个来源页和一个实际验证过的目标页。打开后检查 `navigated` 和当前页的 `controls`，再决定下一步。切换页面沿用同一个临时标签页。退出后不保留临时网页数据。没有 `--confirm-edit` 时仅查看初始页面。链接在探索与使用时都可能触发页面脚本。
+
+最多 12 个附页。入口和附页名称只使用 ASCII 字母、数字、下划线、连字符和 `.html`，附页可在子目录。仅支持明确声明的本机文件之间的普通链接。没有提供任意网址跳转、登录会话、网络写入或自动目录扫描功能。
+
 ### 在网页弹窗中操作
 
 当 `web_read` 返回 `dialog` 时，使用本次 `controls` 中带 `tool` 的控件。打开前的背景控件暂不可用。原生 `showModal()` 和声明为模态的 ARIA 对话框支持单层切换。原生弹窗可以通过无导航的 `method="dialog"` 表单关闭。
