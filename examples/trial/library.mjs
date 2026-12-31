@@ -1,6 +1,6 @@
 // The host chooses grants and the reviewed pin. Never load commands, grants,
 // display strings or example inputs from exported profile JSON files.
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Command } from 'commander'
@@ -13,7 +13,8 @@ import { resolveGrants } from '../../dist/grants.js'
 import { trialCatalog, trialWindow } from './app.mjs'
 import { demoPacks } from '../studio/permissions.mjs'
 import { readers } from '../raster/task.mjs'
-import { example } from '../library/validate.mjs'
+import { example, pythonModule } from '../library/validate.mjs'
+import { pythonNames, pythonModules } from '../library/python.mjs'
 
 export async function openLibrary(directory, policy, options = {}, action) {
   if (!/^[0-9a-f]{64}$/.test(policy.pin ?? '')) throw new Error('TRIAL_PIN')
@@ -39,6 +40,15 @@ export async function openLibrary(directory, policy, options = {}, action) {
     const policy = grants.scope([t])
     if (policy.only?.length !== 1 || policy.only[0] !== t.name || policy.pin !== catalogPin([t]))
       throw new Error('TRIAL_SCOPE')
+    const python = t.contract.provider === 'python'
+    if (
+      python
+        ? policy.allowPython?.length !== 1 ||
+          policy.allowFunction?.length !== 1 ||
+          policy.allowFunction[0] !== t.name
+        : policy.allowFunction?.length || policy.allowPython?.length
+    )
+      throw new Error('TRIAL_PYTHON_SCOPE')
     scopes.set(t.name, { policy, listing: { tools: [entry] } })
     groups[t.name] = t.contract.provider
   }
@@ -61,6 +71,8 @@ export function demoPolicy(root, pin, opts) {
     allowHelp: ['jq', 'python_json'],
     allowPandoc: true,
     allowIcu: true,
+    allowPython: opts.withPython ? [...pythonModules] : [],
+    allowFunction: opts.withPython ? [...pythonNames] : [],
     allowOffice: !!opts.withOffice,
     allowCalc: !!opts.withCalc,
     allowUnits: !!opts.withUnits,
@@ -80,6 +92,8 @@ export async function demoLibrary(root, pin, opts = {}, action) {
   )
   const examples = {}
   for (const { name, contract } of await loadTools(directory)) {
+    if (contract.provider === 'python' && contract.source !== pythonModule(name))
+      throw new Error('TRIAL_PYTHON_SCOPE')
     examples[name] = example({ name, provider: contract.provider })[0]
   }
   return openLibrary(
@@ -90,7 +104,8 @@ export async function demoLibrary(root, pin, opts = {}, action) {
   )
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const entry = process.argv[1] && (await realpath(process.argv[1]).catch(() => undefined))
+if (entry && import.meta.url === pathToFileURL(entry).href) {
   const opts = new Command()
     .option(
       '--check',
@@ -99,6 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .description('Try a reviewed examples/library catalog in a local browser.')
     .requiredOption('--library <path>')
     .requiredOption('--pin <digest>')
+    .option('--with-python')
     .option('--with-images')
     .option('--with-office')
     .option('--with-calc')

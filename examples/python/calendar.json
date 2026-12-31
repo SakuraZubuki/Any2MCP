@@ -1,0 +1,6 @@
+[
+  { "input": { "period": "2", "vintage": "2019" }, "output": { "span": "28" } },
+  { "input": { "period": "11", "vintage": "2021" }, "output": { "span": "30" } },
+  { "input": { "period": "2", "vintage": "2024" }, "output": { "span": "29" } },
+  { "input": { "period": "8", "vintage": "2022" }, "output": { "span": "31" } }
+]

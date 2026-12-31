@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>函数教学 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --ink: #192f46;
+      --faint: #536479;
+      --line: #dce3ec;
+      --sky: #edf3fc;
+      --blue: #2453aa;
+      --ok: #126754;
+      --mint: #def5ea;
+      --gold: #945008;
+      --sand: #fff0cf;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      margin: 0;
+      background: #f3f5f8;
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    main {
+      width: min(1180px, 94vw);
+      margin: auto;
+      padding: 0 0 32px;
+    }
+    header,
+    .bar,
+    .actions,
+    .options,
+    .trial,
+    .rail,
+    .summary,
+    .mapping,
+    .note {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .bar,
+    .actions {
+      justify-content: space-between;
+    }
+    .bar,
+    .actions,
+    .options,
+    .trial,
+    .rail,
+    .summary {
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 17px 0;
+      border-bottom: 1px solid #d3dae3;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 18px;
+      font-weight: 750;
+    }
+    .brand i {
+      width: 28px;
+      height: 26px;
+      display: inline-block;
+      background: linear-gradient(125deg, #274da5 0 47%, #f3f5f8 47% 54%, #e3992a 54%);
+      border-radius: 8px;
+    }
+    .brand span {
+      color: var(--faint);
+      font-size: 14px;
+      font-weight: 500;
+      padding-left: 12px;
+      border-left: 1px solid #c7d2dd;
+    }
+    header small {
+      color: var(--ok);
+      font-weight: 650;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3.2vw, 33px);
+      line-height: 1.35;
+      letter-spacing: -0.5px;
+      margin: 22px 0 6px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.3px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p,
+    small,
+    summary {
+      color: var(--faint);
+    }
+    small {
+      font-size: 13px;
+    }
+    code,
+    pre,
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .boxes {
+      display: grid;
+      grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
+      gap: 20px;
+      align-items: start;
+      margin-top: 21px;
+    }
+    section,
+    aside {
+      background: white;
+      border-radius: 17px;
+      border: 1px solid var(--line);
+      box-shadow: 0 3px 6px #11223908;
+      padding: 22px;
+      min-width: 0;
+    }
+    .stack {
+      display: grid;
+      gap: 16px;
+      min-width: 0;
+    }
+    .bar {
+      margin-bottom: 8px;
+    }
+    .tag,
+    .index {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 650;
+      background: var(--sky);
+      color: var(--blue);
+      border-radius: 6px;
+      padding: 3px 9px;
+    }
+    .tag.pass {
+      background: var(--mint);
+      color: var(--ok);
+    }
+    .index {
+      margin-right: 8px;
+      font: 600 14px var(--mono);
+      padding: 5px 8px;
+    }
+    .note {
+      color: var(--faint);
+      font-size: 14px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid #c0cede;
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    button,
+    summary,
+    select,
+    input[type='checkbox'],
+    .choice,
+    .consent {
+      cursor: pointer;
+    }
+    input[type='checkbox'] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--blue);
+      flex: none;
+      margin: 3px 0 0;
+    }
+    input:not([type='checkbox']) {
+      font-family: var(--mono);
+    }
+    button {
+      color: var(--blue);
+      font-weight: 650;
+      padding: 7px 13px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    button:not(:disabled):hover {
+      background: #edf2fe;
+    }
+    button.primary {
+      background: var(--blue);
+      color: white;
+      border: 0;
+      padding: 12px 17px;
+    }
+    button.primary:not(:disabled):hover {
+      background: #153d87;
+    }
+    :focus-visible {
+      outline: 3px solid #de8c16;
+      outline-offset: 2px;
+    }
+    fieldset {
+      min-width: 0;
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+    #case {
+      background: #1c3453;
+      color: white;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 20px;
+      border: 0;
+      padding: 20px 24px;
+    }
+    #case p {
+      color: #d8e3f4;
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    #case small {
+      color: #ffd793;
+      font: 600 12px var(--mono);
+    }
+    .poster {
+      height: 103px;
+      width: 78px;
+      background: #ffcf79;
+      border: 6px solid #f6efe2;
+      box-shadow: 0 4px 0 #0c2038;
+      position: relative;
+      transform: rotate(-6deg);
+    }
+    .poster:before {
+      position: absolute;
+      content: '';
+      inset: 10px 0 0;
+      background:
+        radial-gradient(circle at 32% 28%, #f6efe2 0 15%, transparent 16%),
+        linear-gradient(135deg, transparent 0 56%, #2e64b3 56%),
+        linear-gradient(45deg, #c95c29 0 43%, transparent 43%);
+    }
+    .poster:after {
+      position: absolute;
+      content: '';
+      height: 5px;
+      top: -9px;
+      background: #e99540;
+      left: -10px;
+      right: -10px;
+      border-radius: 3px;
+    }
+    #methods {
+      display: grid;
+      gap: 9px;
+      max-height: 305px;
+      overflow: auto;
+      margin: 14px 0;
+      padding: 2px;
+    }
+    .choice {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      border: 1px solid #d5dfec;
+      border-radius: 10px;
+      padding: 11px;
+    }
+    .choice:has(:checked) {
+      background: #f5f8ff;
+      border-color: #a2b9e2;
+    }
+    .choice code,
+    .choice small {
+      display: block;
+    }
+    .choice code {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .choice small {
+      line-height: 1.6;
+      margin-top: 3px;
+    }
+    #file {
+      font-weight: 650;
+    }
+    details {
+      margin-top: 13px;
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+      font-size: 14px;
+    }
+    details code {
+      color: var(--faint);
+      font-size: 12px;
+      display: block;
+      margin-top: 7px;
+    }
+    pre {
+      font-size: 12px;
+      line-height: 1.55;
+      background: #edf2f9;
+      color: #21364e;
+      border-radius: 9px;
+      padding: 10px;
+      max-height: 380px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .options {
+      margin: 15px 0;
+    }
+    .options label {
+      font-size: 14px;
+      color: var(--faint);
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    .options input {
+      max-width: 200px;
+    }
+    #setup label:first-child {
+      flex: 1 1 195px;
+    }
+    #setup input {
+      flex: 1;
+      min-width: 0;
+    }
+    #sheet {
+      overflow-x: auto;
+      padding: 4px 3px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 14px;
+      min-width: var(--gridwidth);
+    }
+    th,
+    td {
+      padding: 4px;
+    }
+    th {
+      font-weight: 500;
+      color: var(--faint);
+      font-size: 13px;
+    }
+    th:first-child,
+    td:first-child {
+      width: 65px;
+      text-align: left;
+    }
+    th:first-child {
+      vertical-align: bottom;
+      padding-bottom: 13px;
+    }
+    td input,
+    th input {
+      width: 100%;
+      padding: 8px;
+      text-align: center;
+      background: white;
+    }
+    th input {
+      font-size: 13px;
+      color: var(--blue);
+      border-color: transparent;
+      background: var(--sky);
+      font-weight: 650;
+      margin-top: 5px;
+    }
+    td.output input {
+      background: #f4fbf8;
+      border-color: #b4d8cc;
+    }
+    th.output input {
+      background: var(--mint);
+      color: var(--ok);
+    }
+    td:first-child {
+      font-size: 13px;
+      color: var(--faint);
+    }
+    tr:last-child td:first-child {
+      color: var(--gold);
+      font-weight: 650;
+    }
+    tbody tr:last-child {
+      background: #fff5df;
+    }
+    .rail {
+      font-size: 14px;
+      margin: 12px 0 18px;
+    }
+    .rail small {
+      margin-left: auto;
+    }
+    .consent {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 14px;
+      padding: 12px;
+      background: #eff3f9;
+      border-radius: 10px;
+    }
+    .actions {
+      margin-top: 16px;
+    }
+    .status {
+      font-size: 14px;
+      color: var(--faint);
+      flex: 1 1 200px;
+    }
+    .error {
+      color: #a13423;
+      font-weight: 600;
+    }
+    #clarify {
+      background: var(--sand);
+      margin-top: 15px;
+      border: 1px solid #efddb4;
+      border-radius: 11px;
+      padding: 14px;
+      color: #703d09;
+    }
+    #clarify button {
+      margin-top: 10px;
+      border-color: #deb36f;
+      color: #703d09;
+    }
+    #method {
+      display: block;
+      color: var(--blue);
+      font-size: 20px;
+      font-weight: 650;
+      margin: 12px 0;
+    }
+    .flow {
+      display: grid;
+      gap: 12px;
+    }
+    .mapping {
+      font: 14px/1.5 var(--mono);
+      gap: 6px;
+    }
+    .mapping span {
+      flex: 1;
+      min-width: 0;
+      display: block;
+      border-radius: 6px;
+      padding: 6px 8px;
+      background: var(--sky);
+      color: var(--blue);
+    }
+    .mapping i {
+      font-style: normal;
+      color: var(--faint);
+    }
+    #outputs .mapping span {
+      color: var(--ok);
+      background: var(--mint);
+    }
+    #inputs,
+    #outputs {
+      display: grid;
+      gap: 7px;
+    }
+    .flow h3 {
+      margin: 5px 0;
+    }
+    .trial {
+      align-items: stretch;
+      margin: 17px 0;
+    }
+    .trial label,
+    .summary > div {
+      min-width: 0;
+      flex: 1 1 130px;
+      display: grid;
+      gap: 5px;
+      font-size: 14px;
+    }
+    .trial input {
+      width: 100%;
+    }
+    .summary {
+      align-items: stretch;
+      margin: 20px 0 12px;
+    }
+    .summary > div {
+      background: #edf7f3;
+      border-radius: 12px;
+      color: var(--ok);
+      padding: 15px 19px;
+    }
+    .summary strong {
+      font: 650 27px/1.25 var(--mono);
+      white-space: pre-wrap;
+    }
+    #raw {
+      font-size: 13px;
+      white-space: pre-wrap;
+      color: var(--faint);
+    }
+    #saved {
+      font-size: 14px;
+      margin-top: 21px;
+      border-top: 1px solid var(--line);
+      padding-top: 15px;
+    }
+    #newName {
+      color: var(--blue);
+    }
+    @media (max-width: 1050px) {
+      .boxes {
+        grid-template-columns: minmax(0, 33fr) minmax(0, 67fr);
+        gap: 12px;
+      }
+      section,
+      aside {
+        padding: 15px;
+      }
+      #case {
+        grid-template-columns: 1fr;
+      }
+      .poster {
+        display: none;
+      }
+      .mapping {
+        font-size: 12px;
+      }
+    }
+    @media (max-width: 850px) {
+      .boxes {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #case {
+        grid-template-columns: auto 1fr;
+      }
+      .poster {
+        display: block;
+      }
+      #methods {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+      }
+    }
+    @media (max-width: 590px) {
+      .brand span {
+        display: none;
+      }
+      section,
+      aside {
+        padding: 13px;
+      }
+      .actions button {
+        width: 100%;
+      }
+      .rail small {
+        margin-left: 0;
+      }
+      .note {
+        font-size: 13px;
+      }
+      #case {
+        padding: 15px;
+      }
+      .poster {
+        width: 60px;
+        height: 84px;
+      }
+      .bar {
+        gap: 6px;
+      }
+      h1 {
+        margin-top: 16px;
+      }
+      .boxes {
+        margin-top: 16px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <header>
+        <div class="brand"><i></i>Any2MCP<span>函数教学</span></div>
+        <small>● 本机离线运行</small>
+      </header>
+      <h1 id="headline">把 Python 函数教给 MCP</h1>
+      <p id="intro">选择可以试算的函数，给出几行实例。系统会寻找匹配的函数、参数顺序和返回值。</p>
+      <fieldset id="lesson" class="boxes">
+        <div class="stack">
+          <aside id="case">
+            <div class="poster" aria-hidden="true"></div>
+            <div>
+              <small>POSTER / 01</small>
+              <h2>卷轴海报裁切</h2>
+              <p>给画面四边留出卷边，再给顶部挂杆留 12 毫米。工单只需要裁纸宽度和高度。</p>
+            </div>
+          </aside>
+          <aside>
+            <div class="bar">
+              <h2><span class="index">01</span>允许试算的函数</h2>
+              <span class="tag" id="version"></span>
+            </div>
+            <p class="note"><code id="file"></code> · 静态检查完成</p>
+            <div id="methods"></div>
+            <p class="note">
+              只选已审阅的纯计算函数。系统会尝试不同参数顺序，函数和程序应当完全可信。
+            </p>
+            <details id="review">
+              <summary>查看程序全文和摘要</summary>
+              <pre id="source"></pre>
+              <code id="digest"></code>
+            </details>
+          </aside>
+        </div>
+        <section>
+          <div class="bar">
+            <h2><span class="index">02</span>填写输入和预期结果</h2>
+            <span class="tag" id="counts"></span>
+          </div>
+          <p class="note" id="tip"></p>
+          <div class="options" id="setup">
+            <label>工具名<input id="name" maxlength="63" autocomplete="off" /></label>
+            <label
+              >输入<select id="arity" aria-label="输入列数">
+                <option>1</option>
+                <option>2</option>
+                <option>3</option>
+              </select></label
+            >
+            <label
+              >输出<select id="resultCount" aria-label="输出列数">
+                <option>1</option>
+                <option>2</option>
+                <option>3</option>
+                <option>4</option>
+              </select></label
+            >
+          </div>
+          <div id="sheet" role="region" aria-label="教学记录" tabindex="0">
+            <table>
+              <thead>
+                <tr id="aliases"></tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="rail">
+            <button id="add">＋ 添加训练行</button><button id="remove">移除训练行</button
+            ><small>验收行单独核对</small>
+          </div>
+          <label class="consent"
+            ><input id="agree" type="checkbox" /><span
+              >我已审阅并信任这个程序，同意用以上示范在本机试算勾选的函数，验证通过后保存调用配置。</span
+            ></label
+          >
+          <div class="actions">
+            <div role="status" id="status" class="status"></div>
+            <button id="learn" class="primary" disabled>开始学习 →</button>
+          </div>
+          <div id="clarify" hidden>
+            <h3>两种留边方式都能解释前几行</h3>
+            一个函数按实际卷边计算，另一个最多留 10 毫米。补一张卷边 15 毫米的工单，再核对结果。<br /><button
+              id="supplement"
+            >
+              加入 15 毫米的工单
+            </button>
+          </div>
+        </section>
+      </fieldset>
+      <div id="ready" class="boxes" hidden>
+        <aside>
+          <div class="bar">
+            <h2>找到了匹配函数</h2>
+            <span id="verified" class="tag pass"></span>
+          </div>
+          <code id="method"></code>
+          <p id="conclusion" class="note"></p>
+          <div class="flow">
+            <div>
+              <h3>输入列 → 按位置传参</h3>
+              <div id="inputs"></div>
+            </div>
+            <div>
+              <h3>函数返回值 → 输出列</h3>
+              <div id="outputs"></div>
+            </div>
+          </div>
+          <details>
+            <summary>查看工具版本摘要</summary>
+            <code id="pin"></code>
+          </details>
+        </aside>
+        <section>
+          <div class="bar">
+            <h2><span class="index">03</span>试算一组新输入</h2>
+            <code id="newName"></code>
+          </div>
+          <p class="note">这里会启动真实的本机 MCP 服务。每次只调用已生成的工具。</p>
+          <fieldset id="trial" class="trial"></fieldset>
+          <div class="actions">
+            <div role="status" class="status" id="runStatus"></div>
+            <button class="primary" id="run">调用工具 →</button>
+          </div>
+          <div id="answer" hidden>
+            <div class="summary" id="summary"></div>
+            <code id="raw"></code>
+          </div>
+          <div id="saved">
+            已生成
+            <code>bundle/mcp.json</code
+            >。保留原程序和工具目录，即可在本机客户端中使用这份配置。配置包含本机路径，请妥善保管。
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const all = (selector) => Array.from(document.querySelectorAll(selector))
+      function node(tag, text, cls) {
+        const v = document.createElement(tag)
+        if (text !== undefined) v.textContent = text
+        if (cls) v.className = cls
+        return v
+      }
+      function box(label, value = '', length = 4096) {
+        const v = node('input')
+        v.setAttribute('aria-label', label)
+        v.autocomplete = 'off'
+        v.maxLength = length
+        v.spellcheck = false
+        v.value = value
+        return v
+      }
+      function status(id, text, error = false) {
+        $(id).textContent = text
+        $(id).classList.toggle('error', error)
+      }
+      function arrow(a, b) {
+        const pair = node('div', undefined, 'mapping')
+        pair.append(node('span', a), node('i', '→'), node('span', b))
+        return pair
+      }
+      window.init = ({ synthetic, file, source, sourceDigest, version, methods }) => {
+        const samples = [
+          ['180', '260', '4', '188', '280'],
+          ['240', '315', '8', '256', '343'],
+          ['325', '460', '10', '345', '492'],
+          ['260', '340', '18', '296', '388'],
+        ]
+        const witness = ['205', '300', '15', '235', '342']
+        const custom = !synthetic
+        const choices = () => all('.choice input:checked').map((v) => v.value)
+        let reviewed = synthetic
+        let busy = false
+        const fields = () => all('#aliases input').map((v) => v.value)
+        const matrix = () =>
+          all('#rows tr').map((r) => Array.from(r.querySelectorAll('input'), (v) => v.value))
+        const arity = () => Number($('arity').value)
+        const results = () => Number($('resultCount').value)
+        const validName = (s) =>
+          /^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(s) && !(s in Object.prototype) && s !== 'prototype'
+        $('file').textContent = file
+        $('case').hidden = custom
+        $('version').textContent = 'Python ' + version
+        $('source').textContent = source
+        $('digest').textContent = sourceDigest
+        $('name').value = synthetic ? 'poster_cut' : 'my_tool'
+        $('arity').value = String(synthetic ? 3 : methods[0].parameters.length)
+        $('resultCount').value = synthetic ? '2' : '1'
+        $('arity').disabled = $('resultCount').disabled = synthetic
+        $('tip').textContent = synthetic
+          ? '单位为毫米。先用工单尝试学习，列名可以修改。'
+          : '输入列数与所选函数的参数个数相同。填写英文列名，最后一行单独验收。'
+        for (const m of methods) {
+          const option = node('label', undefined, 'choice')
+          const check = node('input')
+          check.type = 'checkbox'
+          check.value = m.name
+          check.checked = synthetic
+          const info = node('div')
+          info.append(
+            node('code', m.name),
+            node(
+              'small',
+              '第 ' +
+                m.line +
+                ' 行 · ' +
+                m.parameters.map((p) => p.name + ' (' + p.type + ')').join('，'),
+            ),
+          )
+          option.append(check, info)
+          $('methods').append(option)
+        }
+        function state() {
+          const values = matrix()
+          const count = values.length
+          $('counts').textContent = count - 1 + ' 组训练 · 1 组验收'
+          $('add').disabled = count >= 12
+          $('remove').disabled = count <= 3
+          const names = fields()
+          const pick = choices()
+          let issue = ''
+          if (!reviewed) issue = '请展开并审阅程序全文。'
+          else if (!pick.length || pick.length > 8) issue = '请勾选 1 至 8 个可信函数。'
+          else if (methods.some((m) => pick.includes(m.name) && m.parameters.length !== arity()))
+            issue = '请让输入列数与所选函数的参数个数一致。'
+          else if (![$('name').value, ...names].every(validName))
+            issue = '名称以英文字母开头，可含数字与下划线。'
+          else if (
+            new Set(names.slice(0, arity())).size !== arity() ||
+            new Set(names.slice(arity())).size !== results()
+          )
+            issue = '请给同一侧的列使用不同名称。'
+          else if (values.some((row) => row.some((v) => !v)))
+            issue = '请填好每一格，数字请用十进制格式。'
+          else if (new Set(values.map((r) => JSON.stringify(r.slice(0, arity())))).size !== count)
+            issue = '每组输入应当不同。'
+          else if (names.some((_, i) => new Set(values.slice(0, -1).map((row) => row[i])).size < 2))
+            issue = '每一列在训练行中都要有变化。'
+          if (issue) $('agree').checked = false
+          $('agree').disabled = !!issue
+          $('learn').disabled = !!issue || !$('agree').checked
+          status(
+            'status',
+            issue || ($('agree').checked ? '将独立验收最后一行。' : '核对以上范围后请勾选确认。'),
+          )
+        }
+        function change() {
+          $('agree').checked = false
+          $('clarify').hidden = true
+          state()
+        }
+        function render(names, values) {
+          $('sheet').style.setProperty('--gridwidth', 68 + names.length * 84 + 'px')
+          $('aliases').replaceChildren(node('th', '记录'))
+          names.forEach((key, i) => {
+            const isInput = i < arity()
+            const label = synthetic
+              ? ['画面宽', '画面高', '卷边', '裁纸宽', '裁纸高'][i]
+              : isInput
+                ? '输入 ' + (i + 1)
+                : '输出 ' + (i + 1 - arity())
+            const th = node('th', label, isInput ? 'input' : 'output')
+            th.append(box(label + '列名', key, 63))
+            $('aliases').append(th)
+          })
+          $('rows').replaceChildren()
+          values.forEach((data, k) => {
+            const tr = node('tr')
+            const role = k === values.length - 1 ? '验收' : '训练 ' + (k + 1)
+            tr.append(node('td', role))
+            names.forEach((name, i) => {
+              const td = node('td', undefined, i < arity() ? 'input' : 'output')
+              td.append(box(role + ' 第 ' + (i + 1) + ' 列', data[i]))
+              tr.append(td)
+            })
+            $('rows').append(tr)
+          })
+          change()
+        }
+        function layout() {
+          const old = matrix()
+          const oldInputs = all('#aliases th.input input').length
+          const names = fields()
+          const resize = (data, empty) =>
+            Array.from({ length: arity() + results() }, (_, i) => {
+              const pos = i < arity() ? i : i - arity() + oldInputs
+              const saved = i < arity() && i >= oldInputs ? undefined : data[pos]
+              return (
+                saved ?? (empty ? '' : i < arity() ? 'arg' + (i + 1) : 'answer' + (i + 1 - arity()))
+              )
+            })
+          if (synthetic) render(['base', 'high', 'rim', 'across', 'drop'], samples)
+          else
+            render(
+              resize(names, false),
+              old.length ? old.map((r) => resize(r, true)) : [[], [], []],
+            )
+        }
+        function insert(data) {
+          const values = matrix()
+          if (values.length >= 12) return
+          values.splice(-1, 0, data)
+          render(fields(), values)
+        }
+        $('add').onclick = () => insert([])
+        $('supplement').onclick = () => insert(witness)
+        $('remove').onclick = () => {
+          const values = matrix()
+          if (values.length <= 3) return
+          values.splice(-2, 1)
+          render(fields(), values)
+        }
+        $('arity').onchange = $('resultCount').onchange = layout
+        $('review').ontoggle = () => {
+          if (!reviewed && $('review').open) {
+            reviewed = true
+            state()
+          }
+        }
+        $('lesson').oninput = (e) => (e.target === $('agree') ? state() : change())
+        layout()
+        function trialChanged() {
+          $('answer').hidden = true
+          $('summary').replaceChildren()
+          $('raw').textContent = ''
+          $('run').disabled = all('#trial input').some((v) => !v.value)
+          status('runStatus', $('run').disabled ? '请填写每个输入。' : '准备试算。')
+        }
+        function ready(report, names) {
+          $('method').textContent = report.method
+          $('verified').textContent = report.training + ' 组训练 · 验收通过'
+          $('conclusion').textContent =
+            '在 ' + report.candidates + ' 种函数和参数排列中找到唯一匹配。'
+          report.parameters.forEach((p, i) =>
+            $('inputs').append(arrow(p.alias, i + 1 + '. ' + p.name)),
+          )
+          report.fields.forEach((f) => $('outputs').append(arrow(f.key, f.alias)))
+          $('pin').textContent = report.pin
+          $('newName').textContent = report.name
+          names.slice(0, arity()).forEach((key, i) => {
+            const param = report.parameters.find((p) => p.alias === key)
+            const label = node('label', key + ' (' + param.type + ')')
+            const input = box(key, synthetic ? ['280', '390', '20'][i] : '')
+            input.dataset.key = key
+            label.append(input)
+            $('trial').append(label)
+          })
+          trialChanged()
+          $('lesson').hidden = true
+          $('ready').hidden = false
+          $('headline').textContent = '工具已生成，换组数据试试'
+          $('intro').textContent = '检查下方对应关系，然后用新的输入调用工具。'
+          window.scrollTo(0, 0)
+        }
+        $('learn').onclick = async () => {
+          if (busy || $('learn').disabled) return
+          const names = fields()
+          const examples = matrix().map((values) => {
+            const pairs = names.map((key, i) => [key, values[i]])
+            return {
+              input: Object.fromEntries(pairs.slice(0, arity())),
+              output: Object.fromEntries(pairs.slice(arity())),
+            }
+          })
+          const body = {
+            approved: $('agree').checked,
+            name: $('name').value,
+            candidates: choices(),
+            sourceDigest,
+            examples,
+          }
+          busy = $('lesson').disabled = true
+          $('clarify').hidden = true
+          status('status', '正在本机试算并核对示范…')
+          const answer = await window.train(body)
+          busy = $('lesson').disabled = false
+          if (answer.error) {
+            change()
+            status('status', answer.error, true)
+            $('clarify').hidden = !(
+              synthetic &&
+              answer.ambiguous &&
+              body.candidates.length === 2 &&
+              JSON.stringify(matrix()) === JSON.stringify(samples)
+            )
+            return
+          }
+          ready(answer, names)
+        }
+        $('trial').oninput = trialChanged
+        $('run').onclick = async () => {
+          if (busy || $('run').disabled) return
+          trialChanged()
+          const args = Object.fromEntries(all('#trial input').map((v) => [v.dataset.key, v.value]))
+          busy = $('run').disabled = $('trial').disabled = true
+          status('runStatus', '正在核对版本并启动本机服务…')
+          const answer = await window.ask(args)
+          busy = $('run').disabled = $('trial').disabled = false
+          if (answer.error) {
+            status('runStatus', answer.error, true)
+            return
+          }
+          for (const [key, value] of Object.entries(answer.result)) {
+            const card = node('div')
+            card.append(node('span', key), node('strong', value))
+            $('summary').append(card)
+          }
+          $('raw').textContent = JSON.stringify(answer.result)
+          $('answer').hidden = false
+          status('runStatus', 'MCP 已返回结果。')
+        }
+      }
+    </script>
+  </body>
+</html>

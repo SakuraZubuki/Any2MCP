@@ -1,0 +1,18 @@
+[
+  {
+    "input": { "activated": "11", "cycle": "30", "rate": "63000" },
+    "output": { "debit": "42000", "served": "20" }
+  },
+  {
+    "input": { "activated": "4", "cycle": "31", "rate": "89900" },
+    "output": { "debit": "81200", "served": "28" }
+  },
+  {
+    "input": { "activated": "4", "cycle": "28", "rate": "53400" },
+    "output": { "debit": "47679", "served": "25" }
+  },
+  {
+    "input": { "activated": "14", "cycle": "29", "rate": "72000" },
+    "output": { "debit": "39724", "served": "16" }
+  }
+]

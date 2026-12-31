@@ -14,6 +14,7 @@ import { maxCandidates, type Project } from './project.js'
 export type Grants = Policy & {
   lesson?: boolean
   allowOperation?: string[]
+  allowPythonCandidate?: string[]
   agreeAs?: string
   discover?: boolean
   confirmSamples?: boolean

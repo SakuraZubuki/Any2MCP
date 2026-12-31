@@ -388,3 +388,42 @@ JSON
 图集限同目录的 3 至 64 个不同 PNG，每个文件最多 4 MiB、每边最多 4096 像素、面积最多 4194304 像素，合计最多 32 MiB。只接受非交错 8 位灰度或 RGB，可有透明通道，仅含 IHDR、IDAT 和 IEND。带附加元数据的图片会被拒绝。每次调用均复核整个图集。增加图片请将新清单传给 `learn-image`，提供原示范、原参数、`--previous measurements/measure.json --pin 原工具指纹` 和新的 `--tools` 目录。在授权新图集之前请核对 `diff` 报告。基础工具的 `config` 自动携带所选目录的版本摘要，它与上述单个工具指纹用途不同。
 
 本机工具及其依赖需要单独安装。私有安装包不含浏览器教学界面和示范素材，源码仓库中的 `docs/raster.md` 说明如何运行。程序以本机用户权限运行，请仅处理可信、获准的文件。
+
+## 从自有 Python 模块推断调用
+
+需要可信的本机 CPython。以下示例在当前目录创建一个小型换算模块与三组样例。只使用自己审核过的源码。静态检查适用于单文件的纯计算子集，运行进程并非系统级沙箱。具体安装位置及限制请看源码仓库的 `docs/python-engine.md`。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+cat >pages.py <<'PY'
+def full_pages(length: int, size: int):
+    return length // size
+
+def sheets(length: int, size: int):
+    return {"count": (length + size - 1) // size, "last": length % size}
+PY
+cat >pages.json <<'JSON'
+[
+  {"input":{"batch":"5","total":"17"},"output":{"boxes":"4"}},
+  {"input":{"batch":"6","total":"46"},"output":{"boxes":"8"}},
+  {"input":{"batch":"9","total":"73"},"output":{"boxes":"9"}}
+]
+JSON
+"$CLI" inspect-python pages.py
+```
+
+对照源码、函数名和签名。将 `DIGEST` 设为你审阅过的 `sourceDigest`。首次学习输出到一个新目录。
+
+```sh
+DIGEST=审阅过的源码摘要
+"$CLI" learn-python pages.py --expect-source "$DIGEST" \
+  --candidate full_pages --candidate sheets --name pack_size \
+  --examples pages.json --confirm-python --tools packing
+"$CLI" call pack_size '{"batch":"7","total":"36"}' --tools packing \
+  --allow-python pages.py --allow-function pack_size --only pack_size
+"$CLI" config --tools packing --allow-python pages.py --allow-function pack_size --only pack_size
+```
+
+结果是 `{"boxes":"6"}`。固定的函数为 `sheets`，执行顺序为 `total`、`batch`。仅返回 `count` 对应的字段。运行时拒绝非规范整数、未授权来源、程序变化及输出结构变化。配置里的 `--pin` 绑定所选工具，程序升级后应保留原文件和清单并重新验收。语义对称导致多解时，优先增加能区分算法的示范，或用 `--bind total=length` 明确提供已知的参数关系。
+
+批量学习见源码中的 `docs/python.md`。`preview-python-kit` 先核验计划和允许的模块，`learn-python-kit` 用 `--expect-plan` 固定审阅结果。所有工具都通过后才创建目标目录。对模块的授权与每个工具别名的授权相互独立，批量生成不会自动开启服务。

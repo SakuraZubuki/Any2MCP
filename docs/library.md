@@ -30,6 +30,14 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
+## 从 190 项操作中自动选择
+
+```sh
+npm run library -- --out .any2mcp/combined --with-lsp --with-office --with-units --with-calc --with-images --with-python
+```
+
+[Python 批次](python-library.md)在图片版的基础上再加入 20 项操作。实测完整目录可用 12 类、190 份独立配置。一次学习运费时提前过滤掉 200 个不兼容的参数连接，检查 3058 个候选，实际调用 502 次。最后仅发布查货单、查区域、计费三步，12 份新货单全部核对通过。这个任务的指纹与 170 项目录中的版本相同。目录中没有给其他程序额外授予 Python 调用权限。
+
 ## 在 170 项操作中加入图片工具
 
 ```sh

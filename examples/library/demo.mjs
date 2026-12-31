@@ -5,6 +5,7 @@ import { Command } from 'commander'
 import { testGrants } from '../studio/permissions.mjs'
 import { commands, consume, lesson, records, using, verifyPlugin } from '../walkthrough/support.mjs'
 import { exportProfiles } from './export.mjs'
+import { includePython, pythonNames } from './python.mjs'
 import { includeImages } from './images.mjs'
 import { measure } from './measure.mjs'
 
@@ -12,6 +13,7 @@ const opts = new Command()
   .description(
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
   )
+  .option('--with-python', 'learn a reviewed set of functions in four Python standard modules')
   .option('--live', 'open a searchable local client after verification')
   .requiredOption('--out <folder>', 'new private folder')
   .option(
@@ -63,8 +65,10 @@ await run(
   '--tools',
   'tools',
 )
-const expected = kit.total + 3 + (opts.withImages ? 2 : 0)
+const expected =
+  kit.total + 3 + (opts.withImages ? 2 : 0) + (opts.withPython ? pythonNames.length : 0)
 const flags = [
+  ...(opts.withPython ? await includePython(root, run, save) : []),
   ...(opts.withImages ? await includeImages(root, run, save) : []),
   ...testGrants(opts.withOffice),
   '--allow-icu',
@@ -129,7 +133,13 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   return decision
 })
 await save('decision.json', decision)
-const results = await consume(await read('tasks/' + decision.config))
+const published = await read('tasks/' + decision.config)
+assert.ok(
+  !published.mcpServers.any2mcp.args.some((s) =>
+    ['--allow-function', '--allow-python'].includes(s),
+  ),
+)
+const results = await consume(published)
 await save('results.json', results)
 console.log('Verified isolated service against', results.length, 'new parcels.')
 const measures = opts.measure

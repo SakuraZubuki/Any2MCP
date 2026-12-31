@@ -7,6 +7,43 @@ import { using } from '../walkthrough/support.mjs'
 
 const same = (expected) => (actual) => assert.deepEqual(actual, expected)
 const text = (input, value) => [{ text: input }, same({ text: value })]
+// Independent, hand-written inputs. These are not sent to the kit learner.
+// The first slot also fixes the ONLY module each profile may approve.
+export const pythonChecks = {
+  py_weekday: ['calendar', { year: '2025', month: '3', day: '10' }, { weekday: '0' }],
+  py_hsv_to_rgb: [
+    'colorsys',
+    { hue: '0.5', saturation: '0.5', value: '0.75' },
+    { red: '0.375', green: '0.75', blue: '0.75' },
+  ],
+
+  py_isleap: ['calendar', { year: '2100' }, { leap: 'false' }],
+  py_monthrange: ['calendar', { month: '2', year: '2000' }, { firstWeekday: '1', days: '29' }],
+  py_category: ['unicodedata', { character: '🧭' }, { category: 'So' }],
+  py_east_asian_width: ['unicodedata', { character: 'Ａ' }, { widthClass: 'F' }],
+  py_combining: ['unicodedata', { character: '\u0323' }, { classCode: '220' }],
+  py_normalize: ['unicodedata', { text: '１２K', form: 'NFKC' }, { normalized: '12K' }],
+  py_rgb_to_hsv: [
+    'colorsys',
+    { red: '1', green: '0.5', blue: '0.5' },
+    { hue: '0.0', saturation: '0.5', value: '1.0' },
+  ],
+  py_ceil: ['math', { number: '2.562' }, { integer: '3' }],
+  py_floor: ['math', { number: '-8.75' }, { integer: '-9' }],
+  py_trunc: ['math', { number: '-7.8' }, { integer: '-7' }],
+  py_sqrt: ['math', { number: '6.25' }, { root: '2.5' }],
+  py_fabs: ['math', { number: '-32' }, { magnitude: '32.0' }],
+  py_degrees: ['math', { radians: '0.5' }, { degrees: '28.64788975654116' }],
+  py_radians: ['math', { degrees: '45' }, { radians: '0.7853981633974483' }],
+  py_asin: ['math', { ratio: '0.5' }, { radians: '0.5235987755982989' }],
+  py_acos: ['math', { ratio: '0.5' }, { radians: '1.0471975511965979' }],
+  py_atan: ['math', { ratio: '0.5' }, { radians: '0.4636476090008061' }],
+  py_atan2: ['math', { x: '0', y: '-1' }, { radians: '-1.5707963267948966' }],
+}
+export function pythonModule(name) {
+  assert.ok(Object.hasOwn(pythonChecks, name))
+  return 'stdlib:' + pythonChecks[name][0]
+}
 const documents = {
   json: ['{\n"brand":"碧蓝"\n}', 'brand', '{\n  "brand": "碧蓝"\n}'],
   css: ['.crate{\ncolor:blue;\n}', '.crate', '.crate {\n  color: blue;\n}'],
@@ -18,6 +55,19 @@ const documents = {
 }
 export function example({ provider, name }) {
   switch (provider) {
+    case 'python': {
+      const [, input, expected] = pythonChecks[name]
+      // Inverse trig results may differ by one final bit across libm builds.
+      if (['py_asin', 'py_acos', 'py_atan'].includes(name))
+        return [
+          input,
+          (r) => {
+            assert.deepEqual(Object.keys(r), ['radians'])
+            assert.ok(Math.abs(Number(r.radians) - Number(expected.radians)) < 1e-14)
+          },
+        ]
+      return [input, same(expected)]
+    }
     case 'pack': {
       const [input, expected] = examples[name]
       return [
@@ -105,6 +155,17 @@ export async function verifyProfiles(records, read) {
     const service = cfg.mcpServers['a2m_' + name]
     const [input, check] = example(record)
     const permissions = (flag) => service.args.filter((_, i) => service.args[i - 1] === flag)
+    const python = record.provider === 'python'
+    assert.deepEqual(permissions('--allow-python'), python ? [pythonModule(name)] : [])
+    assert.deepEqual(permissions('--allow-function'), python ? [name] : [])
+    if (python) {
+      assert.deepEqual(permissions('--only'), [name])
+      assert.deepEqual(permissions('--pin'), [record.pin])
+      assert.deepEqual(service.args.filter((v) => v.startsWith('--allow-')).sort(), [
+        '--allow-function',
+        '--allow-python',
+      ])
+    }
     const needed =
       record.provider !== 'raster'
         ? []

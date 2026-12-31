@@ -133,3 +133,48 @@ test('overlapping numeric rules stay ambiguous and invalid probes do not decide 
   assert.equal(stats.probeCalls, 2)
   assert.ok(f.calls.every(([, v]) => v !== '-1'))
 })
+
+test('multi-parameter domains prune edges before a wide table can exhaust the proposal budget', async () => {
+  const f = fixture([
+    ['table', 'dataset'],
+    ['journey', 'python'],
+  ])
+  const names = ['year', 'month', 'day']
+  f.tools[1].contract.parameters = names.map((alias) => ({ alias, type: 'int' }))
+  const keys = [...names, ...Array.from({ length: 18 }, (_, i) => 'note' + i)]
+  const schema = (fields) => ({
+    type: 'object',
+    required: fields,
+    properties: Object.fromEntries(
+      fields.map((k) => [k, { type: 'string', minLength: 1, maxLength: 12 }]),
+    ),
+  })
+  const page = await f.client.listTools()
+  page.tools[0].outputSchema = schema(keys)
+  page.tools[1].inputSchema = schema(names)
+  f.client.listTools = async () => structuredClone(page)
+  const calls = []
+  f.client.callTool = async ({ name, arguments: args }) => {
+    if (name === 'table') {
+      const i = args.value === 'a' ? 0 : 1
+      return {
+        structuredContent: Object.fromEntries(
+          keys.map((key, k) => [key, k < 3 ? String([2020, 3, 20][k] + i) : 'unused']),
+        ),
+      }
+    }
+    calls.push(args)
+    return { structuredContent: { value: names.map((k) => args[k]).join('-') } }
+  }
+  f.task.training = [
+    { ...pair('a', '2020-3-20'), via: ['3'] },
+    { ...pair('b', '2021-4-21'), via: ['4'] },
+  ]
+  f.task.maxSteps = 2
+  f.task.maxCalls = 80
+  const { stats, workflow } = await infer(f.client, f.task, f.tools)
+  assert.equal(workflow.steps[1].args.month, 'table.month')
+  assert.ok(calls.length > 0 && calls.every((r) => Object.values(r).every((s) => /^\d+$/.test(s))))
+  assert.ok(stats.proposals < 50 && stats.prunedEdges >= 54)
+  assert.equal(stats.calls, calls.length + 2)
+})

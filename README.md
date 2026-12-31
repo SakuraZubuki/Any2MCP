@@ -4,7 +4,20 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.21.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.22.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 从已有函数生成 MCP
+
+[函数教学窗口](docs/python-desk.md)向你展示一个本机程序的两种海报裁切算法。给出画面尺寸、卷边和预期裁纸尺寸，学习器会在 12 种函数与参数排列中寻找唯一匹配。需要 Node.js 20.19+、可信 CPython 3 和 Chrome 或 Playwright Chromium。
+
+```sh
+npm ci --ignore-scripts
+npm run python-desk -- --out .any2mcp/poster
+```
+
+审阅两个函数后开始学习。前三组工单无法区分两种算法，点击「加入 15 毫米的工单」再确认。用 `280 × 390` 毫米的新画面和 20 毫米卷边试算，应返回 `320 × 442`。也可以用 `--module` 指定自己审阅过的[受限单文件模块](docs/python-engine.md)。
+
+[工位试算](docs/python-demo.md)进一步联合 Python 计费算法、日历与 CSV。[批量示例](docs/python-library.md)一次生成 20 份独立授权的标准库工具。[接入指南](docs/python.md)说明如何将示范直接用于工作流，并在程序升级后核对边界情况与回滚。
 
 ## 教工具读一张图片
 
@@ -75,7 +88,7 @@ npm run labels -- --out .any2mcp/first
 
 ## 试用整套工具库
 
-这台测试机启用 `--with-images` 后有 **11 类来源、170 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
+这台测试机同时启用图片和 Python 等选项后有 **12 类来源、190 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
 
 ## 从示范学会反复查价，让三种来源互相核对
 
@@ -140,7 +153,7 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office --with-units 
 
 打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
 
-这台测试机上，未启用图片时得到 **10 类、168 项可调用操作**，包括 32 项 macOS 单位换算和 16 项 Calc 运算。同一程序可以提供多项操作。实验为每项操作单独启动客户端并核对输出。运费任务从全部授权项学习，搜索调用 470 次，通过 3 组验证，导出的服务只获得选中三项的权限。
+这台测试机上，未启用图片和 Python 时得到 **10 类、168 项可调用操作**，包括 32 项 macOS 单位换算和 16 项 Calc 运算。同一程序可以提供多项操作。实验为每项操作单独启动客户端并核对输出。运费任务从全部授权项学习，搜索调用 470 次，通过 3 组验证，导出的服务只获得选中三项的权限。
 
 `--measure` 会试两组数字。一组能定位到英寸换厘米，另一组乘 1000 的样例却有五种解释。系统暂停发布，列出单位方向。实验另行提供两种业务含义，分别生成千克换克和升换毫升的独立工具。详见[工具库与复现实验](docs/library.md)。
 

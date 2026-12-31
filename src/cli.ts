@@ -21,6 +21,8 @@ import { discoverCalc } from './calc/index.js'
 import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
+import { planKit } from './python/kit.js'
+import { previewPython, preparePython, reviewedSource } from './python/index.js'
 import { snapshot as imageCollection } from './raster/collection.js'
 import { discoverReaders, learnImage } from './raster/index.js'
 import { learnWasm } from './wasm/index.js'
@@ -130,6 +132,13 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option(
+      '--allow-python <module>',
+      'approve a reviewed Python file or selected stdlib module (repeatable)',
+      add,
+      [],
+    )
+    .option('--allow-function <name>', 'allow one reviewed Python tool alias (repeatable)', add, [])
     .option(
       '--allow-images <file>',
       'approve one reviewed PNG collection manifest (repeatable)',
@@ -335,6 +344,120 @@ cmd('learn-filter <profile>')
     const { program, candidates, training, heldOut, selected } = spec.contract
     console.log(
       JSON.stringify({ file: saved, program, candidates, training, heldOut, selected }, null, 2),
+    )
+  })
+program
+  .command('preview-python-kit <plan>')
+  .option('--allow-python <module>', 'approve one module for signature inspection', add, [])
+  .description(
+    'Preview function trials for an entire Python collection without invoking the candidates.',
+  )
+  .action(async (file, o) =>
+    console.log(
+      JSON.stringify((await planKit(await reviewedExamples(file), o.allowPython)).report, null, 2),
+    ),
+  )
+program
+  .command('learn-python-kit <plan>')
+  .description('Verify an entire reviewed Python plan and publish only if every tool passes.')
+  .option('--allow-python <module>', 'approve a reviewed Python module', add, [])
+  .requiredOption('--expect-plan <digest>', 'require the exact reviewed plan and source revisions')
+  .requiredOption('--confirm-python', 'run these trusted pure Python candidates')
+  .requiredOption('--out <directory>', 'new tool directory')
+  .action(async (file, o) => {
+    const kit = await planKit(await reviewedExamples(file), o.allowPython)
+    console.log(JSON.stringify(await kit.install(o.out, o.expectPlan), null, 2))
+  })
+program
+  .command('inspect-python <module>')
+  .description('List supported public signatures without importing a user file.')
+  .action(async (file) => console.log(JSON.stringify(await previewPython(file), null, 2)))
+cmd('learn-python <module>')
+  .description('Infer one public function, argument order and output projection from examples.')
+  .requiredOption('--expect-source <digest>', 'require the reviewed source SHA-256')
+  .requiredOption(
+    '--candidate <name>',
+    'one trusted pure Python function to try (repeatable)',
+    add,
+    [],
+  )
+  .option(
+    '--bind <alias=parameter>',
+    'require an explicitly reviewed parameter match (repeatable)',
+    add,
+    [],
+  )
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption('--confirm-python', 'run only these reviewed pure functions on local data')
+  .option(
+    '--previous <file>',
+    'compare a new module against the same reviewed cases and public types',
+  )
+  .option('--pin <digest>', 'previous tool fingerprint')
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    if ((o.pin === undefined) !== (o.previous === undefined)) throw new Error('PYTHON_PIN')
+    const previous =
+      o.previous === undefined ? undefined : capability.parse(await reviewedExamples(o.previous))
+    if (
+      previous &&
+      (previous.evidence.fingerprint !== o.pin || previous.contract.provider !== 'python')
+    )
+      throw new Error('PYTHON_PIN')
+    const old = previous?.contract.provider === 'python' ? previous.contract : undefined
+    const source = await reviewedSource(file, o.expectSource)
+    const task = preparePython(
+      source,
+      o.name,
+      await reviewedExamples(o.examples),
+      o.candidate,
+      o.bind,
+      old,
+    )
+    const spec = await task()
+    const tool = learned(spec)
+    const saved = await saveTool(o.tools, tool)
+    const {
+      method,
+      parameters,
+      fields,
+      training,
+      heldOut,
+      replayed,
+      candidates,
+      probes,
+      sourceDigest,
+    } = spec.contract
+    console.log(
+      JSON.stringify(
+        {
+          name: spec.name,
+          method,
+          parameters,
+          fields,
+          training,
+          heldOut,
+          replayed,
+          sourceDigest,
+          candidates,
+          probes,
+          file: saved,
+          fingerprint: tool.evidence.fingerprint,
+          authorization: 'none',
+          ...(old
+            ? {
+                previous: o.pin,
+                changedSource: old.sourceDigest !== sourceDigest,
+                changedMethod: old.method !== method,
+                changedParameters: JSON.stringify(old.parameters) !== JSON.stringify(parameters),
+                changedProjection: JSON.stringify(old.fields) !== JSON.stringify(fields),
+              }
+            : {}),
+        },
+        null,
+        2,
+      ),
     )
   })
 program
@@ -1127,6 +1250,12 @@ runtime('learn <file>')
   )
 
 runtime('refresh <project...>')
+  .option(
+    '--allow-python-candidate <alias.method>',
+    'approve one Python candidate for inline learning',
+    add,
+    [],
+  )
   .option('--lesson', 'read one original observation lesson, retaining its route scope')
   .option(
     '--allow-operation <id>',
@@ -1178,6 +1307,12 @@ runtime('refresh <project...>')
   })
 runtime('challenge <project>')
   .option(
+    '--allow-python-candidate <alias.method>',
+    'approve one Python candidate for inline learning',
+    add,
+    [],
+  )
+  .option(
     '--allow-operation <id>',
     'approve a documented array GET for examples (repeatable)',
     add,
@@ -1206,6 +1341,12 @@ runtime('challenge <project>')
     ),
   )
 runtime('generate <project...>')
+  .option(
+    '--allow-python-candidate <alias.method>',
+    'approve one Python candidate for inline learning',
+    add,
+    [],
+  )
   .option(
     '--allow-operation <id>',
     'approve a documented array GET for examples (repeatable)',

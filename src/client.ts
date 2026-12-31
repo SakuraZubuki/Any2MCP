@@ -49,6 +49,11 @@ export function transportOptions(
       ...(policy.allowCalc ? ['--allow-calc'] : []),
       ...(policy.allowUnits ? ['--allow-units'] : []),
       ...(policy.allowIcu ? ['--allow-icu'] : []),
+      ...(policy.allowPython ?? []).flatMap((file) => [
+        '--allow-python',
+        file.startsWith('stdlib:') ? file : resolve(file),
+      ]),
+      ...(policy.allowFunction ?? []).flatMap((name) => ['--allow-function', name]),
       ...(policy.allowImages ?? []).flatMap((file) => ['--allow-images', resolve(file)]),
       ...(policy.allowReader ?? []).flatMap((name) => ['--allow-reader', name]),
       ...(policy.allowWasm ?? []).flatMap((file) => ['--allow-wasm', resolve(file)]),

@@ -1,5 +1,34 @@
 # 验证记录
 
+## v0.22.0
+
+在 macOS arm64、Node.js 20.20.2 和 CPython 3.15.2 上完整回归通过 561 项，无失败或跳过。之后新增并运行[宽表与参数候选测试](../test/domains.test.mjs)，总计通过 562 个不同测试。最后的 107 项针对性复测包含该新增测试，不重复计数。安装包在新目录中独立学习已有模块的三个候选函数，生成配置，使用真实 MCP 客户端核对新的输入。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 ANY2MCP_ODS_REFERENCE=1 \
+  ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 ANY2MCP_EDITOR_CHAIN_TEST=1 \
+  node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 npm run test:package
+node examples/python-desk/window.mjs --out .any2mcp/poster --check
+node examples/python/demo.mjs --out .any2mcp/quotes
+node examples/python/upgrade.mjs --out .any2mcp/upgrade
+node examples/library/python.mjs --out .any2mcp/python-kit
+```
+
+| 入口 | 实测结果 |
+| --- | --- |
+| [函数教学窗口](python-desk.md) | 两个函数共 12 种参数排列。三组训练有歧义，补第 4 组后找到唯一方案。独立验收、首行重放、两次窗口调用、两次重启后调用和程序变化拒绝均符合预期。 |
+| [共享工位](python-demo.md) | 3 个角色与 9 条传值规则。5 条业务验收、4 个新输入和 14 项拒绝检查通过。独立重启与刷新正常。 |
+| [程序更换](python.md#更换实现和回滚) | 两个候选都通过原示范。独立验收发现其中一个版本的 2 个错误。另一版本与回滚声明各通过 4 条控制样例和 1 条新输入。 |
+| [标准库批量学习](python-library.md) | 实机可列出 27 个函数，其中 20 项加入工具库并各用新输入实调。三个反三角函数按小于 `1e-14` 弧度的误差验收新样例，余下按精确值比较。 |
+| [完整工具库](library.md) | 12 类共 190 份配置逐一实际调用，窗口验证 190 个表单及 12 类各一项。运费任务用 502 次调用在上限内完成，12 份新货单通过。 |
+| [搜索预算](../test/domains.test.mjs) | 21 列和 3 个参数原有 9261 种列排列，使用多参数类型过滤后检查不到 50 个候选。无效的字符串列没有发给计算函数。 |
+
+`ANY2MCP_PYTHON_TEST=1` 只应用于有受信任 CPython 的机器。这些结果针对受限算例。没有实测任意第三方包、用户安装的插件环境或任意版本 Python。
+
 ## v0.21.0
 
 在 macOS arm64、Node.js 20.20.2 上完整回归 545 项通过，0 失败、0 跳过。包括 [6 项程序测试](../test/raster-engine.test.mjs)与 [9 项图片学习和授权测试](../test/raster.test.mjs)。启用了本地程序、英文模型、参考表格读取器和 VS Code 验证。安装包也在空目录中单独安装，使用安装后的 CLI 校验图片、从示范学习宽度，并在独立客户端确认第八张宽 298。

@@ -6,6 +6,12 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 无需导入用户模块的函数预览
+
+[Python AST 文档](https://docs.python.org/3/library/ast.html#ast.parse)说明了如何把源码解析为语法树，也指出语法树成功构造不保证可以正常编译。[inspect.signature](https://docs.python.org/3/library/inspect.html#inspect.signature) 对部分内置函数无法提供参数信息。本机实际尝试 `unicodedata.name` 时出现签名错误。由此采用两种发现方式，用户文件只解析支持的静态定义，标准库对选定函数检查真实签名。两条路径都在示范验收之前保留为候选。
+
+[CPython 隔离模式](https://docs.python.org/3/using/cmdline.html#cmdoption-I)限制模块搜索路径和环境变量的影响。项目另行限制可执行的语法、运行时间和输入规模。三者都不能证明任意程序安全。[calendar.monthrange](https://docs.python.org/3/library/calendar.html#calendar.monthrange)同时返回首日的星期和天数，提供了一个可以独立核验返回值位置的案例。参见[运行器与实测范围](python-engine.md)。
+
 ### 图片是输入，识别结果是待检验的观察
 
 [W3C PNG 第三版](https://www.w3.org/TR/png-3/)规定关键数据块的顺序，允许连续的 IDAT 块，也定义了可选元数据。项目仅接收其中一个子集。先校验 CRC 和图像头，再使用 [Node.js zlib](https://nodejs.org/api/zlib.html) 的解压长度上限和实际消耗的压缩字节数，检查图像是否与声明的扫描行长度一致。[格式测试](../test/raster.test.mjs)包含拆分流、截断、尾随数据和过量解压输出。

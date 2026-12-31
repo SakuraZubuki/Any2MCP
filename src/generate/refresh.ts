@@ -326,6 +326,11 @@ export async function refresh(
       if (!same(await loadDatasets(base.allowDataset), grants.datasets))
         throw new Error('REFRESH_SOURCE_CHANGED')
     }
+    if (grants.python.size) {
+      const { loadPythonSources } = await import('../python/index.js')
+      if (!same(await loadPythonSources(base.allowPython ?? []), grants.python))
+        throw new Error('REFRESH_SOURCE_CHANGED')
+    }
     if (grants.images.size) {
       const { loadCollections } = await import('../raster/collection.js')
       if (!same(await loadCollections(base.allowImages ?? []), grants.images))

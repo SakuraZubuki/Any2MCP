@@ -70,6 +70,7 @@ export async function teamRuntime(
     grants.wasmPaths,
     grants.peerPaths,
     grants.imagePaths,
+    grants.pythonPaths,
   )
   const server = new Server(
     { name: 'any2mcp-team', version: VERSION },

@@ -206,6 +206,20 @@ function details(tool: Capability | undefined): Detail {
       d['binary.version'] = c.version
       d['evidence.demonstrations'] = c.samples + c.heldOut
       break
+    case 'python':
+      d['binary.programDigest'] = c.programDigest
+      d['binary.version'] = c.version
+      d['binary.bridgeDigest'] = c.bridgeDigest
+      d['binary.operation'] = c.method
+      d['target.snapshotDigest'] = c.sourceDigest
+      d['target.parametersDigest'] = digest(c.parameters)
+      d['target.signaturesDigest'] = c.signaturesDigest
+      d['check.projectionDigest'] = digest(c.fields)
+      d['check.schemaDigest'] = c.schemaDigest
+      d['evidence.examplesDigest'] = c.examplesDigest
+      d['evidence.candidates'] = c.candidates
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
     case 'raster':
       d['target.snapshotDigest'] = c.sourceDigest
       d['target.readerDigest'] = digest(c.engines.map((e) => e.reader))

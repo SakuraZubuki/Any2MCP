@@ -1,3 +1,4 @@
+import { loadPythonSources } from './python/index.js'
 import { loadCollections } from './raster/collection.js'
 import { loadPeerSources } from './peer/index.js'
 import { loadWasmSources } from './wasm/index.js'
@@ -15,6 +16,8 @@ export async function resolveGrants(policy: Policy) {
   const filters = await bindings(profiles)
   const native = await loadNativeSources(policy.allowNative ?? [])
   const datasets = await loadDatasets(policy.allowDataset ?? [])
+  const python = await loadPythonSources(policy.allowPython ?? [])
+  const pythonPaths = new Map([...python].map(([id, v]) => [id, v.file]))
   const images = await loadCollections(policy.allowImages ?? [])
   const imagePaths = new Map([...images].map(([id, v]) => [id, v.file]))
   const peers = await loadPeerSources(policy.allowPeer ?? [])
@@ -25,7 +28,17 @@ export async function resolveGrants(policy: Policy) {
   const nativePaths = new Map([...native].map(([id, v]) => [id, v.file]))
   const datasetPaths = new Map([...datasets].map(([id, v]) => [id, v.file]))
   const authorize = (tools: Capability[], only = policy.only) =>
-    authorizedTools(tools, { ...policy, only }, filters, native, datasets, wasm, peers, images)
+    authorizedTools(
+      tools,
+      { ...policy, only },
+      filters,
+      native,
+      datasets,
+      wasm,
+      peers,
+      images,
+      python,
+    )
   const scope = (tools: Capability[]) =>
     restrict(
       tools,
@@ -36,6 +49,7 @@ export async function resolveGrants(policy: Policy) {
       wasmPaths,
       peerPaths,
       imagePaths,
+      pythonPaths,
     )
   return {
     authorize,
@@ -52,5 +66,7 @@ export async function resolveGrants(policy: Policy) {
     peerPaths,
     images,
     imagePaths,
+    python,
+    pythonPaths,
   }
 }

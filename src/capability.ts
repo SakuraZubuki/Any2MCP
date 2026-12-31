@@ -12,6 +12,7 @@ import { icuContract, isIcuIdentity } from './icu/index.js'
 import { lspContract, isLspIdentity } from './lsp/index.js'
 import { peerContract, isPeerIdentity } from './peer/index.js'
 import { rpcContract, isRpcIdentity } from './rpc/index.js'
+import { pythonContract, isPythonIdentity } from './python/contract.js'
 import { rasterContract, isRasterIdentity } from './raster/index.js'
 import { wasmContract, isWasmIdentity } from './wasm/index.js'
 import { helpContract, isHelpIdentity } from './help/index.js'
@@ -82,6 +83,7 @@ export const contract = z.discriminatedUnion('provider', [
   icuContract,
   lspContract,
   peerContract,
+  pythonContract,
   rasterContract,
   wasmContract,
   rpcContract,
@@ -111,6 +113,7 @@ const sources = {
   lsp: 'verified-lsp',
   peer: 'observed-peer',
   rpc: 'compiled-rpc',
+  python: 'observed-python',
   raster: 'observed-raster',
   wasm: 'observed-wasm',
   vim: 'observed-vim',
@@ -142,6 +145,8 @@ const limits = {
   lsp: 'Negotiated a language-server feature with a reviewed local editor and checked synthetic documents. The server and supported document subset must match.',
   peer: 'Observed a method on a trusted local MCP server and verified a held-out example. Read-only annotations cannot establish that code is safe. Approve the entry point and its dependencies separately.',
   rpc: 'Compiled an explicitly selected method from a trusted local OpenRPC document. The owner must verify read-only semantics independently.',
+  python:
+    'Learned parameter order and output fields on a reviewed local Python function. Check the module and its dependencies separately. Examples cannot prove purity or correctness on other inputs.',
   raster:
     'Learned from a fixed PNG collection. Every dimension must match the PNG header. OCR is a single reader estimate. Review the source, programs and recognition results.',
   wasm: 'Inferred a numerical function from a reviewed local module and checked a held-out example. Results depend on the same module bytes and supported numeric range.',
@@ -186,7 +191,7 @@ const model = z.strictObject({
       .string()
       .max(200)
       .regex(
-        /^(?:editor:lsp|plugin:mcp|editor:vim|file:dataset|file:wasm|file:raster|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
+        /^(?:editor:lsp|plugin:mcp|plugin:python|editor:vim|file:dataset|file:wasm|file:raster|editor:vscode|native:appkit|cli:[a-zA-Z][a-zA-Z0-9_]*|filter:[a-zA-Z0-9_.-]+|help:[a-zA-Z0-9_]+|desktop:[a-zA-Z0-9.-]+)$/,
       ),
   ),
   path: pathName,
@@ -200,6 +205,7 @@ const model = z.strictObject({
       'observed-peer',
       'observed-dataset',
       'compiled-rpc',
+      'observed-python',
       'observed-raster',
       'observed-wasm',
       'observed-vim',
@@ -248,6 +254,8 @@ function validTarget({ name, origin, path, contract: c }: Spec) {
       return origin === 'editor:lsp' && isLspIdentity(name, path, c)
     case 'peer':
       return origin === 'plugin:mcp' && isPeerIdentity(name, path, c)
+    case 'python':
+      return origin === 'plugin:python' && path === '/' + name && isPythonIdentity(name, c)
     case 'raster':
       return origin === 'file:raster' && path === '/' + name && isRasterIdentity(name, c)
     case 'wasm':

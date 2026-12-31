@@ -1,3 +1,5 @@
+import { supports } from './python/contract.js'
+import type { PythonSource } from './python/engine.js'
 import { capability, identifier, localOrigin, type Capability } from './capability.js'
 
 export interface Policy {
@@ -16,6 +18,8 @@ export interface Policy {
   allowLsp?: string[]
   allowPeer?: string[]
   allowPeerTool?: string[]
+  allowPython?: string[]
+  allowFunction?: string[]
   allowImages?: string[]
   allowReader?: string[]
   allowWasm?: string[]
@@ -44,6 +48,12 @@ export function access(tool: Capability) {
       return { flag: '--allow-lsp', value: spec.language } as const
     case 'peer':
       return { flag: '--allow-peer-tool', value: tool.name } as const
+    case 'python':
+      return {
+        flag: '--allow-function',
+        value: tool.name,
+        source: spec.source === 'module' ? 'REVIEWED_PYTHON_FILE' : spec.source,
+      } as const
     case 'raster':
       return {
         flag: '--allow-images',
@@ -103,6 +113,7 @@ export function authorizedTools(
   wasm: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   peers: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   images: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
+  python: ReadonlyMap<string, PythonSource> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -128,6 +139,12 @@ export function authorizedTools(
             policy.allowPeerTool?.includes(grant.value) &&
             peers.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
           )
+        case '--allow-function': {
+          if (t.contract.provider !== 'python' || !policy.allowFunction?.includes(grant.value))
+            return false
+          const source = python.get(t.contract.sourceDigest)
+          return !!source && supports(source, t.contract)
+        }
         case '--allow-images':
           return (
             t.contract.provider === 'raster' &&
@@ -200,6 +217,7 @@ export function catalog(tools: Capability[], query = '') {
         ...(grant.flag === '--allow-images'
           ? grant.readers.flatMap((r) => ['--allow-reader', r])
           : []),
+        ...(grant.flag === '--allow-function' ? ['--allow-python', grant.source] : []),
         grant.flag,
         ...('value' in grant ? [grant.value] : []),
         ...(effect === 'write' ? ['--allow-write', t.name] : []),
@@ -218,6 +236,7 @@ export function catalog(tools: Capability[], query = '') {
         fingerprint: t.evidence.fingerprint,
         ...(c.provider === 'native' ||
         c.provider === 'dataset' ||
+        c.provider === 'python' ||
         c.provider === 'raster' ||
         c.provider === 'wasm' ||
         c.provider === 'peer'

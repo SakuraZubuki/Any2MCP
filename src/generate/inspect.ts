@@ -9,6 +9,7 @@ import { identifier } from '../primitives.js'
 import { workflowPin } from '../workflows/serve.js'
 import { resolveGrants } from '../grants.js'
 import { invocationId, producer, structuralKey } from './occurrences.js'
+import { pythonExamplesDigest } from '../python/index.js'
 import { confirmDirections } from './conversions.js'
 import { checkBoundGraph } from './bindings.js'
 import { readProject, type Project } from './project.js'
@@ -94,6 +95,18 @@ export async function snapshot(root: string, project: Identity, recorded = false
     )
       throw new Error('REFRESH_SCOPE')
     if (source.kind === 'catalog') continue
+    if (source.kind === 'python') {
+      const c = t.contract
+      if (
+        c.provider !== 'python' ||
+        source.snapshot !== c.sourceDigest ||
+        !same([...source.candidates].sort(), c.reviewed) ||
+        c.hints.length ||
+        pythonExamplesDigest(source.examples) !== c.examplesDigest
+      )
+        throw new Error('REFRESH_SOURCE')
+      continue
+    }
     if (source.kind === 'spec-examples') {
       const c = t.contract
       if (
@@ -201,6 +214,13 @@ export async function inspect(files: string[], root: string, policy: Grants) {
         !s.candidates.every((c) => policy.allowOperation?.includes(c))
       )
         throw new Error('GENERATE_OPERATION_REQUIRED')
+  for (const p of projects)
+    for (const s of p.sources)
+      if (
+        s.kind === 'python' &&
+        !s.candidates.every((c) => policy.allowPythonCandidate?.includes(s.name + '.' + c))
+      )
+        throw new Error('GENERATE_PYTHON_REQUIRED')
   if (
     policy.recorded &&
     projects.some(
@@ -260,6 +280,7 @@ export async function bindProjects<T extends Identity>(
             grants.wasmPaths,
             grants.peerPaths,
             grants.imagePaths,
+            grants.pythonPaths,
           )
         ).pin
       : workflowPin(catalogPin(tools), new Map([[project.name, JSON.parse(raw)]]))

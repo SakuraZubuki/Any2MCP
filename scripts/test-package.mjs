@@ -217,6 +217,65 @@ try {
       await probe.close()
     }
   }
+  let pythonChecked = false
+  if (process.env.ANY2MCP_PYTHON_TEST === '1') {
+    const file = join(root, 'examples/python/desk.py')
+    const view = request('inspect-python', file)
+    assert.equal(view.authorization, 'none')
+    assert.ok(view.methods.some((m) => m.name === 'prorate'))
+    const scope = ['--allow-python', file]
+    const plan = {
+      version: 1,
+      tools: [
+        {
+          name: 'cost',
+          snapshot: view.sourceDigest,
+          candidates: ['prorate', 'truncate', 'next_day'],
+          examples: JSON.parse(await readFile(join(root, 'examples/python/desk.json'), 'utf8')),
+        },
+      ],
+    }
+    await writeFile(join(temp, 'kit-request.json'), JSON.stringify(plan), {
+      mode: 0o600,
+      flag: 'wx',
+    })
+    const { planDigest } = request('preview-python-kit', 'kit-request.json', ...scope)
+    const bundle = request(
+      'learn-python-kit',
+      'kit-request.json',
+      ...scope,
+      '--expect-plan',
+      planDigest,
+      '--confirm-python',
+      '--out',
+      'function-kit',
+    )
+    assert.equal(bundle.tools[0].method, 'prorate')
+    const config = request(
+      'config',
+      '--tools',
+      'function-kit',
+      ...scope,
+      '--allow-function',
+      'cost',
+      '--only',
+      'cost',
+      '--pin',
+      bundle.pin,
+    ).mcpServers.any2mcp
+    const consumer = new Client({ name: 'installed-python', version: pkg.version })
+    try {
+      await consumer.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+      const result = await consumer.callTool({
+        name: 'cost',
+        arguments: { rate: '3100', cycle: '31', activated: '21' },
+      })
+      assert.deepEqual(result.structuredContent, { served: '11', debit: '1100' })
+      pythonChecked = true
+    } finally {
+      await consumer.close()
+    }
+  }
   const app = await warehouse()
   try {
     const generated = await runAsync(
@@ -723,6 +782,7 @@ try {
         sha256: pack.sha256,
         roles,
         imageChecked,
+        pythonChecked,
         pagedJson: true,
         openApiProjection: true,
         verifiedTools: kit.total,

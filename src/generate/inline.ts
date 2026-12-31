@@ -2,6 +2,7 @@ import { learned, type Capability } from '../capability.js'
 import { learnDatasetExamples } from '../dataset/index.js'
 import { learnEditor } from '../editor/index.js'
 import { learnBoundFilter } from '../filter/index.js'
+import { preparePython } from '../python/index.js'
 import { learnVim } from '../vim/index.js'
 import { prepareSpecExamples } from '../spec/index.js'
 import type { resolveGrants } from '../grants.js'
@@ -9,9 +10,12 @@ import type { Grants } from './sources.js'
 import type { Project } from './project.js'
 
 type Source = Project['sources'][number]
-type Inline = Extract<Source, { kind: 'dataset' | 'editor' | 'filter' | 'vim' | 'spec-examples' }>
+type Inline = Extract<
+  Source,
+  { kind: 'dataset' | 'editor' | 'filter' | 'vim' | 'spec-examples' | 'python' }
+>
 export function isInline(s: Source): s is Inline {
-  return ['dataset', 'editor', 'filter', 'vim', 'spec-examples'].includes(s.kind)
+  return ['dataset', 'editor', 'filter', 'vim', 'spec-examples', 'python'].includes(s.kind)
 }
 
 function approved<T>(map: Map<string, T>, id: string | undefined, code: string): T {
@@ -44,6 +48,16 @@ export async function prepareInline(
         throw new Error('GENERATE_OPERATION_REQUIRED')
       const prepare = prepareSpecExamples(s.document, s.origin, name, examples, s.candidates)
       return async () => learned(await prepare())
+    }
+    case 'python': {
+      if (
+        !policy.allowFunction?.includes(name) ||
+        !s.candidates.every((c) => policy.allowPythonCandidate?.includes(name + '.' + c))
+      )
+        throw new Error('GENERATE_PYTHON_REQUIRED')
+      const source = approved(grants.python, s.snapshot, 'GENERATE_PYTHON_REQUIRED')
+      const plan = preparePython(source, name, examples, s.candidates)
+      return async () => learned(await plan())
     }
     case 'filter': {
       const binding = approved(grants.filters, s.profile, 'GENERATE_FILTER_REQUIRED')

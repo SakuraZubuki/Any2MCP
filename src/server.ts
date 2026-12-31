@@ -12,6 +12,7 @@ import { runUnits, describeUnits } from './units/index.js'
 import { runIcu, describeIcu } from './icu/index.js'
 import { runLsp, describeLsp } from './lsp/index.js'
 import { runPeer, describePeer, type PeerSource } from './peer/index.js'
+import { runPython, describePython, type PythonSource } from './python/index.js'
 import { runRaster, describeRaster } from './raster/index.js'
 import type { Collection } from './raster/collection.js'
 import { runWasm, describeWasm, type WasmSource } from './wasm/index.js'
@@ -57,6 +58,7 @@ function bind(
   wasm: ReadonlyMap<string, WasmSource>,
   peers: ReadonlyMap<string, PeerSource>,
   images: ReadonlyMap<string, Collection>,
+  python: ReadonlyMap<string, PythonSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
@@ -103,6 +105,14 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runRpc(tool.origin + tool.path, spec, input),
         failure: 'RPC_FAILED: check the approved method, endpoint and result contract.',
+      }
+    case 'python':
+      return {
+        description: describePython(spec),
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runPython(spec, input, python),
+        failure:
+          'PYTHON_FAILED: check the approved source, interpreter, input types and result schema.',
       }
     case 'raster':
       return {
@@ -290,9 +300,20 @@ export function createServer(
   wasm: ReadonlyMap<string, WasmSource> = new Map(),
   peers: ReadonlyMap<string, PeerSource> = new Map(),
   images: ReadonlyMap<string, Collection> = new Map(),
+  python: ReadonlyMap<string, PythonSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
-  const enabled = authorizedTools(tools, policy, filters, native, datasets, wasm, peers, images)
+  const enabled = authorizedTools(
+    tools,
+    policy,
+    filters,
+    native,
+    datasets,
+    wasm,
+    peers,
+    images,
+    python,
+  )
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
   let shared: Promise<Browser> | undefined
@@ -313,6 +334,7 @@ export function createServer(
       wasm,
       peers,
       images,
+      python,
     )
     const journal = read ? undefined : policy.writeJournal
     if (
@@ -401,7 +423,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
-  const { filters, native, datasets, wasm, peers, images } = await resolveGrants(policy)
+  const { filters, native, datasets, wasm, peers, images, python } = await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
     policy.workflow?.length ? { ...policy, pin: undefined } : policy,
@@ -411,6 +433,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     wasm,
     peers,
     images,
+    python,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length

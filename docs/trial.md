@@ -23,6 +23,8 @@
 npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
 ```
 
+使用[Python 标准库操作](python-library.md)时，在创建与打开目录两次命令中都加 `--with-python`。在 `py_monthrange` 中用 `2000` 年、`2` 月检查 `days` 为 `29`，改为 `2100` 年后应为 `28`。
+
 如需同时使用[图片工具](library.md#在-170-项操作中加入图片工具)，在生成和重新打开时分别加 `--with-images`。本机扩展目录中选择 `measure`，输入 `label5`，得到 320、146 与 46720。选择 `read_mark`，输入 `label7`，得到 `8927`。
 
 保存你审核过的生成输出顶层 `pin`。在同一台机器、相同位置，输入保存的目录摘要，并传入与生成时相同的可选软件授权。若生成时未启用某组能力，请去掉相应开关。

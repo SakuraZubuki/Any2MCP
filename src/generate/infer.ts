@@ -45,7 +45,16 @@ function* product<T>(
     yield* product(options, i + 1, row)
   }
 }
-function assignments(op: Operation, columns: Columns, steps: Step[], policy?: Bindings) {
+function assignments(
+  op: Operation,
+  columns: Columns,
+  steps: Step[],
+  stats: { prunedEdges: number },
+  policy?: Bindings,
+) {
+  // Check each wire once before constructing a multi-argument product. Never
+  // count domain-invalid combinations against the graph proposal budget.
+  const domain = op.inputs.required.length > 1 ? op.domain : undefined
   const choices = op.inputs.required.map((key): [string, Wire[]] => {
     const spec = op.inputs.properties[key]!
     const wires: Wire[] = []
@@ -55,12 +64,16 @@ function assignments(op: Operation, columns: Columns, steps: Step[], policy?: Bi
         if (op.from && !op.from.includes(source)) continue
         if (policy && !policy.arguments[op.name]![key]!.includes(source)) continue
       }
-      if (values.every((v) => compatible(spec, v))) wires.push(ref)
+      if (!values.every((v) => compatible(spec, v))) continue
+      if (domain && !values.every((v) => domain(key, v))) stats.prunedEdges++
+      else wires.push(ref)
     }
     if (!policy && spec.type === 'string')
-      for (const constant of spec.enum ?? [])
-        if (/^[A-Za-z0-9_-]{1,64}$/.test(constant) && compatible(spec, constant))
-          wires.push({ constant })
+      for (const constant of spec.enum ?? []) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(constant) || !compatible(spec, constant)) continue
+        if (domain && !domain(key, constant)) stats.prunedEdges++
+        else wires.push({ constant })
+      }
     return [key, wires]
   })
   return product(choices)
@@ -177,6 +190,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     poolSize: ops.length,
     ...(required.size ? { constrainedSteps: [...required.keys()].sort() } : {}),
     prunedByInput: 0,
+    prunedEdges: 0,
     calls: 0,
     cacheHits: 0,
     proposals: 0,
@@ -301,7 +315,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
         if ((needed && !needed.has(op.name)) || (allowed && !allowed.has(op.name))) continue
         if (state.steps.filter((s) => s.tool === op.name).length >= uses) continue
         const id = invocationId(op.name, state.steps.length, uses)
-        for (const args of assignments(op, state.columns, state.steps, policy)) {
+        for (const args of assignments(op, state.columns, state.steps, stats, policy)) {
           tick()
           if (
             state.handoff &&
