@@ -4,7 +4,7 @@
 
 ## 先试用六项本机任务
 
-在源码仓库运行以下命令。需要 Node 20.19+、可信的 `cut`、`sort`、`wc`、`uconv`、[兼容的系统 Vim](../desktop/vim-chain.md) 和[支持内存反序列化的 Python 与 SQLite](../files/sqlite.md)。本例会探测[固定的本地工具包](../tools/toolpacks.md)，实际任务只会使用筛选后的操作。系统程序缺失时请改用下文的简化示例。
+在源码仓库运行以下命令。需要 Node 20.19+、可信的 `cut`、`sort`、`wc`、`uconv`、[兼容的系统 Vim](../desktop/vim.md#两步编辑) 和[支持内存反序列化的 Python 与 SQLite](../files/sqlite.md)。本例会探测[固定的本地工具包](../tools/toolpacks.md)，实际任务只会使用筛选后的操作。系统程序缺失时请改用下文的简化示例。
 
 ```sh
 npm ci --ignore-scripts

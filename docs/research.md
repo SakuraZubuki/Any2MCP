@@ -101,7 +101,7 @@
 | [Microsoft Research · FlashMeta](https://www.microsoft.com/en-us/research/publication/flashmeta-a-framework-for-inductive-program-synthesis/) | 将整体示范中的约束分解给较小的合成任务 | [示范编译器](../src/generate/lesson.ts)利用人能观察到的交接值拆分问题。只在指定的有限操作中搜索，没有引入 FlashMeta 运行时 |
 | [REA 证据](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md)与 [W3C PROV-DM](https://www.w3.org/TR/prov-dm/) | 记录结论的来源与派生步骤，区分观察和选择出的操作 | [报告](../src/generate/observations.ts)保留训练数量、选择的列或动作，配合原能力指纹定位。源数据另行保管 |
 | [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) | 文档给出操作身份与可验证的响应结构，业务列含义仍需示范 | [示范选取](api/spec-examples.md)只执行已批准的无参数对象数组 GET。先枚举唯一映射，再重新请求并验证保留行 |
-| [VS Code 命令参考](https://code.visualstudio.com/api/references/commands) | 可由扩展使用命令接口，实际可用的动作还取决于安装版本 | 在临时测试实例中检查受支持的内置操作，测试文本变化，试验[两步组合](desktop/editor-chain.md) |
+| [VS Code 命令参考](https://code.visualstudio.com/api/references/commands) | 可由扩展使用命令接口，实际可用的动作还取决于安装版本 | 在临时测试实例中检查受支持的内置操作，测试文本变化，试验[两步组合](desktop/editor.md#两步编辑) |
 | [MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) | 发现、调用和结果验证可以分别检查 | 用独立客户端核对工具清单，调用并比较字段。最后一行不参与消除歧义 |
 
 [端到端示例](workflows/lesson.md)把列选择、编辑器动作选择和任务验证分开。相同的原始记录经多个界面显示仍然有共同来源，报告保留这一局限。没有覆盖的应用仍需实现相应的观察与执行接口。

@@ -2,7 +2,7 @@
 
 `learn-vim` 在无窗口的 Vim 进程中尝试固定的编辑操作，按输入和期望输出找出唯一匹配项，再用没有参与选择的最后一条样例验证。整个过程只操作内存缓冲区。
 
-默认只尝试单步。添加 `--max-steps 2` 可以用一组样例[推断连续两步](vim-chain.md)。
+默认 `--max-steps 1` 只尝试单步。改为 [`--max-steps 2`](#两步编辑) 可以从同一批样例推断两个连续动作。
 
 ## 整理一批库存编号
 
@@ -53,6 +53,23 @@ node dist/cli.js call sort_distinct_lines '{"text":"B-12\nA-03\nB-12\nC-02\nA-03
 
 完整的[固定操作与探针](../../src/vim/engine.ts)可逐项审阅。编辑语义见 [Vim 的文本修改、排序和去重手册](https://vimhelp.org/change.txt.html)。不同版本的可用动作可能不同，每项先在单独进程中运行合成样本，只有给出预期值的动作才会参与选择。
 
+## 两步编辑
+
+统一零件编号时，直接排序去重会保留 `Zulu` 和 `zulu` 两行。给出[混合大小写的示范](../../examples/vim-chain/lines.json)，让 Vim 找出能合并它们的操作顺序。运行 `npm run vim-chain` 可在临时目录完成[学习与 MCP 调用](../../examples/vim-chain/demo.mjs)。要保留工具，请在仓库根目录执行以下命令，输出到新目录。
+
+```sh
+npm run build
+node dist/cli.js learn-vim --name canonical_parts --examples examples/vim-chain/lines.json --max-steps 2 --confirm-vim --tools .any2mcp/parts
+node dist/cli.js inspect --tools .any2mcp/parts
+node dist/cli.js call canonical_parts '{"text":"Kit-02\nSLOT-9\nkit-02\nA-01\nslot-9\n"}' --tools .any2mcp/parts --allow-vim --only canonical_parts
+```
+
+本机 Vim 9.1.1752 根据前两组示范选出 `lowercase` → `sort_unique`，第三组独立复验通过。上面的新输入返回 `{"text":"a-01\nkit-02\nslot-9\n"}`。
+
+[搜索](../../src/vim/search.ts)先尝试单步。只有单步全部不符时才尝试两步，允许重复动作。最短解不唯一或独立复验失败都会停止。15 个动作都可用时，`candidates` 在单步匹配时为 15，进入两步搜索时再加 225。训练期间可复用相同动作对相同文本的结果，最多试算 384 次。程序预检、独立复验和固定样本检查另计。
+
+两步在独立的 Vim 进程中运行，中间文本须非空且满足输入限制。清单以 `command` 和 `chain.second` 保存动作顺序，`chain.witnessDigest` 绑定动作、固定样本、中间结果和最终结果。调用前重新运行这组检查，结果改变时停止处理用户输入。检查范围限于固定样本。
+
 ## 执行边界
 
 - 仅使用 `/usr/bin/vim`。检查实际程序文件的位置、所有者、写权限和摘要。学习与调用均检测运行版本、内置动作和隔离选项，调用前核对已记录的程序、固定代码与候选集合。程序摘要检查不能替代系统软件来源验证。
@@ -67,8 +84,10 @@ node dist/cli.js call sort_distinct_lines '{"text":"B-12\nA-03\nB-12\nC-02\nA-03
 | --- | --- |
 | `VIM_UNAVAILABLE`、`VIM_PIPE`、`VIM_ISOLATION` | 检查系统 Vim、匿名管道支持及隔离条件 |
 | `VIM_EXAMPLES`、`VIM_INPUT`、`VIM_OUTPUT` | 检查字段、文本长度、控制字符和 LF 换行 |
-| `VIM_NO_MATCH`、`VIM_AMBIGUOUS` | 核对候选范围，训练集需唯一确定一个动作 |
+| `VIM_NO_MATCH`、`VIM_AMBIGUOUS` | 核对候选范围，训练集需唯一确定最短动作序列 |
 | `VIM_HOLDOUT_FAILED` | 选中的动作在最后一组输入上产生不同结果 |
-| `VIM_CHANGED`、`VIM_CONTRACT` | 复查安装或清单，更换目录重新学习并[审阅差异](../maintenance/maintenance.md) |
+| `VIM_SEARCH_LIMIT` | 试算超出预算，将更有区分度的示范放到训练集前面 |
+| `VIM_EMPTY_INTERMEDIATE` | 第一步产生了空文本，无法交给第二步 |
+| `VIM_CHANGED`、`VIM_CONTRACT`、`VIM_WITNESS_CHANGED` | 复查安装或清单，更换目录重新学习并[审阅差异](../maintenance/maintenance.md) |
 
-已有构建上执行 `node --test test/vim.test.mjs`。测试覆盖 CLI 与 MCP、命令外观的普通文本、Unicode、末尾换行、长度边界、歧义、留出失败和版本变化。实机用例在非 macOS 或缺少系统 Vim 时跳过。
+已有构建上执行 `node --test --test-concurrency=1 test/vim-chain.test.mjs test/vim.test.mjs`。测试覆盖 CLI 与 MCP、命令外观的普通文本、Unicode、末尾换行、长度边界、最短路径、歧义、留出失败、试算预算和版本变化。实机用例在非 macOS 或缺少系统 Vim 时跳过。

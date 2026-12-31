@@ -39,7 +39,7 @@ npm run labels -- --file examples/labels/stock.csv --out .any2mcp/my-file
 | `--file <path>` | [六种结构化文件](../files/dataset-examples.md)中的一份，启动时固定内容摘要，后续调用仍需该文件 |
 | `--page <url>` | 已审阅的本机只读页面，使用可见表格和精确匹配，URL 不带查询或片段 |
 | `--spec <file> --origin <origin> --candidate <id>` | 本地 OpenAPI JSON 文件，至多 2 MiB。每个候选 ID 单独批准。学习时对候选执行 GET，读取整份对象数组，查找键留在本机 |
-| `--with-vim` 或 `--with-editor` | 在查找后，把中间值送到临时 Vim 或 [VS Code 测试窗口](../desktop/editor-chain.md)，学习至多两步文本编辑。两者选一 |
+| `--with-vim` 或 `--with-editor` | 在查找后，把中间值送到临时 Vim 或 [VS Code 测试窗口](../desktop/editor.md#两步编辑)，学习至多两步文本编辑。两者选一 |
 | `--keep-examples` | 在输出目录另存原始示范 `lesson.json`，包含中间值和所用接口文档。仅在需要重学且允许本地保存时开启 |
 
 文件、网页、接口能单独使用或组合核对。网页和 API 仅限 `http://127.0.0.1` 和 1024 以上端口。启动参数确定可用来源和编辑器，页面只提交示范、字段名和查询值。「学习并验证」会把样例交给这些程序，信任这些只读来源后再操作。离线窗口不加载第三方资源。不会更改用户的 MCP 配置。启动配置含本机绝对路径、参数和授权，应保存在本机。自选来源没有模拟服务器，需自行保持服务可用。

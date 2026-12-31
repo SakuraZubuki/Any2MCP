@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +16,7 @@ const linked = []
 const commands = new Set()
 const examples = new Set()
 const samples = []
+let shellExamples = 0
 let checked = 0
 
 function localFile(path, context) {
@@ -44,6 +46,14 @@ for (const file of [
     const copy = samples.find((s) => s.context !== context && isDeepStrictEqual(s.sample, sample))
     if (copy) console.warn('Repeated JSON example in ' + copy.context + ' and ' + context)
     samples.push({ sample, context })
+  }
+  // Syntax only. Do not run example commands or source shell startup files.
+  if (process.platform !== 'win32') {
+    for (const [, code] of raw.matchAll(/^```sh[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {
+      const result = spawnSync('/bin/sh', ['-n'], { input: code, env: {}, encoding: 'utf8' })
+      assert.equal(result.status, 0, context + ' invalid sh example\n' + result.stderr)
+      shellExamples++
+    }
   }
   const text = raw.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '')
   assert.doesNotMatch(text, /^```/m, context + ' contains an unmatched code fence')
@@ -84,6 +94,8 @@ console.log(
     ' local links, ' +
     samples.length +
     ' JSON examples, ' +
+    shellExamples +
+    ' shell snippets, ' +
     commands.size +
     ' npm commands and ' +
     examples.size +

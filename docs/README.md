@@ -5,8 +5,8 @@
 - 应用窗口　[macOS 与 Linux](desktop/desktop-live.md)
 - macOS 应用　[应用声明与脚本](desktop/desktop.md) · [AppKit 控件示范](desktop/native.md) · [两款开源应用实测](desktop/desktop-sources.md)
 - 本机使用　[安装包](installation.md) · [连接本机模型](desktop/live-agent.md) · [跨窗口操作](desktop/live.md) · [中文试用客户端](desktop/trial.md)
-- VS Code　[连续操作](desktop/live-code.md) · [学习编辑动作](desktop/editor.md) · [两步编辑](desktop/editor-chain.md) · [语言服务器](desktop/lsp.md)
-- Vim　[学习文本操作](desktop/vim.md) · [组合两步编辑](desktop/vim-chain.md)
+- VS Code　[连续操作](desktop/live-code.md) · [学习单步和两步编辑](desktop/editor.md) · [语言服务器](desktop/lsp.md)
+- Vim　[学习单步和两步编辑](desktop/vim.md)
 
 ## 让 AI 操作网页
 
@@ -41,7 +41,7 @@
 
 ## 把网页操作学成固定工具
 
-- 结构化查询　[站点发现](web/site.md) · [表格查行](web/table.md) · [卡片查找](web/cards.md) · [示范选列](web/table-examples.md) · [表格关系](web/table-relations.md)
+- 结构化查询　[站点发现](web/site.md) · [表格查行](web/table.md) · [卡片查找](web/cards.md) · [示范选列与路线发现](web/table-examples.md)
 - 表单　[跨页只读查询](web/search.md) · [单页多步提交](web/flows.md) · [跨页确认提交](web/journey.md)
 - 计算器　[手动示范](web/show.md) · [从样例推断](web/widget.md) · [重新定位控件](web/relocate.md)
 - 多步计算　[推断页面操作](web/wizard.md) · [教学窗口](web/wizard-desk.md) · [控件约定](web/wizard-dom.md) · [印刷报价](web/wizard-demo.md)
