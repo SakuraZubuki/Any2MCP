@@ -1,5 +1,34 @@
 # 验证记录
 
+## v0.25.0
+
+在 macOS arm64、Node.js 20.20.2、Chrome 和 LibreOfficeDev 26.8.0.0.alpha0 上，613 个测试全部通过，0 失败、0 取消、0 跳过。完整回归使用已审核的本机软件以及独立编写合成工作簿的 Python 依赖。安装包中的命令行教学还复验了一个错误缓存为 99 的装箱表。45 件、每箱 8 件得到 6 箱。真实客户端接着用 24 件和 25 件验证边界变化。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_SHEET_TEST=1 ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 \
+  ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_SHEET_TEST=1 ANY2MCP_WIZARD_TEST=1 ANY2MCP_PYTHON_TEST=1 \
+  ANY2MCP_RASTER_TEST=1 npm run test:package
+node examples/sheet-desk/window.mjs --out .any2mcp/stage --check
+node examples/sheet/demo.mjs --out .any2mcp/exams
+node examples/sheet/review.mjs --out .any2mcp/review
+node examples/sheet/web.mjs --out .any2mcp/web-exams
+```
+
+| 场景 | 实测结果 |
+| --- | --- |
+| [模板读取](../test/sheet-read.test.mjs)与[执行器](../test/sheet.test.mjs) | 17 项。包括两个独立写入器、缓存缺省或错误、前向引用、条件分支、聚合与舍入、循环拒绝、授权与文件变化。原有无公式查表测试同时通过。 |
+| [灯具教学](sheet-desk.md) | 交换日租与灯数时相同金额形成歧义。加上装箱数量后 72 种候选有唯一解释，排除里程与配送费。窗口两次、重启后两次。变更每箱灯数触发拒绝，恢复原件后通过。 |
+| [复验升级](sheet.md) | 在 4 间考场时得出 9 人或 10 人两种预测。核对独立答案后学习。复验拒绝阈值变化和偷偷换答案，接受列位置改变并指出 C4 有旧缓存。两份客户端配置各用 2 条新输入核对。 |
+| [登记 CSV](sheet-demo.md)与[可见网页](sheet-web.md) | 两种入口各自学习查询并接两张表，开出一个 `exam_plan`。两个服务都用三组新输入独立调用，含重新启动。网页测试无额外请求，表头和工作簿变化均拦截。 |
+| [工具库](library.md) | 14 类、227 个独立配置逐项调用。另核对 227 份表单、每类各实调 1 次。比较 227 个候选，465 次调用学会三步运费，12 份新货单都正确。 |
+
+过程中发现输入 `013` 后试算按钮仍可点击，已修复输入事件处理并重跑窗口。一次源码网页试验出现 `READ_FAILED`，未确定成因，后续复验未复现。在一次独立安装验证中，运行期间外部托管的 LibreOffice 文件摘要发生变化，出现工具库单项调用错误和网页组合无匹配。保留原检查，使用本机一份独立固定的 Calc 副本和 `ANY2MCP_SOFFICE` 重新生成整套配置，完成以上实调。可执行程序、工作簿和本机授权路径均未提交。所有案例使用合成数据。
+
 ## v0.24.0
 
 macOS arm64、Node.js 20.20.2 和 Chrome。最终全量测试 596 项通过，失败、取消、跳过均为 0。包括 [JSDoc 提取](../test/jsdoc-parse.test.mjs)、[文档对照](../test/jsdoc-reference.test.mjs)、[执行和批量网关](../test/jsdoc.test.mjs)与[可观察的输出约束](../test/domains.test.mjs)。独立安装包复验还运行了多步网页、Python 和图片测试。运行下列命令前确认本机软件和示例程序可信，完整测试需具备对应的桌面软件与系统工具。

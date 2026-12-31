@@ -1,3 +1,4 @@
+import { loadSheetSources } from './sheet/index.js'
 import { loadJsdocSources } from './jsdoc/engine.js'
 import { loadPythonSources } from './python/index.js'
 import { loadCollections } from './raster/collection.js'
@@ -17,6 +18,8 @@ export async function resolveGrants(policy: Policy) {
   const filters = await bindings(profiles)
   const native = await loadNativeSources(policy.allowNative ?? [])
   const datasets = await loadDatasets(policy.allowDataset ?? [])
+  const sheet = await loadSheetSources(policy.allowSheet)
+  const sheetPaths = new Map([...sheet].map(([id, v]) => [id, v.file]))
   const jsdoc = await loadJsdocSources(policy.allowJsdoc)
   const jsdocPaths = new Map([...jsdoc].map(([id, v]) => [id, v.file]))
   const python = await loadPythonSources(policy.allowPython ?? [])
@@ -42,6 +45,7 @@ export async function resolveGrants(policy: Policy) {
       images,
       python,
       jsdoc,
+      sheet,
     )
   const scope = (tools: Capability[]) =>
     restrict(
@@ -55,6 +59,7 @@ export async function resolveGrants(policy: Policy) {
       imagePaths,
       pythonPaths,
       jsdocPaths,
+      sheetPaths,
     )
   return {
     authorize,
@@ -75,5 +80,7 @@ export async function resolveGrants(policy: Policy) {
     pythonPaths,
     jsdoc,
     jsdocPaths,
+    sheet,
+    sheetPaths,
   }
 }

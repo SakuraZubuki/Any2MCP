@@ -1,5 +1,5 @@
 import { attributes, check, openSpreadsheet, type Element } from './opc.js'
-import { DatasetError, maxColumns, maxRows, type Table } from './reader.js'
+import { DatasetError, maxColumns, maxRows, normalized, sensitive, type Table } from './reader.js'
 
 function single(node: Element, tag: string) {
   check(node.children.length === 1 && node.children[0]!.tag === tag, 'STRUCTURE')
@@ -225,12 +225,31 @@ function column(index: number) {
   const letter = (i: number) => String.fromCharCode(i + 65)
   return (index >= 26 ? letter(Math.floor(index / 26) - 1) : '') + letter(index % 26)
 }
-function table(sheet: Element, strings?: Element): Table {
+
+type Mode = 'dataset' | 'template'
+type TemplateCell = { value: string } | { formula: string; cache?: string }
+type Template = { headers: string[]; rows: { cells: TemplateCell[] }[] }
+
+function table<T>(
+  sheet: Element,
+  strings: Element | undefined,
+  mode: Mode,
+  read: (cell: Element, asValue: () => string) => T,
+) {
   const parts = layout(sheet)
   const data = parts.get('sheetData')
-  check(data && data.children.length >= 3 && data.children.length <= maxRows + 1, 'LIMIT')
+  const template = mode === 'template'
+  check(
+    data &&
+      data.children.length >= (template ? 2 : 3) &&
+      data.children.length <= (template ? 33 : maxRows + 1),
+    'LIMIT',
+  )
   const width = data.children[0]!.children.length
-  check(width >= 2 && width <= maxColumns && data.children.length * width <= 65536, 'LIMIT')
+  check(
+    width >= 2 && width <= (template ? 16 : maxColumns) && data.children.length * width <= 65536,
+    'LIMIT',
+  )
   const dimension = parts.get('dimension')
   if (dimension)
     check(
@@ -263,7 +282,13 @@ function table(sheet: Element, strings?: Element): Table {
     check(type === 'n', 'VALUE')
     return decimal(text)
   }
-  const rows = data.children.map((row, r) => {
+  function asText(c: Element, header: boolean) {
+    const text = value(c, header)
+    size += Buffer.byteLength(text)
+    check(size <= 4 * 1024 * 1024, 'LIMIT')
+    return text
+  }
+  function readRow<R>(row: Element, r: number, convert: (cell: Element) => R) {
     attributes(row, ['r', 'spans', 'hidden', 'ht', 'customHeight', 's', 'customFormat'])
     check(
       row.tag === 'row' && row.attrs.r === String(r + 1) && row.children.length === width,
@@ -280,27 +305,67 @@ function table(sheet: Element, strings?: Element): Table {
       attributes(cell, ['r', 's', 't'])
       check(cell.tag === 'c' && cell.attrs.r === column(i) + (r + 1), 'RECTANGLE')
       check((cell.attrs.s ?? '0') === '0', 'STYLE')
-      const text = value(cell, r === 0)
-      size += Buffer.byteLength(text)
-      check(size <= 4 * 1024 * 1024, 'LIMIT')
-      return text
+      return convert(cell)
     })
-  })
+  }
+  const headers = readRow(data.children[0]!, 0, (c) => asText(c, true))
+  if (template) {
+    const names = headers.map(normalized)
+    check(new Set(names).size === names.length && !names.some(sensitive), 'HEADER')
+  }
+  const rows = data.children
+    .slice(1)
+    .map((row, i) => readRow(row, i + 1, (c) => read(c, () => asText(c, false))))
   check(
     used.size === pool.length && (strings?.attrs.count ?? String(refs)) === String(refs),
     'STRINGS',
   )
-  return { headers: rows[0]!, rows: rows.slice(1) }
+  return { headers, rows }
 }
 
-export async function readWorkbook(bytes: Buffer): Promise<Table> {
+async function read<T>(
+  bytes: Buffer,
+  mode: Mode,
+  convert: (cell: Element, asValue: () => string) => T,
+) {
   try {
-    const result = await openSpreadsheet(bytes)
+    const result = await openSpreadsheet(bytes, mode)
     workbook(result.workbook, result.sheetId)
     if (result.styles) styles(result.styles)
-    return table(result.sheet, result.strings)
+    return table(result.sheet, result.strings, mode, convert)
   } catch (error) {
     if (error instanceof DatasetError) throw error
     throw new DatasetError('XLSX_PACKAGE')
   }
+}
+
+export async function readWorkbook(bytes: Buffer): Promise<Table> {
+  return read(bytes, 'dataset', (_cell, asValue) => asValue())
+}
+
+// Return raw decoded formula text and any cached integer separately. Neither
+// evaluating a formula nor trusting its cached answer belongs in the reader.
+function templateCell(cell: Element): TemplateCell {
+  check((cell.attrs.t ?? 'n') === 'n', 'VALUE')
+  const [first, cache] = cell.children
+  check(first && !first.children.length && !Object.keys(first.attrs).length, 'VALUE')
+  if (first.tag === 'v') {
+    check(cell.children.length === 1 && /^(?:0|-?[1-9]\d{0,5})$/.test(first.text), 'NUMBER')
+    return { value: first.text }
+  }
+  const formula = first.text
+  check(
+    first.tag === 'f' && cell.children.length <= 2 && formula.trim() && !/^\s*=/.test(formula),
+    'FORMULA',
+  )
+  if (!cache) return { formula }
+  check(cache.tag === 'v' && !cache.children.length && !Object.keys(cache.attrs).length, 'VALUE')
+  if (!cache.text) return { formula }
+  check(/^(?:0|-?[1-9]\d{0,11})$/.test(cache.text), 'NUMBER')
+  return { formula, cache: cache.text }
+}
+
+export async function readTemplate(bytes: Buffer): Promise<Template> {
+  const { headers, rows } = await read(bytes, 'template', templateCell)
+  return { headers, rows: rows.map((cells) => ({ cells })) }
 }

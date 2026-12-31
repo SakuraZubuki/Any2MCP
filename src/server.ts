@@ -12,6 +12,7 @@ import { runUnits, describeUnits } from './units/index.js'
 import { runIcu, describeIcu } from './icu/index.js'
 import { runLsp, describeLsp } from './lsp/index.js'
 import { runPeer, describePeer, type PeerSource } from './peer/index.js'
+import { runSheet, type SheetSource } from './sheet/index.js'
 import { runJsdoc } from './jsdoc/index.js'
 import type { JsdocSource } from './jsdoc/engine.js'
 import { runPython, describePython, type PythonSource } from './python/index.js'
@@ -63,6 +64,7 @@ function bind(
   images: ReadonlyMap<string, Collection>,
   python: ReadonlyMap<string, PythonSource>,
   jsdoc: ReadonlyMap<string, JsdocSource>,
+  sheet: ReadonlyMap<string, SheetSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
@@ -109,6 +111,18 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runRpc(tool.origin + tool.path, spec, input),
         failure: 'RPC_FAILED: check the approved method, endpoint and result contract.',
+      }
+    case 'sheet':
+      return {
+        description:
+          'Recalculate integer input columns ' +
+          spec.inputColumns.join(', ') +
+          ' and read ' +
+          spec.outputColumns.join(', ') +
+          ' with local LibreOffice Calc. Use whole numbers between -999999 and 999999.',
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runSheet(spec, input, sheet),
+        failure: 'SHEET_FAILED: verify the approved workbook, installation and arithmetic.',
       }
     case 'jsdoc':
       return {
@@ -320,6 +334,7 @@ export function createServer(
   images: ReadonlyMap<string, Collection> = new Map(),
   python: ReadonlyMap<string, PythonSource> = new Map(),
   jsdoc: ReadonlyMap<string, JsdocSource> = new Map(),
+  sheet: ReadonlyMap<string, SheetSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
   const enabled = authorizedTools(
@@ -333,6 +348,7 @@ export function createServer(
     images,
     python,
     jsdoc,
+    sheet,
   )
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
@@ -356,6 +372,7 @@ export function createServer(
       images,
       python,
       jsdoc,
+      sheet,
     )
     const journal = read ? undefined : policy.writeJournal
     if (
@@ -444,7 +461,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
-  const { filters, native, datasets, wasm, peers, images, python, jsdoc } =
+  const { filters, native, datasets, wasm, peers, images, python, jsdoc, sheet } =
     await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
@@ -457,6 +474,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     images,
     python,
     jsdoc,
+    sheet,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length

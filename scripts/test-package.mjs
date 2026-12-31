@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promisify } from 'node:util'
 import { writeWorkbook as writeODS } from '../examples/ods/workbook.mjs'
 import { writeWorkbook } from '../examples/xlsx/workbook.mjs'
+import { writeTemplate } from '../examples/sheet/workbook.mjs'
 import { fixtures } from '../examples/raster/fixtures.mjs'
 import { fixture as printWizard } from '../examples/wizard/app.mjs'
 import { warehouse } from '../examples/json/warehouse.mjs'
@@ -275,6 +276,73 @@ try {
       pythonChecked = true
     } finally {
       await consumer.close()
+    }
+  }
+  let sheetChecked = false
+  if (process.env.ANY2MCP_SHEET_TEST === '1') {
+    const docs = await readFile(join(installed, 'README.md'), 'utf8')
+    const [cases] = [...docs.matchAll(/^```json\n([\s\S]*?)\n```$/gm)]
+      .map(([, data]) => JSON.parse(data))
+      .filter((x) => Array.isArray(x) && x[0]?.output?.boxes)
+    assert.equal(cases.length, 3)
+    await writeTemplate(
+      join(temp, 'template.xlsx'),
+      ['Capacity', 'Units', 'Boxes'],
+      [[8, 22, { formula: 'ROUNDUP(B2/A2,0)', cache: 99 }]],
+    )
+    await writeFile(join(temp, 'cases.json'), JSON.stringify(cases))
+    const preview = request('inspect-sheet', 'template.xlsx')
+    assert.deepEqual(preview.conflicts, [{ column: 'C', row: 2 }])
+    const result = request(
+      'learn-sheet',
+      'template.xlsx',
+      '--pin',
+      preview.sourceDigest,
+      '--name',
+      'carton_count',
+      '--examples',
+      'cases.json',
+      '--confirm-sheet',
+      '--tools',
+      'cartons',
+    )
+    assert.equal(result.training, 2)
+    assert.equal(result.heldOut, 1)
+    const flags = [
+      '--tools',
+      'cartons',
+      '--allow-sheet',
+      'template.xlsx',
+      '--allow-sheet-tool',
+      'carton_count',
+      '--only',
+      'carton_count',
+    ]
+    const input = { units: '45', size: '8' }
+    assert.deepEqual(request('call', 'carton_count', JSON.stringify(input), ...flags), {
+      boxes: '6',
+    })
+    const config = request('config', ...flags).mcpServers.any2mcp
+    const client = new Client({ name: 'installed-sheet', version: pkg.version })
+    try {
+      await client.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+      assert.deepEqual(
+        (await client.listTools()).tools.map((t) => t.name),
+        ['carton_count'],
+      )
+      for (const [units, boxes] of [
+        ['24', '3'],
+        ['25', '4'],
+      ]) {
+        const reply = await client.callTool({
+          name: 'carton_count',
+          arguments: { units, size: '8' },
+        })
+        assert.deepEqual(reply.structuredContent, { boxes })
+      }
+      sheetChecked = true
+    } finally {
+      await client.close()
     }
   }
   const jsdocEvidence = await (async () => {
@@ -898,6 +966,7 @@ try {
         imageChecked,
         pythonChecked,
         wizardChecked,
+        sheetChecked,
         ...jsdocEvidence,
         pagedJson: true,
         openApiProjection: true,

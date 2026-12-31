@@ -1,3 +1,4 @@
+import { checkedSheet, sheetBatch, type Row as TemplateRow } from '../sheet/grid.js'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -99,6 +100,24 @@ export async function snapshot(checkHelp = false) {
     }
     return v
   })
+  const run = (template: string, max: number) =>
+    isolated(async (dir) => {
+      const file = join(dir, 'numbers.fods')
+      await writeFile(file, template, { flag: 'wx', mode: 0o600 })
+      await invoke(app, dir, [
+        '--infilter=' + sourceFilter,
+        '--convert-to',
+        exportFilter,
+        '--outdir',
+        dir,
+        file,
+      ])
+      const out = join(dir, 'numbers.csv')
+      const info = await lstat(out)
+      if (!info.isFile() || !info.size || info.size > max) throw new Error('CALC_OUTPUT')
+      const text = await readFile(out, 'utf8')
+      return text.replace(/\r\n/g, '\n')
+    })
   return {
     version,
     programDigest: app.programDigest,
@@ -106,28 +125,15 @@ export async function snapshot(checkHelp = false) {
     isolationDigest,
     async calculate(rows: readonly Row[]) {
       const template = document(rows)
-      return isolated(async (dir) => {
-        const file = join(dir, 'numbers.fods')
-        await writeFile(file, template, { flag: 'wx', mode: 0o600 })
-        await invoke(app, dir, [
-          '--infilter=' + sourceFilter,
-          '--convert-to',
-          exportFilter,
-          '--outdir',
-          dir,
-          file,
-        ])
-        const out = join(dir, 'numbers.csv')
-        const info = await lstat(out)
-        if (!info.isFile() || !info.size || info.size > 8192) throw new Error('CALC_OUTPUT')
-        const text = await readFile(out, 'utf8')
-        return checkedRows(rows, text.replace(/\r\n/g, '\n'))
-      })
+      return checkedRows(rows, await run(template, 8192))
+    },
+    async calculateSheet(rows: readonly TemplateRow[]) {
+      return checkedSheet(rows, await run(sheetBatch(rows), 16384))
     },
   }
 }
 export type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>
-type Identity = Omit<Snapshot, 'calculate'>
+type Identity = Omit<Snapshot, 'calculate' | 'calculateSheet'>
 export const matches = (current: Identity, expected: Identity) =>
   current.version === expected.version &&
   current.programDigest === expected.programDigest &&

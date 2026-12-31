@@ -42,6 +42,38 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 从 XLSX 计算模板学习
+
+`inspect-sheet` 静态读取单张可见工作表里的表头、整数输入和逐行重复的公式。仅处理已批准的小型工作簿。支持首行文本表头、1 至 32 行数据、2 至 16 列以及有限的整数公式。默认报告列引用和缓存分歧，不打印单元格内容。需要查看原始材料时可加 `--show-examples`。原有 `learn-dataset` 仍只负责查表。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" inspect-sheet ./template.xlsx
+```
+
+例如模板 A 列是每箱容量，B 列是件数，C 列从 `ROUNDUP(B2/A2,0)` 开始逐行填充。将下面的三条独立示范保存为 `cases.json`，最后一条只供验收。所有字段使用规范的整数字符串。
+
+```json
+[
+  {"input":{"units":"9","size":"4"},"output":{"boxes":"3"}},
+  {"input":{"units":"21","size":"5"},"output":{"boxes":"5"}},
+  {"input":{"units":"30","size":"6"},"output":{"boxes":"5"}}
+]
+```
+
+学习和调用需要 macOS 与可信的本机 LibreOffice Calc。程序把经过解析的整数和允许的运算重建为临时表，逐格对照独立计算，保留工作簿原件。核对上一步的 `sourceDigest` 后，把 `PIN` 设为该值。
+
+```sh
+"$CLI" learn-sheet template.xlsx --pin "$PIN" --name carton_count \
+  --examples cases.json --confirm-sheet --tools .any2mcp/cartons
+"$CLI" call carton_count '{"units":"45","size":"8"}' --tools .any2mcp/cartons \
+  --allow-sheet template.xlsx --allow-sheet-tool carton_count --only carton_count
+"$CLI" config --tools .any2mcp/cartons --allow-sheet template.xlsx \
+  --allow-sheet-tool carton_count --only carton_count
+```
+
+预期输出 `{"boxes":"6"}`。只有多种解释时需要消歧。`compare-sheet template.xlsx --pin "$PIN" --examples cases.json --confirm-sheet --show-examples` 在相邻整数上尝试找到区分问题。由示范者独立核对正确答案，补到训练区，保留最后一条。也可显式指定 `--bind size=A`。工作簿升级后重新核对摘要，在新目录用 `learn-sheet` 加 `--previous 旧目录/carton_count.json` 复验相同示范。工作簿文件和工具别名均需授权。请保管清单、工作簿、示范文件及含绝对路径的本机配置。
+
 ## 从程序文档示例批量生成工具
 
 `inspect-jsdoc` 读取单个自包含 CommonJS 文件的 `@example`，静态列出可复验的调用组和行号。`compare-jsdoc` 还可对照一份 Markdown 文件，单独报告相同参数的答案冲突。示例值默认省略，仅在已确认材料可以显示时添加 `--show-examples`。

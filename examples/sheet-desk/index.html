@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>公式教学 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --ink: #212a38;
+      --soft: #55616e;
+      --line: #dfe2e6;
+      --teal: #03665d;
+      --mint: #e0f5ea;
+      --sky: #e9f0ff;
+      --blue: #284a89;
+      --gold: #885118;
+      --sand: #fff1d6;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      font:
+        15px/1.58 system-ui,
+        sans-serif;
+      background: #f4f5f7;
+      color: var(--ink);
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    main {
+      width: min(1190px, 95vw);
+      margin: auto;
+      padding-bottom: 26px;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3vw, 32px);
+      letter-spacing: -0.65px;
+      line-height: 1.35;
+      margin: 20px 0 6px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.3px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p,
+    small,
+    .status {
+      color: var(--soft);
+    }
+    small {
+      font-size: 13px;
+    }
+    .note,
+    .status {
+      font-size: 14px;
+    }
+    code,
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    .brand,
+    .bar,
+    .line,
+    .actions,
+    .scope,
+    .col,
+    .chips,
+    .heading {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .actions,
+    .bar {
+      justify-content: space-between;
+    }
+    .bar,
+    .line,
+    .actions,
+    .chips,
+    .heading {
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 17px 0;
+      border-bottom: 1px solid #d8dce3;
+    }
+    header small {
+      color: var(--teal);
+      font-weight: 600;
+    }
+    .brand {
+      font-weight: 750;
+      font-size: 18px;
+      letter-spacing: -0.4px;
+    }
+    .brand span {
+      padding-left: 12px;
+      border-left: 1px solid #c5cad1;
+      color: var(--soft);
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .logo {
+      width: 30px;
+      height: 27px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 3px;
+      transform: skew(-9deg);
+    }
+    .logo i {
+      background: #1a4154;
+      border-radius: 2px;
+    }
+    .logo i:last-child {
+      background: #1e937d;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 32fr) minmax(0, 68fr);
+      gap: 16px;
+      margin-top: 19px;
+      align-items: start;
+    }
+    section,
+    aside {
+      background: white;
+      box-shadow: 0 2px 5px #1d3e5208;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 20px;
+      min-width: 0;
+    }
+    .bar {
+      margin-bottom: 8px;
+    }
+    .tag,
+    .chip {
+      font-size: 13px;
+      font-weight: 620;
+      padding: 3px 8px;
+      display: inline-block;
+      border-radius: 6px;
+      background: #edf0f4;
+    }
+    .tag.ok {
+      color: var(--teal);
+      background: var(--mint);
+    }
+    .tag.warn {
+      color: var(--gold);
+      background: var(--sand);
+    }
+    .field,
+    .formula {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font: 650 14px var(--mono);
+      display: inline-block;
+      flex: none;
+    }
+    .field {
+      background: var(--sky);
+      color: var(--blue);
+    }
+    .formula {
+      background: var(--mint);
+      color: var(--teal);
+    }
+    .stack {
+      min-width: 0;
+      display: grid;
+      gap: 15px;
+    }
+    #stage {
+      position: relative;
+      overflow: hidden;
+      background: #1b233a;
+      border: 0;
+      color: white;
+      min-height: 137px;
+      display: flex;
+      align-items: center;
+    }
+    #stage p {
+      color: #d5dbea;
+      font-size: 14px;
+      max-width: 185px;
+      margin-top: 7px;
+    }
+    #stage small {
+      font: 600 12px var(--mono);
+      color: #f6cd8f;
+      letter-spacing: 1.5px;
+    }
+    #stage h2 {
+      margin-top: 3px;
+    }
+    .spots {
+      position: absolute;
+      right: 1%;
+      width: 43%;
+      top: 0;
+      height: 100%;
+      display: flex;
+      gap: 21%;
+      justify-content: center;
+      border-bottom: 4px solid #66738d;
+    }
+    .spots i {
+      width: 21px;
+      height: 28px;
+      background: #44526e;
+      transform: rotate(18deg);
+      margin-top: 17px;
+      border-radius: 5px;
+      position: relative;
+    }
+    .spots i:before {
+      content: '';
+      position: absolute;
+      width: 100%;
+      height: 130px;
+      background: linear-gradient(#ffcc72ef, #ffaa2833);
+      clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+      width: 100px;
+      left: calc(50% - 50px);
+      top: 100%;
+    }
+    .spots i:after {
+      content: '';
+      position: absolute;
+      left: -2px;
+      bottom: 0;
+      width: 25px;
+      height: 5px;
+      background: #fff1c3;
+      border-radius: 2px;
+    }
+    .spots i:last-child {
+      transform: rotate(-10deg);
+    }
+    .spots i:last-child:before {
+      background: linear-gradient(#79dfd5, #4597f925);
+    }
+    #stage .description {
+      z-index: 1;
+    }
+    #file {
+      display: block;
+      font-size: 14px;
+      margin-top: 3px;
+      color: var(--soft);
+    }
+    #columns {
+      display: grid;
+      gap: 1px;
+      margin: 13px 0 8px;
+    }
+    .col {
+      padding: 8px 4px;
+      border-top: 1px solid #e8e9ea;
+      gap: 10px;
+      font-size: 14px;
+    }
+    .col small {
+      margin-left: auto;
+      flex: none;
+    }
+    .col.maybe {
+      background: var(--sand);
+    }
+    .col.used small {
+      font: 620 13px var(--mono);
+      color: var(--teal);
+      max-width: 43%;
+      flex: 0 1 auto;
+    }
+    .col.inactive {
+      color: var(--soft);
+    }
+    details {
+      font-size: 13px;
+      color: var(--soft);
+      margin-top: 12px;
+      border-top: 1px solid var(--line);
+      padding-top: 11px;
+    }
+    details code {
+      display: block;
+      margin-top: 6px;
+    }
+    button,
+    input,
+    select {
+      border: 1px solid #c0ccd2;
+      background: white;
+      color: inherit;
+      border-radius: 8px;
+      font: inherit;
+      max-width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+    }
+    button,
+    select,
+    summary,
+    input[type='checkbox'],
+    .scope {
+      cursor: pointer;
+    }
+    input:not([type='checkbox']) {
+      font-family: var(--mono);
+      font-size: 15px;
+    }
+    input[type='checkbox'] {
+      width: 17px;
+      height: 17px;
+      flex: none;
+      accent-color: var(--teal);
+      margin: 3px 0 0;
+    }
+    button {
+      color: #32435c;
+      font-weight: 620;
+      padding: 7px 12px;
+      font-size: 14px;
+    }
+    button:not(:disabled):hover {
+      background: #edf3f6;
+    }
+    button:disabled {
+      opacity: 0.52;
+      cursor: default;
+    }
+    button.primary {
+      background: var(--teal);
+      color: white;
+      padding: 12px 17px;
+      font-size: 15px;
+      min-width: 152px;
+      border: 0;
+    }
+    button.primary:not(:disabled):hover {
+      background: #084c44;
+    }
+    :focus-visible {
+      outline: 3px solid #e49a27;
+      outline-offset: 1px;
+    }
+    fieldset {
+      min-width: 0;
+      border: 0;
+      padding: 0;
+      margin: 0;
+    }
+    #settings {
+      margin: 15px 0 8px;
+    }
+    #settings label {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 14px;
+      color: var(--soft);
+      min-width: 0;
+    }
+    #settings input {
+      max-width: 190px;
+    }
+    #settings label:first-child {
+      flex: 1 1 190px;
+    }
+    #sheet {
+      overflow-x: auto;
+      padding: 4px 0;
+    }
+    table {
+      table-layout: fixed;
+      width: 100%;
+      min-width: var(--minimum);
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: center;
+    }
+    th,
+    td {
+      padding: 4px;
+      color: var(--soft);
+      font-weight: 500;
+    }
+    th:first-child,
+    td:first-child {
+      width: 62px;
+      text-align: left;
+    }
+    th:first-child {
+      vertical-align: bottom;
+      padding-bottom: 13px;
+    }
+    td input,
+    th input {
+      width: 100%;
+      text-align: center;
+      color: var(--ink);
+      padding: 8px 3px;
+    }
+    th input {
+      margin-top: 5px;
+      font: 650 13px/1.65 var(--mono) !important;
+      border-color: transparent;
+      background: var(--sky);
+      color: var(--blue);
+    }
+    th.out input {
+      background: var(--mint);
+      color: var(--teal);
+    }
+    td.out input {
+      background: #f4fbf8;
+      border-color: #b9ddce;
+    }
+    tbody tr:last-child {
+      background: #fff5e1;
+    }
+    tbody tr:last-child td:first-child {
+      font-weight: 650;
+      color: var(--gold);
+    }
+    #controls {
+      margin: 10px 0 17px;
+    }
+    #controls small {
+      margin-left: auto;
+    }
+    .scope {
+      background: #f1f4f6;
+      border-radius: 10px;
+      padding: 12px;
+      align-items: flex-start;
+      font-size: 14px;
+    }
+    .actions {
+      margin-top: 14px;
+    }
+    .status {
+      flex: 1 1 215px;
+    }
+    .error {
+      color: #9c391d;
+      font-weight: 600;
+    }
+    #clarify {
+      margin-top: 14px;
+      border-radius: 10px;
+      border: 1px solid #ecd19d;
+      background: #fff6e4;
+      padding: 14px;
+      color: #713d0f;
+    }
+    #clarify p {
+      font-size: 14px;
+      color: inherit;
+      margin-top: 4px;
+    }
+    #clarify button {
+      margin-top: 9px;
+      color: #774b17;
+      border-color: #c79b58;
+    }
+    #choices {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+      font-size: 14px;
+    }
+    #choices code {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #ffebc4;
+    }
+    #service {
+      color: var(--teal);
+    }
+    #trial,
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    #trial label {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+      font: 14px/1.45 var(--mono);
+    }
+    #trial input {
+      width: 100%;
+    }
+    .summary div {
+      background: #e8f6f0;
+      color: var(--teal);
+      padding: 14px;
+      border-radius: 11px;
+      display: grid;
+      gap: 5px;
+      min-width: 0;
+    }
+    .summary strong {
+      font: 650 clamp(22px, 2.6vw, 30px) var(--mono);
+    }
+    #raw {
+      color: var(--soft);
+      font-size: 13px;
+    }
+    #proof {
+      margin: 16px 0 8px;
+    }
+    #saved {
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      margin-top: 16px;
+    }
+    @media (max-width: 1000px) {
+      .grid {
+        grid-template-columns: minmax(0, 33fr) minmax(0, 67fr);
+        gap: 12px;
+      }
+      section,
+      aside {
+        padding: 14px;
+      }
+      #stage p {
+        max-width: 156px;
+      }
+      .spots {
+        width: 37%;
+      }
+      .col {
+        gap: 6px;
+      }
+    }
+    @media (max-width: 830px) {
+      .grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .stack {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      }
+      #stage {
+        align-self: start;
+      }
+      .col {
+        padding: 5px;
+      }
+      #stage p {
+        max-width: 195px;
+      }
+    }
+    @media (max-width: 560px) {
+      .brand span {
+        display: none;
+      }
+      .bar,
+      .actions,
+      .line {
+        gap: 8px;
+      }
+      .actions button {
+        width: 100%;
+      }
+      #controls small {
+        margin-left: 0;
+      }
+      #settings input {
+        max-width: 155px;
+      }
+      #stage p {
+        max-width: 155px;
+      }
+      .grid {
+        margin-top: 14px;
+      }
+      h1 {
+        margin-top: 16px;
+      }
+      .summary div {
+        padding: 10px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          Any2MCP<span>公式教学</span>
+        </div>
+        <small>● 本机离线运行</small>
+      </header>
+      <h1 id="heading">用几张工单教 MCP 算表格</h1>
+      <p id="intro">
+        给出输入和预期结果。系统会判断它们对应哪些工作表列，再由 LibreOffice Calc 独立复算。
+      </p>
+      <div class="grid">
+        <div class="stack">
+          <aside id="stage">
+            <div class="description">
+              <small>STAGE / 01</small>
+              <h2>舞台灯具租赁</h2>
+              <p>每箱最多装 6 盏灯。工单要算租金，配送费用另计。</p>
+            </div>
+            <div class="spots" aria-hidden="true"><i></i><i></i></div>
+          </aside>
+          <aside>
+            <div class="bar">
+              <h2 id="sectionTitle">模板列与引用</h2>
+              <span class="tag" id="size"></span>
+            </div>
+            <code id="file"></code>
+            <div id="columns"></div>
+            <p id="legend" class="note"></p>
+            <p id="conflicts" class="note error" hidden></p>
+            <details>
+              <summary>查看原工作簿摘要</summary>
+              <code id="digest"></code>
+            </details>
+          </aside>
+        </div>
+        <section id="lesson">
+          <fieldset id="form">
+            <div class="bar">
+              <h2>填写示范</h2>
+              <span class="tag" id="counts"></span>
+            </div>
+            <p id="tip" class="note"></p>
+            <div class="line" id="settings">
+              <label>工具名<input id="name" maxlength="63" autocomplete="off" /></label>
+              <label
+                >输入<select id="inputs">
+                  <option>1</option>
+                  <option>2</option>
+                  <option>3</option>
+                  <option>4</option>
+                </select></label
+              >
+              <label
+                >输出<select id="outputs">
+                  <option>1</option>
+                  <option>2</option>
+                  <option>3</option>
+                </select></label
+              >
+            </div>
+            <div id="sheet" role="region" aria-label="教学记录" tabindex="0">
+              <table>
+                <thead>
+                  <tr id="aliases"></tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+            <div class="line" id="controls">
+              <button id="add">＋ 添加训练行</button><button id="remove">移除训练行</button
+              ><small>末行只用于验收</small>
+            </div>
+            <label class="scope"
+              ><input
+                id="agree"
+                type="checkbox"
+              />我已审阅本机模板，同意用这些示范推断列对应关系，用 LibreOffice Calc
+              复算并保存只读工具。</label
+            >
+            <div class="actions">
+              <div class="status" role="status" id="status"></div>
+              <button class="primary" id="learn" disabled>推断并验收 →</button>
+            </div>
+            <div id="clarify" hidden>
+              <h3 id="matches"></h3>
+              <div id="choices"></div>
+              <div id="supplement" hidden>
+                <p>把数量和单灯日租对调，租金仍然相同。装箱数取决于灯具数量，能区分这两种解释。</p>
+                <button id="extend">补入装箱数</button>
+              </div>
+            </div>
+          </fieldset>
+        </section>
+        <section id="ready" hidden>
+          <div class="bar">
+            <h2>换组输入试算</h2>
+            <code id="service"></code>
+          </div>
+          <div class="chips" id="proof"></div>
+          <p class="note" id="reason"></p>
+          <fieldset id="trial"></fieldset>
+          <div class="actions">
+            <div id="runStatus" role="status" class="status"></div>
+            <button class="primary" id="run">调用 MCP →</button>
+          </div>
+          <div id="answer" hidden>
+            <div class="summary" id="summary"></div>
+            <code id="raw"></code>
+          </div>
+          <p class="note" id="saved">
+            配置已保存在 <code>bundle/mcp.json</code>。请保留工作簿、工具目录和本机
+            Calc，之后可在客户端中载入配置。
+          </p>
+          <details>
+            <summary>查看工具版本摘要</summary>
+            <code id="pin"></code>
+          </details>
+        </section>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const all = (selector) => Array.from(document.querySelectorAll(selector))
+      function el(tag, text, cls) {
+        const v = document.createElement(tag)
+        if (text !== undefined) v.textContent = text
+        if (cls) v.className = cls
+        return v
+      }
+      function box(title, value = '', length = 7) {
+        const input = el('input')
+        input.setAttribute('aria-label', title)
+        input.autocomplete = 'off'
+        input.spellcheck = false
+        input.maxLength = length
+        if (length !== 63) input.inputMode = 'numeric'
+        input.value = value
+        return input
+      }
+      function status(id, text, error = false) {
+        $(id).textContent = text
+        $(id).classList.toggle('error', error)
+      }
+      window.init = ({
+        file,
+        demo,
+        synthetic,
+        sourceDigest,
+        columns,
+        rowCount,
+        conflicts,
+        initial,
+        cases,
+      }) => {
+        const labels = {
+          days: '租用天数',
+          fixtures: '灯具数',
+          rate: '单灯日租',
+          daily: '日租金',
+          total: '总租金',
+          cases: '装箱数',
+        }
+        const title = (code) => columns.find((v) => v.column === code).header
+        const matrix = () =>
+          all('#rows tr').map((r) => Array.from(r.querySelectorAll('input'), (v) => v.value))
+        const sides = () =>
+          ['.in', '.out'].map((cls) => all('#aliases ' + cls + ' input').map((i) => i.value))
+        const valid = (s) =>
+          /^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(s) && !(s in Object.prototype) && s !== 'prototype'
+        const integer = (s) => /^(?:0|-?[1-9]\d{0,5})$/.test(s)
+        const amount = (s) => /^(?:0|-?[1-9]\d{0,11})$/.test(s)
+        let busy = false
+        $('stage').hidden = !synthetic
+        $('size').textContent = rowCount + ' 行 · ' + columns.length + ' 列'
+        $('file').textContent = file
+        $('digest').textContent = sourceDigest
+        $('name').value = synthetic ? 'stage_quote' : 'sheet_tool'
+        $('legend').textContent = '蓝色是数值列，绿色是公式列。右侧字母表示公式引用的列。'
+        $('tip').textContent = demo
+          ? '用原始工单试一次。输入是天数、灯具数量和单灯日租，输出是日租金和档期总租金。'
+          : '用英文列名表示任务字段。蓝色填输入，绿色填公式结果。只填写整数，不用指定工作表列号。'
+        if (conflicts) {
+          $('conflicts').hidden = false
+          $('conflicts').textContent = '发现 ' + conflicts + ' 处缓存冲突，按公式重算，请审阅模板。'
+        }
+        function viewColumns(proof, choices = []) {
+          $('columns').replaceChildren()
+          const chosen = proof ? [...proof.inputs, ...proof.outputs] : []
+          const used = new Set(chosen.map((v) => v.column))
+          function add(key) {
+            const col = columns.find((x) => x.column === key)
+            for (const dependency of col.dependsOn)
+              if (!used.has(dependency)) {
+                used.add(dependency)
+                add(dependency)
+              }
+          }
+          for (const v of chosen) add(v.column)
+          for (const col of columns) {
+            const input = col.kind === 'input'
+            const row = el('div', undefined, 'col')
+            row.dataset.column = col.column
+            const linked = chosen.find((x) => x.column === col.column)
+            row.classList.toggle(
+              'maybe',
+              choices.some((x) => x.columns.includes(col.column)),
+            )
+            row.classList.toggle('inactive', !!proof && !used.has(col.column))
+            row.classList.toggle('used', !!linked)
+            const source = input
+              ? '数值'
+              : col.dependsOn.length
+                ? '依赖 ' + col.dependsOn.join('、')
+                : '常量公式'
+            const mapped = linked?.name ?? (used.has(col.column) ? '中间列' : '未用')
+            row.append(
+              el('span', col.column, input ? 'field' : 'formula'),
+              el('span', col.header),
+              el('small', proof ? mapped : source),
+            )
+            $('columns').append(row)
+          }
+        }
+        viewColumns()
+        function state() {
+          const [ins, outs] = sides()
+          const rows = matrix()
+          $('counts').textContent = rows.length - 1 + ' 组训练 · 1 组验收'
+          $('add').disabled = rows.length >= 8
+          $('remove').disabled = rows.length <= 3
+          let issue = ''
+          if (![$('name').value, ...ins, ...outs].every(valid))
+            issue = '名称以英文字母开头，可用数字和下划线。'
+          else if (new Set(ins).size !== ins.length || new Set(outs).size !== outs.length)
+            issue = '同一侧的列名请勿重复。'
+          else if (
+            rows.some((row) => row.some((v, j) => !(j < ins.length ? integer(v) : amount(v))))
+          )
+            issue = '填写整数，输入最多 6 位，结果最多 12 位。'
+          else if (
+            new Set(rows.map((v) => JSON.stringify(v.slice(0, ins.length)))).size !== rows.length
+          )
+            issue = '请为每一行填写不同的输入组合。'
+          if (issue) $('agree').checked = false
+          $('agree').disabled = !!issue
+          $('learn').disabled = !!issue || !$('agree').checked
+          status(
+            'status',
+            issue ||
+              ($('agree').checked ? '将用独立验收行核对推断结果。' : '请核对示范和读取范围。'),
+          )
+        }
+        function change() {
+          $('agree').checked = false
+          $('clarify').hidden = true
+          viewColumns()
+          state()
+        }
+        function render(ins, outs, data) {
+          $('inputs').value = String(ins.length)
+          $('outputs').value = String(outs.length)
+          const names = [...ins, ...outs]
+          $('sheet').style.setProperty('--minimum', 70 + names.length * 87 + 'px')
+          $('aliases').replaceChildren(el('th', '记录'))
+          names.forEach((key, i) => {
+            const entry = i < ins.length
+            const label =
+              (demo && labels[key]) || (entry ? '输入 ' + (i + 1) : '输出 ' + (i - ins.length + 1))
+            const th = el('th', label, entry ? 'in' : 'out')
+            th.append(box(label + '列名', key, 63))
+            $('aliases').append(th)
+          })
+          $('rows').replaceChildren()
+          data.forEach((values, i) => {
+            const tr = el('tr')
+            const role = i === data.length - 1 ? '验收' : '训练 ' + (i + 1)
+            tr.append(el('td', role))
+            names.forEach((name, j) => {
+              const td = el('td', undefined, j < ins.length ? 'in' : 'out')
+              td.append(box(role + ' 第 ' + (j + 1) + ' 列', values[j], j < ins.length ? 7 : 13))
+              tr.append(td)
+            })
+            $('rows').append(tr)
+          })
+          change()
+        }
+        function fill(data) {
+          const ins = Object.keys(data[0].input)
+          const outs = Object.keys(data[0].output)
+          render(
+            ins,
+            outs,
+            data.map((row) => [...ins.map((k) => row.input[k]), ...outs.map((k) => row.output[k])]),
+          )
+        }
+        function read() {
+          const [ins, outs] = sides()
+          return matrix().map((row) => ({
+            input: Object.fromEntries(ins.map((k, i) => [k, row[i]])),
+            output: Object.fromEntries(outs.map((k, i) => [k, row[i + ins.length]])),
+          }))
+        }
+        $('inputs').onchange = $('outputs').onchange = () => {
+          const [before, after] = sides()
+          const resize = (n, old, prefix) =>
+            Array.from({ length: n }, (_, i) => old[i] ?? prefix + (i + 1))
+          const ins = resize(Number($('inputs').value), before, 'arg')
+          const outs = resize(Number($('outputs').value), after, 'result')
+          render(
+            ins,
+            outs,
+            matrix().map((row) => [
+              ...ins.map((_, k) => (k < before.length ? row[k] : '')),
+              ...outs.map((_, k) => row[k + before.length] ?? ''),
+            ]),
+          )
+        }
+        $('add').onclick = () => {
+          const data = matrix()
+          if (data.length >= 8) return
+          data.splice(-1, 0, [])
+          render(...sides(), data)
+        }
+        $('remove').onclick = () => {
+          const data = matrix()
+          if (data.length <= 3) return
+          data.splice(-2, 1)
+          render(...sides(), data)
+        }
+        $('extend').onclick = () => {
+          if (!demo || JSON.stringify(read()) !== JSON.stringify(initial)) return
+          fill(
+            initial.map((row, i) => ({
+              input: row.input,
+              output: { ...row.output, cases: cases[i] },
+            })),
+          )
+          status('status', '已加入装箱数。请核对新列并重新确认。')
+        }
+        $('form').oninput = (e) => (e.target === $('agree') ? state() : change())
+        if (initial) fill(initial)
+        else render(['arg1', 'arg2'], ['result'], [[], [], []])
+        $('trial').oninput = trialChange
+        function trialChange() {
+          $('answer').hidden = true
+          $('raw').textContent = ''
+          $('summary').replaceChildren()
+          $('run').disabled = all('#trial input').some((v) => !integer(v.value))
+          status(
+            'runStatus',
+            $('run').disabled ? '请输入 6 位以内的整数。' : '将用本机 Calc 复算新输入。',
+          )
+        }
+        function ready(report, keys) {
+          $('heading').textContent = '模板已生成只读工具'
+          $('intro').textContent = '列对应关系已经固定。更换参数即可试算，原工作簿保持不变。'
+          $('sectionTitle').textContent = '工具字段与模板列'
+          $('legend').textContent = '右侧是 MCP 字段名。标记“未用”的列不参与新工单的计算。'
+          viewColumns(report)
+          $('service').textContent = report.name
+          $('proof').append(
+            el('span', report.training + ' 组训练', 'tag'),
+            el('span', '独立验收通过', 'tag ok'),
+            el('span', 'Calc ' + report.version, 'tag ok'),
+          )
+          $('reason').textContent =
+            '在 ' + report.candidates + ' 种列对应关系中找到唯一匹配。下方按工具字段填写新数据。'
+          $('pin').textContent = report.pin
+          const values = { days: '6', fixtures: '31', rate: '50' }
+          for (const key of keys) {
+            const mapping = report.inputs.find((v) => v.name === key)
+            const label = el('label', key + ' · ' + title(mapping.column))
+            const input = box(key, demo ? (values[key] ?? '') : '')
+            input.dataset.key = key
+            label.append(input)
+            $('trial').append(label)
+          }
+          $('run').onclick = async () => {
+            if (busy || $('run').disabled) return
+            trialChange()
+            const args = Object.fromEntries(
+              all('#trial input').map((v) => [v.dataset.key, v.value]),
+            )
+            busy = $('trial').disabled = $('run').disabled = true
+            status('runStatus', '正在启动 MCP 并核对公式结果…')
+            const reply = await window.ask(args)
+            busy = $('trial').disabled = $('run').disabled = false
+            if (reply.error) {
+              status('runStatus', reply.error, true)
+              return
+            }
+            for (const { name, column } of report.outputs) {
+              const card = el('div')
+              card.append(
+                el('span', title(column) + ' · ' + name),
+                el('strong', reply.answer[name]),
+              )
+              $('summary').append(card)
+            }
+            $('raw').textContent = JSON.stringify(reply.answer)
+            $('answer').hidden = false
+            status('runStatus', 'MCP 已返回核对一致的结果。')
+          }
+          trialChange()
+          $('lesson').hidden = true
+          $('ready').hidden = false
+          window.scrollTo(0, 0)
+        }
+        $('learn').onclick = async () => {
+          if (busy || $('learn').disabled) return
+          const body = {
+            approved: $('agree').checked,
+            sourceDigest,
+            name: $('name').value,
+            examples: read(),
+          }
+          busy = $('form').disabled = true
+          $('clarify').hidden = true
+          status('status', '正在推断列对应关系，唯一匹配后将独立复算…')
+          const report = await window.train(body)
+          busy = $('form').disabled = false
+          if (report.error) {
+            change()
+            status('status', report.error, true)
+            if (report.ambiguous) {
+              viewColumns(null, report.choices)
+              $('matches').textContent = report.count
+                ? report.count + ' 种匹配，暂未生成工具'
+                : '仍有多种匹配'
+              $('choices').replaceChildren(
+                ...report.choices.map((v) => el('code', v.name + ' → ' + v.columns.join(' 或 '))),
+              )
+              $('supplement').hidden = !(demo && JSON.stringify(read()) === JSON.stringify(initial))
+              $('clarify').hidden = false
+            }
+            return
+          }
+          ready(report, Object.keys(body.examples[0].input))
+        }
+      }
+    </script>
+  </body>
+</html>

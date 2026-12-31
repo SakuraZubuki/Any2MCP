@@ -4,7 +4,27 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.24.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.25.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 把已有的计算表教给 MCP
+
+给一份 XLSX 模板和几笔输入、答案。Any2MCP 读取每列依赖，推断业务字段对应的列，在本机 LibreOffice Calc 重新计算，逐格核对，最后一笔独立验收。多个解释都合理时，可以先让它推荐一组能区分结果的新输入。
+
+例如 [考务排班](docs/sheet-demo.md)从登记表查人数，第一张计算表给出考场数和空位，第二张算监考人数。客户端只需调用 `exam_plan({"exam":"EX-35"})`，得到 8 个考场、17 个空位和 18 名监考员。
+
+需要 Node.js 20.19+、npm、macOS 和可信的本机 LibreOffice Calc。教学窗口另需 Chrome 或 Playwright Chromium。在仓库根目录使用新的输出目录。
+
+```sh
+npm ci --ignore-scripts
+npm run sheet -- --out .any2mcp/exams
+node examples/sheet/review.mjs --out .any2mcp/review
+npm run sheet-desk -- --out .any2mcp/stage
+```
+
+- [网页到桌面表格](docs/sheet-web.md)从授权的本地网页学习登记查询，再接入 openpyxl 与 XlsxWriter 生成的两份不同布局的模板。
+- [用自己的表](docs/sheet.md)时先核对示范、文件摘要和支持的整数公式。程序只在临时目录重建支持的运算，原工作簿保持不变。
+- [复验升级](docs/sheet.md#在改版后重新学习)会重新推断列号，要求沿用原始示范。示例还演示如何辨别缓存不变、业务规则已经变化的模板。
+- [灯具租赁教学](docs/sheet-desk.md)可以观察“单灯日租”和“灯具数”互换后为什么仍然能算对总租金，试着补上装箱数再学习。
 
 ## 从软件自带的示例生成工具
 
@@ -121,7 +141,7 @@ npm run labels -- --out .any2mcp/first
 
 ## 试用整套工具库
 
-这台测试机同时启用图片、Python 和 JavaScript 等选项后有 **13 类来源、222 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
+这台测试机同时启用图片、Python、JavaScript 和计算模板等选项后有 **14 类来源、227 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
 
 ## 从示范学会反复查价，让三种来源互相核对
 

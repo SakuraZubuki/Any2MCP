@@ -492,6 +492,10 @@
             <summary>查看来源与固定摘要</summary>
             <p id="origin"></p>
             <code id="digest"></code>
+            <div id="sheet-proof" hidden>
+              <p id="sheet-map"></p>
+              <a href="sheet-kit.json">查看工作簿列映射与验收记录 ↗</a>
+            </div>
           </details>
           <a id="config">打开单项配置 ↗</a>
         </aside>
@@ -517,6 +521,7 @@
       }
       const titles = {
         all: '全部',
+        sheet: '工作簿模板',
         jsdoc: 'JavaScript 函数',
         python: 'Python 标准库',
         raster: '图像读取',
@@ -573,6 +578,8 @@
             )
           write('origin', entry.origin + ' · ' + entry.evidence)
           write('digest', entry.pin)
+          $('sheet-proof').hidden = !entry.sheet
+          write('sheet-map', entry.sheet ? entry.sheet : '')
           const sample = trials.find((r) => r.name === entry.name)
           write('args', JSON.stringify(sample.input, null, 2))
           write('reply', JSON.stringify(sample.output, null, 2))

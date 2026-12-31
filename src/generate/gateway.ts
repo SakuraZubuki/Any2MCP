@@ -52,6 +52,7 @@ export async function gateway(
       grants.images,
       grants.python,
       grants.jsdoc,
+      grants.sheet,
     )
     const c = new Client({ name: 'any2mcp-schema', version: VERSION })
     try {

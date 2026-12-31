@@ -30,6 +30,17 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
+## 加入五份计算模板
+
+```sh
+npm run library -- --out .any2mcp/books --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet
+npm run try-library -- --library .any2mcp/books --pin 目录摘要 --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet --check
+```
+
+`--with-sheet` 对[五个计算任务](sheet-library.md)逐一建立源文件与工具的双重授权。可与 `--with-calc` 分开启用。前者依据工作簿和示范学习，后者提供预先定义的 16 种算术操作。两者都需要 macOS 和经过审核的本机 LibreOffice Calc。
+
+这台机器上启用以上全部选项后共有 14 类、227 个操作。运费学习检查 3137 个方案，根据输出域提前过滤 86 次，实际发起 465 次调用。发布的三步运费服务没有工作簿授权。12 份新货单全部核对通过。下文保留更小目录的实测记录。
+
 ## 让 222 项操作参加同一次学习
 
 ```sh

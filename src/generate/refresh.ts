@@ -326,6 +326,11 @@ export async function refresh(
       if (!same(await loadDatasets(base.allowDataset), grants.datasets))
         throw new Error('REFRESH_SOURCE_CHANGED')
     }
+    if (grants.sheet.size) {
+      const { loadSheetSources } = await import('../sheet/index.js')
+      if (!same(await loadSheetSources(base.allowSheet), grants.sheet))
+        throw new Error('REFRESH_SOURCE_CHANGED')
+    }
     if (grants.jsdoc.size) {
       const { loadJsdocSources } = await import('../jsdoc/engine.js')
       if (!same(await loadJsdocSources(base.allowJsdoc), grants.jsdoc))

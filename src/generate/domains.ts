@@ -3,6 +3,7 @@ import type { Contract } from '../capability.js'
 import { accepts } from '../rpc/binding.js'
 import { calcDecimal } from '../calc/catalog.js'
 import { decimal } from '../units/engine.js'
+import { operand, result } from '../sheet/formula.js'
 import { decode } from '../jsdoc/contract.js'
 import { accepts as pythonAccepts } from '../python/contract.js'
 import { digest } from '../raster/collection.js'
@@ -17,6 +18,8 @@ type Domain = (key: string, value: string) => boolean
 // Other providers still use their MCP schema and the live call.
 export function inputDomain(contract: Contract): Domain | undefined {
   switch (contract.provider) {
+    case 'sheet':
+      return (_, v) => operand.safeParse(v).success
     case 'calc':
       return (_, v) => calcDecimal.safeParse(v).success
     case 'units':
@@ -54,6 +57,8 @@ export function inputDomain(contract: Contract): Domain | undefined {
 // These tests may disqualify a wire. They may never synthesize its output.
 export function outputDomain(contract: Contract): ((value: string) => boolean) | undefined {
   switch (contract.provider) {
+    case 'sheet':
+      return (s) => result.safeParse(s).success
     case 'jsdoc':
       return (s) => decode(contract.result, s) !== undefined
     case 'pack': {

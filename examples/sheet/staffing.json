@@ -1,0 +1,6 @@
+[
+  { "input": { "rooms": "2" }, "output": { "proctors": "5" } },
+  { "input": { "rooms": "3" }, "output": { "proctors": "7" } },
+  { "input": { "rooms": "4" }, "output": { "proctors": "10" } },
+  { "input": { "rooms": "7" }, "output": { "proctors": "16" } }
+]

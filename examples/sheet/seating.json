@@ -1,0 +1,6 @@
+[
+  { "input": { "students": "12", "capacity": "18" }, "output": { "spare": "6", "rooms": "1" } },
+  { "input": { "students": "83", "capacity": "20" }, "output": { "spare": "17", "rooms": "5" } },
+  { "input": { "students": "180", "capacity": "30" }, "output": { "spare": "0", "rooms": "6" } },
+  { "input": { "students": "101", "capacity": "25" }, "output": { "spare": "24", "rooms": "5" } }
+]

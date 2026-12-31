@@ -14,6 +14,7 @@ import { trialCatalog, trialWindow } from './app.mjs'
 import { demoPacks } from '../studio/permissions.mjs'
 import { readers } from '../raster/task.mjs'
 import { jsdocEntries } from '../jsdoc/kit.mjs'
+import { sheetEntries, checkSheetContract } from '../library/sheet.mjs'
 import { example, pythonModule } from '../library/validate.mjs'
 import { pythonNames, pythonModules } from '../library/python.mjs'
 
@@ -59,6 +60,15 @@ export async function openLibrary(directory, policy, options = {}, action) {
         : policy.allowJsdoc?.length || policy.allowExport?.length
     )
       throw new Error('TRIAL_JSDOC_SCOPE')
+    if (
+      t.contract.provider === 'sheet'
+        ? policy.allowSheet?.length !== 1 ||
+          policy.allowSheetTool?.length !== 1 ||
+          policy.allowSheetTool[0] !== t.name ||
+          grants.sheetPaths.get(t.contract.sourceDigest) !== policy.allowSheet[0]
+        : policy.allowSheet?.length || policy.allowSheetTool?.length
+    )
+      throw new Error('TRIAL_SHEET_SCOPE')
     scopes.set(t.name, { policy, listing: { tools: [entry] } })
     groups[t.name] = t.contract.provider
   }
@@ -73,6 +83,7 @@ export async function openLibrary(directory, policy, options = {}, action) {
 // Only built-in example permissions and the bundled delivery plugin.
 // The on-disk catalog cannot add origins, executable files or write access.
 export function demoPolicy(root, pin, opts) {
+  const sheets = opts.withSheet ? sheetEntries(resolve(root)) : []
   const entries = opts.withJsdoc ? jsdocEntries(resolve(root)) : []
   return {
     pin,
@@ -84,6 +95,8 @@ export function demoPolicy(root, pin, opts) {
     allowIcu: true,
     allowJsdoc: [...new Set(entries.map((e) => e.file))],
     allowExport: [...new Set(entries.map((e) => e.method))],
+    allowSheet: sheets.map((entry) => entry.file),
+    allowSheetTool: sheets.map((entry) => entry.name),
     allowPython: opts.withPython ? [...pythonModules] : [],
     allowFunction: opts.withPython ? [...pythonNames] : [],
     allowOffice: !!opts.withOffice,
@@ -105,6 +118,10 @@ export async function demoLibrary(root, pin, opts = {}, action) {
   )
   const examples = {}
   for (const { name, contract } of await loadTools(directory)) {
+    if (contract.provider === 'sheet') {
+      if (!opts.withSheet) throw new Error('TRIAL_SHEET_SCOPE')
+      await checkSheetContract(name, contract)
+    }
     if (contract.provider === 'jsdoc') {
       const entry = jsdocEntries(root).find((e) => e.name === name)
       if (
@@ -138,6 +155,7 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
     .description('Try a reviewed examples/library catalog in a local browser.')
     .requiredOption('--library <path>')
     .requiredOption('--pin <digest>')
+    .option('--with-sheet')
     .option('--with-jsdoc')
     .option('--with-python')
     .option('--with-images')

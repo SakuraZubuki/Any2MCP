@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "exam_plan",
+  "maxSteps": 3,
+  "maxCalls": 40,
+  "sources": [
+    { "kind": "catalog", "name": "staffing", "from": ["seating.rooms", "seating.spare"] },
+    { "kind": "catalog", "name": "exams", "from": ["input.exam"] },
+    { "kind": "catalog", "name": "seating", "from": ["exams.value_1", "exams.value_2"] }
+  ],
+  "examples": [
+    { "input": { "exam": "EX-31" }, "output": { "rooms": "4", "spare": "19", "proctors": "10" } },
+    { "input": { "exam": "EX-32" }, "output": { "rooms": "2", "spare": "3", "proctors": "5" } },
+    { "input": { "exam": "EX-33" }, "output": { "rooms": "6", "spare": "0", "proctors": "14" } }
+  ]
+}

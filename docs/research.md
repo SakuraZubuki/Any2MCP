@@ -6,6 +6,14 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 让已有电子表格参与学习
+
+[微软的 SpreadsheetML 说明](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)区分公式 `f` 和上次计算的缓存 `v`。缓存可以省略。[XlsxWriter 的写入说明](https://xlsxwriter.readthedocs.io/working_with_formulas.html)指出，默认写入的零可以是占位值。这使“查表”和“复算”需要分开授权。旧的[数据集入口](xlsx.md)保留无公式约束；[计算模板](sheet.md)单独解析运算、提取依赖、记下缓存分歧，再使用新的示范检查列的含义。
+
+[OpenFormula 1.3](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part4-formula/OpenDocument-v1.3-os-part4-formula.html)提供可序列化的单元格引用与函数表达式。[LibreOffice 启动参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html)和 [CSV 过滤器参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/csv_params.html)允许明确选择输入、导出过滤器和隔离的用户目录。由此可把经过约束的运算重建到临时表，并检查实际导出的每一格。不能仅凭程序成功退出推断结果正确。
+
+[考务实验](sheet-demo.md)的两版监考规则在工作簿四行上恰好给出相同的 16 个缓存值。两版的规则差异影响 3 个考场时的结果。因此应同时保留源文件摘要、可复查的依赖图摘要、实际调用时的运算核对和独立边界示范。来源、推断与验收三者的区别沿用 [REA 证据的处理方式](rea.md)。
+
 ### 软件自带示例能提供多少证据
 
 [JSDoc 的 `@example`](https://jsdoc.app/tags-example)允许在同一条注释里写多个用法，也允许带说明文字。它没有要求示例必须可运行或提供标准答案。本项目用 [Acorn 的注释和行号接口](https://github.com/acornjs/acorn/blob/master/acorn/README.md)定位材料，保留能读出字面参数和预期结果的子集。遇到需要外部状态、变量或多行准备的例子，就记录缺口。

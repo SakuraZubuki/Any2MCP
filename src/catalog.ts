@@ -20,6 +20,8 @@ export interface Policy {
   allowPeerTool?: string[]
   allowPython?: string[]
   allowFunction?: string[]
+  allowSheet?: string[]
+  allowSheetTool?: string[]
   allowJsdoc?: string[]
   allowExport?: string[]
   allowImages?: string[]
@@ -50,6 +52,8 @@ export function access(tool: Capability) {
       return { flag: '--allow-lsp', value: spec.language } as const
     case 'peer':
       return { flag: '--allow-peer-tool', value: tool.name } as const
+    case 'sheet':
+      return { flag: '--allow-sheet-tool', value: tool.name } as const
     case 'jsdoc':
       return { flag: '--allow-export', value: spec.method } as const
     case 'python':
@@ -120,6 +124,7 @@ export function authorizedTools(
   images: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   python: ReadonlyMap<string, PythonSource> = new Map(),
   jsdoc: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
+  sheet: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -144,6 +149,12 @@ export function authorizedTools(
             t.contract.provider === 'peer' &&
             policy.allowPeerTool?.includes(grant.value) &&
             peers.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
+          )
+        case '--allow-sheet-tool':
+          return (
+            t.contract.provider === 'sheet' &&
+            policy.allowSheetTool?.includes(t.name) &&
+            sheet.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
           )
         case '--allow-export':
           return (
@@ -229,6 +240,7 @@ export function catalog(tools: Capability[], query = '') {
         ...(grant.flag === '--allow-images'
           ? grant.readers.flatMap((r) => ['--allow-reader', r])
           : []),
+        ...(grant.flag === '--allow-sheet-tool' ? ['--allow-sheet', 'REVIEWED_XLSX_FILE'] : []),
         ...(grant.flag === '--allow-export' ? ['--allow-jsdoc', 'REVIEWED_JS_FILE'] : []),
         ...(grant.flag === '--allow-function' ? ['--allow-python', grant.source] : []),
         grant.flag,
@@ -249,6 +261,7 @@ export function catalog(tools: Capability[], query = '') {
         fingerprint: t.evidence.fingerprint,
         ...(c.provider === 'native' ||
         c.provider === 'dataset' ||
+        c.provider === 'sheet' ||
         c.provider === 'jsdoc' ||
         c.provider === 'python' ||
         c.provider === 'raster' ||

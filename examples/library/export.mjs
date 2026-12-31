@@ -40,6 +40,8 @@ export async function renderLibrary({
     await readFile(new URL('../profiles/labels.json', import.meta.url), 'utf8'),
   )
   const template = await readFile(new URL('./index.html', import.meta.url), 'utf8')
+  const sheets = providers.sheet ? await read('sheet-kit.json') : []
+  assert.equal(sheets.length, providers.sheet ?? 0)
   for (const [i, entry] of records.entries()) {
     const cfg = await read('profiles/' + entry.file)
     const args = cfg.mcpServers['a2m_' + entry.name].args
@@ -50,6 +52,20 @@ export async function renderLibrary({
     )
     assert.equal(trials[i].name, entry.name)
     entry.label = labels[entry.name] ?? entry.label
+    if (entry.provider === 'sheet') {
+      const proof = sheets.find((r) => r.name === entry.name)
+      assert.ok(proof)
+      const names = (fields) => fields.map((f) => f.name + ' (' + f.column + ')').join('、')
+      entry.sheet =
+        names(proof.inputs) +
+        ' → ' +
+        names(proof.outputs) +
+        '。训练 ' +
+        proof.training +
+        ' 组，独立验收 ' +
+        proof.heldOut +
+        ' 组。'
+    }
   }
   const parcels = packages.slice(3).map(([, hall, grams]) => ({ hall, zone: zones[hall], grams }))
   const view = { records, providers, decision, results, parcels, trials, measures }

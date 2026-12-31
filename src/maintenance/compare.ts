@@ -206,6 +206,19 @@ function details(tool: Capability | undefined): Detail {
       d['binary.version'] = c.version
       d['evidence.demonstrations'] = c.samples + c.heldOut
       break
+    case 'sheet':
+      d['binary.programDigest'] = c.programDigest
+      d['binary.registryDigest'] = c.registryDigest
+      d['binary.bridgeDigest'] = c.engineDigest
+      d['binary.version'] = c.version
+      d['binary.isolationDigest'] = c.isolationDigest
+      d['target.snapshotDigest'] = c.sourceDigest
+      d['target.parametersDigest'] = c.graphDigest
+      d['check.projectionDigest'] = c.projectionDigest
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      d['evidence.examplesDigest'] = c.examplesDigest
+      d['evidence.candidates'] = c.candidates
+      break
     case 'jsdoc':
       d['binary.version'] = c.version
       d['binary.bridgeDigest'] = c.engineDigest

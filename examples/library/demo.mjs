@@ -6,6 +6,7 @@ import { testGrants } from '../studio/permissions.mjs'
 import { commands, consume, lesson, records, using, verifyPlugin } from '../walkthrough/support.mjs'
 import { exportProfiles } from './export.mjs'
 import { includeJsdoc, jsdocCount } from '../jsdoc/kit.mjs'
+import { includeSheets, sheetCount } from './sheet.mjs'
 import { includePython, pythonNames } from './python.mjs'
 import { includeImages } from './images.mjs'
 import { measure } from './measure.mjs'
@@ -17,6 +18,10 @@ const opts = new Command()
   .option(
     '--with-jsdoc',
     'verify selected JSDoc examples in the reviewed lodash and inflection sources',
+  )
+  .option(
+    '--with-sheet',
+    'learn five business calculations from synthetic XLSX templates using isolated LibreOffice Calc',
   )
   .option('--with-python', 'learn a reviewed set of functions in four Python standard modules')
   .option('--live', 'open a searchable local client after verification')
@@ -75,8 +80,10 @@ const expected =
   3 +
   (opts.withImages ? 2 : 0) +
   (opts.withPython ? pythonNames.length : 0) +
+  (opts.withSheet ? sheetCount : 0) +
   (opts.withJsdoc ? jsdocCount : 0)
 const flags = [
+  ...(opts.withSheet ? await includeSheets(root, run, save) : []),
   ...(opts.withJsdoc ? await includeJsdoc(root, run, save) : []),
   ...(opts.withPython ? await includePython(root, run, save) : []),
   ...(opts.withImages ? await includeImages(root, run, save) : []),
@@ -146,7 +153,14 @@ await save('decision.json', decision)
 const published = await read('tasks/' + decision.config)
 assert.ok(
   !published.mcpServers.any2mcp.args.some((s) =>
-    ['--allow-function', '--allow-python', '--allow-jsdoc', '--allow-export'].includes(s),
+    [
+      '--allow-function',
+      '--allow-python',
+      '--allow-jsdoc',
+      '--allow-export',
+      '--allow-sheet',
+      '--allow-sheet-tool',
+    ].includes(s),
   ),
 )
 const results = await consume(published)

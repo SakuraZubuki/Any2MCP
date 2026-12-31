@@ -1,0 +1,5 @@
+[
+  { "input": { "key": "PR-01" }, "output": { "registered": "41", "seats": "18" } },
+  { "input": { "key": "PR-02" }, "output": { "registered": "108", "seats": "24" } },
+  { "input": { "key": "PR-03" }, "output": { "registered": "75", "seats": "20" } }
+]

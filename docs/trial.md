@@ -23,6 +23,8 @@
 npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
 ```
 
+创建和打开目录时都加 `--with-sheet`，可试用[五份计算模板](sheet-library.md)。选择 `sheet_print_run`，填写 `copies` 为 `317`、`slots` 为 `16`、`proofs` 为 `5`，应得到 `sheets` 为 `25`、`blanks` 为 `3`。尝试自选表格可用[模板教学](sheet-desk.md)。
+
 用 [JavaScript 示例](jsdoc-demo.md)扩充目录时，创建和打开都加 `--with-jsdoc`。试试 `js_pluralize`，将 `arg1` 改为 `child`，应返回 `children`。每次调用只把一个已批准的源文件、一个导出名和一个工具名交给服务。与下列其他选项合用可查看[完整目录](library.md)。
 
 使用[Python 标准库操作](python-library.md)时，在创建与打开目录两次命令中都加 `--with-python`。在 `py_monthrange` 中用 `2000` 年、`2` 月检查 `days` 为 `29`，改为 `2100` 年后应为 `28`。

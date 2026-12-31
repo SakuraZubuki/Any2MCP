@@ -21,6 +21,7 @@ import { discoverCalc } from './calc/index.js'
 import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
+import { inspectSheet, learnSheet } from './sheet/index.js'
 import { inspectJsdoc, prepareJsdoc } from './jsdoc/index.js'
 import { planKit } from './python/kit.js'
 import { previewPython, preparePython, reviewedSource } from './python/index.js'
@@ -151,6 +152,18 @@ const runtime = (name: string) =>
     .option(
       '--allow-jsdoc <file>',
       'approve a reviewed single-file CommonJS library (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--allow-sheet <file>',
+      'approve one reviewed XLSX template for Calc (repeatable)',
+      add,
+      [],
+    )
+    .option(
+      '--allow-sheet-tool <name>',
+      'approve one learned spreadsheet tool (repeatable)',
       add,
       [],
     )
@@ -376,6 +389,70 @@ program
   .action(async (file, o) => {
     const kit = await planKit(await reviewedExamples(file), o.allowPython)
     console.log(JSON.stringify(await kit.install(o.out, o.expectPlan), null, 2))
+  })
+program
+  .command('inspect-sheet <file>')
+  .description('Check the row-local XLSX formula graph without opening the workbook in Calc.')
+  .option('--show-examples', 'include reviewed headers, cell values and formulas')
+  .action(async (file, o) =>
+    console.log(JSON.stringify(await inspectSheet(file, o.showExamples), null, 2)),
+  )
+program
+  .command('compare-sheet <file>')
+  .description(
+    'Compare matching column mappings on nearby inputs. Does not publish or select a tool.',
+  )
+  .requiredOption('--pin <digest>')
+  .requiredOption('--examples <file>')
+  .requiredOption('--confirm-sheet', 'verify distinguishing questions in LibreOffice Calc')
+  .option('--show-examples', 'show the proposed input and its alternative predictions')
+  .option('--bind <field=column>', 'require a reviewed column (repeatable)', add, [])
+  .action(async (file, o) => {
+    const { compareSheet } = await import('./sheet/index.js')
+    console.log(
+      JSON.stringify(
+        await compareSheet(file, o.pin, await reviewedExamples(o.examples), o.bind, o.showExamples),
+        null,
+        2,
+      ),
+    )
+  })
+cmd('learn-sheet <file>')
+  .option(
+    '--previous <file>',
+    'require the same tool name and original labeled examples when learning an upgrade',
+  )
+  .description('Infer input and result columns and verify using isolated LibreOffice Calc.')
+  .requiredOption('--pin <digest>')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption(
+    '--confirm-sheet',
+    'recalculate reviewed numeric rows using local LibreOffice Calc',
+  )
+  .option(
+    '--bind <field=column>',
+    'require a reviewed input or output column (repeatable)',
+    add,
+    [],
+  )
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    const previous =
+      o.previous === undefined
+        ? undefined
+        : capability.parse(await reviewedExamples(o.previous)).contract
+    if (previous && previous.provider !== 'sheet') throw new Error('SHEET_PREVIOUS')
+    const { declaration, report } = await learnSheet(
+      file,
+      o.pin,
+      o.name,
+      await reviewedExamples(o.examples),
+      o.bind,
+      previous,
+    )
+    const path = await saveTool(o.tools, learned(declaration))
+    console.log(JSON.stringify({ ...report, file: path }, null, 2))
   })
 program
   .command('compare-jsdoc <file>')

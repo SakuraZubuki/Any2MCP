@@ -4,6 +4,7 @@ import { examples } from '../../test/fixtures/pack-examples.mjs'
 import { validation as units } from '../units/validation.mjs'
 import { validation } from '../icu/validation.mjs'
 import { checkScope, jsdocEntries, jsdocTrial } from '../jsdoc/kit.mjs'
+import { sheetEntries, sheetTrial } from './sheet.mjs'
 import { using } from '../walkthrough/support.mjs'
 
 const same = (expected) => (actual) => assert.deepEqual(actual, expected)
@@ -56,6 +57,10 @@ const documents = {
 }
 export function example({ provider, name }) {
   switch (provider) {
+    case 'sheet': {
+      const [input, expected] = sheetTrial(name)
+      return [input, same(expected)]
+    }
     case 'jsdoc': {
       const entry = jsdocEntries('').find((e) => e.name === name)
       assert.ok(entry, name)
@@ -162,6 +167,21 @@ export async function verifyProfiles(records, read, root) {
     const service = cfg.mcpServers['a2m_' + name]
     const [input, check] = example(record)
     const permissions = (flag) => service.args.filter((_, i) => service.args[i - 1] === flag)
+    if (record.provider === 'sheet') {
+      const entry = sheetEntries(root).find((e) => e.name === name)
+      assert.ok(entry)
+      assert.deepEqual(permissions('--only'), [name])
+      assert.deepEqual(permissions('--pin'), [record.pin])
+      assert.deepEqual(permissions('--allow-sheet'), [entry.file])
+      assert.deepEqual(permissions('--allow-sheet-tool'), [name])
+      assert.deepEqual(service.args.filter((v) => v.startsWith('--allow-')).sort(), [
+        '--allow-sheet',
+        '--allow-sheet-tool',
+      ])
+    } else {
+      assert.deepEqual(permissions('--allow-sheet'), [])
+      assert.deepEqual(permissions('--allow-sheet-tool'), [])
+    }
     if (record.provider === 'jsdoc') {
       const entry = jsdocEntries(root).find((e) => e.name === name)
       assert.ok(entry)
@@ -201,7 +221,7 @@ export async function verifyProfiles(records, read, root) {
   }
   // Give native programs that start helpers or run several version checks
   // their own slot. Keep the normal deadlines and never retry a failed call.
-  const exclusive = (record) => ['icu', 'office', 'calc'].includes(record.provider)
+  const exclusive = (record) => ['icu', 'office', 'calc', 'sheet'].includes(record.provider)
   for (let i = 0; i < records.length;) {
     const page = [records[i]]
     if (!exclusive(records[i])) {

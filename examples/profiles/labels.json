@@ -1,4 +1,9 @@
 {
+  "sheet_group_pass": "团体票 · 按人数折扣和代金券计算应付金额",
+  "sheet_print_run": "印刷 · 计算含校样的总用纸和末张空位",
+  "sheet_restock": "库存 · 计算结余、未交付数量和补货量",
+  "sheet_roll_cut": "卷材 · 扣除两端损耗后计算件数与余料",
+  "sheet_video_cut": "剪辑 · 扣除转场重叠后计算成片时长",
   "js_camel_case": "lodash · 转小驼峰命名",
   "js_ceil": "lodash · 按精度向上取整",
   "js_clamp": "lodash · 将数值限制在上下界之间",

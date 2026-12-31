@@ -101,7 +101,7 @@ export type Element = {
   text: string
 }
 
-function xml(bytes: Buffer, namespace: string | undefined, tag: string) {
+function xml(bytes: Buffer, namespace: string | undefined, tag: string, template = false) {
   const parser = new SaxesParser({ xmlns: true })
   const stack: Element[] = []
   let result: Element | undefined
@@ -123,11 +123,19 @@ function xml(bytes: Buffer, namespace: string | undefined, tag: string) {
       'LIMIT',
     )
     if (namespace && node.uri !== namespace) reject()
-    if (namespace === main)
-      check(
-        !['f', 'formula', 'formula1', 'formula2', 'definedName'].includes(node.local),
-        'FORMULA',
-      )
+    if (namespace === main) {
+      check(!['formula', 'formula1', 'formula2', 'definedName'].includes(node.local), 'FORMULA')
+      if (node.local === 'f') {
+        // Only a plain direct cell formula in the sole worksheet may pass
+        // through to the dedicated template reader. Datasets never opt in.
+        check(
+          template &&
+            !Object.keys(node.attributes).length &&
+            stack.map((part) => part.tag).join('/') === 'worksheet/sheetData/row/c',
+          'FORMULA',
+        )
+      }
+    }
     const attrs: Element['attrs'] = Object.create(null)
     for (const a of Object.values(node.attributes)) {
       if (!namespace || a.uri === 'http://www.w3.org/2000/xmlns/') continue
@@ -149,7 +157,10 @@ function xml(bytes: Buffer, namespace: string | undefined, tag: string) {
   parser.on('text', (text) => {
     const item = stack.at(-1)
     if (!item || !namespace) return
-    if (item.tag === 't' || item.tag === 'v') {
+    if (template && item.tag === 'f') {
+      item.text += text
+      check(item.text.length <= 256, 'FORMULA')
+    } else if (item.tag === 't' || item.tag === 'v') {
       item.text += text
       check(item.text.length <= 4096, 'LIMIT')
     } else if (text.trim()) reject()
@@ -217,12 +228,12 @@ function links(parts: Map<string, Buffer>, entries: Element, allowed: typeof boo
   return worksheet
 }
 
-export async function openSpreadsheet(bytes: Buffer) {
+export async function openSpreadsheet(bytes: Buffer, mode: 'dataset' | 'template' = 'dataset') {
   const parts = await archive(bytes)
   const get = (name: string, tag: string, ns = main) => {
     const data = parts.get(name)
     check(data)
-    return xml(data, ns, tag)
+    return xml(data, ns, tag, mode === 'template' && name === 'xl/worksheets/sheet1.xml')
   }
   declarations(parts, get(content, 'Types', base + 'package/2006/content-types'))
   links(parts, get(rootRels, 'Relationships', relationships), root)

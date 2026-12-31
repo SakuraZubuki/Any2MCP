@@ -55,6 +55,7 @@ export function restrict(
   imageFiles = new Map<string, string>(),
   pythonFiles = new Map<string, string>(),
   jsdocFiles = new Map<string, string>(),
+  sheetFiles = new Map<string, string>(),
 ): Policy {
   const names = tools.map((t) => t.name)
   const subset: Policy = {
@@ -96,6 +97,14 @@ export function restrict(
         add(subset.allowOrigin, grant.origin)
         add((subset.allowRpc ??= []), grant.value)
         break
+      case '--allow-sheet-tool': {
+        const file =
+          tool.contract.provider === 'sheet' && sheetFiles.get(tool.contract.sourceDigest)
+        if (!file) throw new Error('TEAM_MISSING_SHEET')
+        add((subset.allowSheet ??= []), file)
+        add((subset.allowSheetTool ??= []), grant.value)
+        break
+      }
       case '--allow-export': {
         const file =
           tool.contract.provider === 'jsdoc' && jsdocFiles.get(tool.contract.sourceDigest)
@@ -228,6 +237,7 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[], 
     const source =
       c.provider === 'native' ||
       c.provider === 'dataset' ||
+      c.provider === 'sheet' ||
       c.provider === 'jsdoc' ||
       c.provider === 'python' ||
       c.provider === 'raster' ||
@@ -289,6 +299,7 @@ export async function assignTeam(
   imageFiles = new Map<string, string>(),
   pythonFiles = new Map<string, string>(),
   jsdocFiles = new Map<string, string>(),
+  sheetFiles = new Map<string, string>(),
 ) {
   const raw = proposed ?? (await readFile(file, 'utf8'))
   let data: unknown
@@ -337,6 +348,7 @@ export async function assignTeam(
         imageFiles,
         pythonFiles,
         jsdocFiles,
+        sheetFiles,
       ),
     })
   }
