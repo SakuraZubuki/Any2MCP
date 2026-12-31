@@ -17,9 +17,9 @@ npm run connect -- /path/to/notebook.html
 2. 选择 `STORE` 允许在临时副本中试用、生成操作工具，并在服务目录保留应用数据。`TEST` 仍只进行临时操作。直接回车只生成预览。
 3. 保留输出的服务目录和摘要。可输入任务让[本机模型](../desktop/live.md)动手，也可按回车只取得服务配置。下次直接连接同一个服务，重新生成会得到另一份独立数据。
 
-## 试用一个没有专用适配器的应用
+## 用 QuickNotes 试用笔记工具
 
-先看 [QuickNotes 的来源、许可和校验](persistence-sources.md)。以下命令在仓库根目录运行，入口来自固定上游版本。生成器接收文件和授权，自行试出怎样新建、填写标题和编辑正文。
+先看 [QuickNotes 的来源、许可和校验](#quicknotes-重连验证)。以下命令在仓库根目录运行，入口来自固定上游版本。生成器接收文件和授权，自行试出怎样新建、填写标题和编辑正文。
 
 ```sh
 npm ci --ignore-scripts
@@ -92,3 +92,22 @@ npm run persistence:local -- --mode all --out .any2mcp/continue-all
 - 运行时两次观察到相同的存储变化才写入。`appData.revision` 是本服务数据版本，`changed` 指应用存储是否改变。仅有输入框变化或 `applied: true` 不保证重新打开后还能看到。延迟写入、后台计时器和依赖远程保存的应用可能不适用。此示例只用一条 QuickNotes 笔记。另有[多条记录的验收](documents.md)，会切换到此前未打开的笔记。
 - 文件 `data.json` 和回读记录在本机以明文保存。存储上限 2 MiB。请用非敏感内容并保管目录。多步任务逐次保存，后续失败时先重新查看，不能假定前面的步骤已经撤销。
 - 两个连接并发写入时，旧版本会收到 `LIVE_WEB_DATA_CONFLICT`，正在写入时可能收到 `LIVE_WEB_DATA_BUSY`。重新打开查看后再决定下一步。若进程异常中断并遗留 `.data-writing` 目录，请先停止所有该服务的进程，备份整个目录并核对 `data.json`，再将遗留目录移出服务目录。数据缺失、内容损坏、服务摘要或源文件变化会导致拒绝打开，不能把其他服务的数据直接移来。
+
+## QuickNotes 重连验证
+
+[QuickNotes](https://github.com/shaheldev-arch/Markdown-Note-Taking-Live-Previewer/tree/155813b8691977e5451120f6858cba56dbda6a28) 是 Shahel-Dev 的单文件笔记应用，采用 [MIT 许可](https://github.com/shaheldev-arch/Markdown-Note-Taking-Live-Previewer/blob/155813b8691977e5451120f6858cba56dbda6a28/LICENSE)。[上游原始页面](https://github.com/shaheldev-arch/Markdown-Note-Taking-Live-Previewer/blob/155813b8691977e5451120f6858cba56dbda6a28/index.html) 内嵌脚本和样式，编辑时自动将笔记写入 `localStorage` 的 `quicknotes_data`，无须点击保存。关闭再打开时，页面选中列表中的第一条笔记。
+
+[获取脚本](../../examples/persistence/fetch.mjs) 通过本机 `curl` 下载固定版本的 HTML 和许可，校验 SHA-256 后原样写入新目录。已有页面时在获取命令末尾追加 `--verify` 即可离线核对。两步均不执行网页代码。
+
+使用[上方试用命令](#用-quicknotes-试用笔记工具)，把生成服务的输出目录换为新的 `.any2mcp/reconnect`。只用合成数据，`data.json` 包含明文笔记。
+
+检查 `report.json`，通过 `.any2mcp/reconnect/mcp.json` 连接本机 MCP 客户端。每行结束时关闭服务进程，再用同一份配置重新启动。按以下顺序实测，`web_read` 的 `controls` 中可以按工具名核对标题和正文的 `value`。
+
+| 连接 | 操作 | 读数 |
+| --- | --- | --- |
+| 1 | 调用 `web_press_new_note({})`，再用 `web_set_note_title` 和 `web_set_start_typing_your_note` 分别传入 `{"value":"Field trip"}` 和 `{"value":"Bring spare batteries"}` | 三次编辑后 `appData.revision` 从 0 增至 3。 |
+| 2 | 先 `web_read({})` 核对标题和正文，再用正文工具传入 `{"value":"Bring spare batteries\nMeet at 07:30"}` | 读回版本 3，更新后为 4。 |
+| 3 | 读回两行正文，确认当前是刚创建的测试笔记，再调用 `web_press_delete({})` | 删除后为版本 5。 |
+| 4 | `web_read({})` | 仍为版本 5，页面只剩新建按钮。 |
+
+本次覆盖新建、修改和删除当前笔记。这个实验只用一条笔记。侧栏条目由另一组[多文档实验](documents.md)覆盖。

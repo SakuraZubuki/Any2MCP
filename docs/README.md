@@ -2,7 +2,8 @@
 
 ## 接入桌面软件
 
-- macOS 应用　[从窗口生成 MCP](desktop/desktop-live.md) · [应用声明与脚本](desktop/desktop.md) · [AppKit 控件示范](desktop/native.md) · [两款开源应用实测](desktop/desktop-sources.md)
+- 应用窗口　[macOS 与 Linux](desktop/desktop-live.md)
+- macOS 应用　[应用声明与脚本](desktop/desktop.md) · [AppKit 控件示范](desktop/native.md) · [两款开源应用实测](desktop/desktop-sources.md)
 - 本机使用　[安装包](installation.md) · [连接本机模型](desktop/live-agent.md) · [跨窗口操作](desktop/live.md) · [中文试用客户端](desktop/trial.md)
 - VS Code　[连续操作](desktop/live-code.md) · [学习编辑动作](desktop/editor.md) · [两步编辑](desktop/editor-chain.md) · [语言服务器](desktop/lsp.md)
 - Vim　[学习文本操作](desktop/vim.md) · [组合两步编辑](desktop/vim-chain.md)
@@ -10,8 +11,8 @@
 ## 让 AI 操作网页
 
 - 生成服务　[探索陌生网页](web/explore.md) · [操作待办清单](web/live-web.md) · [跨页面导航](web/navigation.md) · [列表和表格](web/collections.md) · [对话框](web/dialogs.md)
-- 笔记应用　[重连后继续工作](web/persistence.md) · [切换与编辑文档](web/documents.md) · [QuickNotes 实测](web/persistence-sources.md) · [Scribble 实测](web/document-sources.md)
-- 验收用例　[第三方网页](web/explore-sources.md) · [多页站点](web/navigation-sources.md) · [同名按钮](web/collection-sources.md) · [确认和取消](web/dialog-sources.md)
+- 笔记应用　[QuickNotes 重连与保存](web/persistence.md) · [Scribble 文档切换与编辑](web/documents.md)
+- 样本获取　[共用网页原件与离线核验](web/explore-sources.md)
 
 ## 用示范生成任务
 

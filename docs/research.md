@@ -4,19 +4,19 @@
 
 ## 如何识别侧栏真正打开了哪一篇
 
-[MDN 对 aria-current 的说明](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-current)解释了当前项的语义。[QuickNotes](web/persistence-sources.md) 和 [Scribble](web/document-sources.md) 的列表项使用普通元素和激活样式，后者还包含正文预览。只有标题、当前项标记、编辑区三者吻合时，才将该列表作为候选。两篇合成正文用于检验切换的实际含义。试验报告与运行时回读分别保留，延续 [REA 的证据设计](api/rea.md)。
+[MDN 对 aria-current 的说明](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-current)解释了当前项的语义。[QuickNotes](web/persistence.md#quicknotes-重连验证) 和 [Scribble](web/documents.md#scribble-文档切换验证) 的列表项使用普通元素和激活样式，后者还包含正文预览。只有标题、当前项标记、编辑区三者吻合时，才将该列表作为候选。两篇合成正文用于检验切换的实际含义。试验报告与运行时回读分别保留，延续 [REA 的证据设计](api/rea.md)。
 
 [Playwright 的操作检查](https://playwright.dev/docs/actionability)可以确认元素可见、可点击且没有被遮挡。应用也可能在编辑后延迟重绘预览，使之前定位的元素失效。实测 Scribble 在正文已更新、侧栏尚未更新时可能打断下一次点击。因此生成器增加正文复读，并在真实点击前重新检查侧栏与编辑区。检测到目标变化就停止，避免在另一个元素上重试。详见[多文档验证](web/documents.md)。
 
 ## 如何让 AI 下次接着使用本地应用
 
-[QuickNotes](web/persistence-sources.md) 在输入时更新 [localStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)，[MDN 笔记](web/explore-sources.md) 在提交时通过 [IndexedDB 事务](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)写入。两者都可能在用户填完正文时显示相同的文本，却需要不同的操作才会保存。测试中将编辑框变化、应用存储变化、退出并重开后可见的内容分别核对。
+[QuickNotes](web/persistence.md#quicknotes-重连验证) 在输入时更新 [localStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)，[MDN 笔记](web/explore-sources.md) 在提交时通过 [IndexedDB 事务](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)写入。两者都可能在用户填完正文时显示相同的文本，却需要不同的操作才会保存。测试中将编辑框变化、应用存储变化、退出并重开后可见的内容分别核对。
 
 [Playwright BrowserContext](https://playwright.dev/docs/api/class-browsercontext#browser-context-storage-state) 提供读取本地存储和可选 IndexedDB 的接口。这里只将受支持的业务记录留在服务目录，恢复时使用单独的离线环境。临时浏览器实例限于获准的本机文件，和用户的日常浏览器没有数据往来。对无法按原样恢复的内容停止操作。后续应增加数据迁移和意外中断时恢复应用数据的实测。
 
 ## 本地多页网站如何维持一个应用会话
 
-[Playwright 导航文档](https://playwright.dev/docs/navigations)区分导航和后续加载，提示我们在链接点击后同时核对到达文档和稳定的可见状态。[请求拦截与响应](https://playwright.dev/docs/network)允许用事先审核的本地内容响应浏览器请求。[MDN 的 sessionStorage 说明](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)说明同源页面在同一标签页里如何保留会话数据。因此同一 MCP 连接使用同一标签页，链接只允许前往已声明文档。试验与下一次连接各建新上下文。用[两套原版站点](web/navigation-sources.md)验证导航，另用可读回待办和确认记录的工作台检查实际操作。
+[Playwright 导航文档](https://playwright.dev/docs/navigations)区分导航和后续加载，提示我们在链接点击后同时核对到达文档和稳定的可见状态。[请求拦截与响应](https://playwright.dev/docs/network)允许用事先审核的本地内容响应浏览器请求。[MDN 的 sessionStorage 说明](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)说明同源页面在同一标签页里如何保留会话数据。因此同一 MCP 连接使用同一标签页，链接只允许前往已声明文档。试验与下一次连接各建新上下文。用[两套原版站点](web/navigation.md#mdn-跨页导航验证)验证导航，另用可读回待办和确认记录的工作台检查实际操作。
 
 ## 结论
 
@@ -24,7 +24,7 @@
 
 ### 模态窗口里的可用动作
 
-[W3C 的模态对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)要求模态框打开时底层内容不可交互。[MDN 的 dialog 说明](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog)区分普通打开、模态打开和在对话框内提交表单。原生模态状态可以通过 [`:modal`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:modal) 识别。我们在每次观察时重算当前作用范围，只处理一层模态框。[MDN 实验](web/dialog-sources.md)表明，即使两个按钮都关闭同一弹窗，重开时的字段值也可能不同。需要独立核验后续状态。
+[W3C 的模态对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)要求模态框打开时底层内容不可交互。[MDN 的 dialog 说明](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog)区分普通打开、模态打开和在对话框内提交表单。原生模态状态可以通过 [`:modal`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:modal) 识别。我们在每次观察时重算当前作用范围，只处理一层模态框。[MDN 实验](web/dialogs.md#mdn-对话框验证)表明，即使两个按钮都关闭同一弹窗，重开时的字段值也可能不同。需要独立核验后续状态。
 
 ### 让 AI 根据软件反馈自主行动
 
