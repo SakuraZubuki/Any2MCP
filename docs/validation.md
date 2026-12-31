@@ -13,11 +13,11 @@ npm run verify
 
 | 路径 | 怎样复验 | 能说明什么 |
 | --- | --- | --- |
-| [应用声明](desktop.md) | `node --test test/live-sdef.test.mjs` | 解析公开声明，拒绝无效结构。只读到应用声明不能证明能操作该应用。 |
-| [编辑器服务](lsp.md)与 [Writer、Calc](desktop.md) | 下方原生接口命令 | 以样本调用应用自带的接口，核对输入、输出和升级差异。不会点击窗口。 |
-| [分组控件和菜单](desktop-live.md) | macOS 上运行 `ANY2MCP_APPKIT_TEST=1 node --test test/live-desktop.test.mjs` | 测试包在进程内用真实 AppKit 控件，生成和连接 stdio 服务。检查同名项、两轮试用、未授权项、换值和重连。不会打开窗口。 |
-| [窗口操作](desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
-| [模型自主操作](live-agent.md) | [原生窗口演示](desktop-live.md)与[跨软件任务](live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
+| [应用声明](desktop/desktop.md) | `node --test test/live-sdef.test.mjs` | 解析公开声明，拒绝无效结构。只读到应用声明不能证明能操作该应用。 |
+| [编辑器服务](desktop/lsp.md)与 [Writer、Calc](desktop/desktop.md) | 下方原生接口命令 | 以样本调用应用自带的接口，核对输入、输出和升级差异。不会点击窗口。 |
+| [分组控件和菜单](desktop/desktop-live.md) | macOS 上运行 `ANY2MCP_APPKIT_TEST=1 node --test test/live-desktop.test.mjs` | 测试包在进程内用真实 AppKit 控件，生成和连接 stdio 服务。检查同名项、两轮试用、未授权项、换值和重连。不会打开窗口。 |
+| [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
+| [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
 
 原生接口实测需要受信任的应用、对应版本和本机编译工具。先检查[编辑器](../test/live-application.test.mjs)及[办公软件](../test/live-native-office.test.mjs)的条件。仅启用本机具备的测试。
 
@@ -31,13 +31,13 @@ ANY2MCP_NATIVE_CODE_TEST=1 ANY2MCP_LSP_BUNDLE_TEST=1 \
 
 - 测试面板 ReviewDesk 有两组同名输入框和按钮。Qwen3-4B 在离屏 AppKit 环境两次选择了不同操作顺序，交换结果后分别读到 Moss / Cedar 和 Willow / Harbor，两栏草稿均保持原位。当前未验证新增菜单在系统辅助功能接口下的实际派发。
 - VS Code 1.151.0 和 Qoder CN IDE 1.32.0 的内置语言服务各曾验证 9 个动作，LibreOfficeDev 26.8 曾验证 Writer 三种导出和 Calc 两种导出。模型曾将 Qoder 提取的 JSON 符号与行号交给 Calc 生成 XLSX，另行解包核对单元格。[升级测试](../test/live-application.test.mjs)在私有副本移除 CSS 服务后阻止旧清单继续运行。
-- 此前真实窗口测试使用[计算器和报价应用](desktop-sources.md)以及两个测试面板。模型曾读出计算器的 84 和 78，分别写入网页笔记并回读。报价软件使用内存偏好测试版。一次并行回归中按等号失败，未自动重试，原因未确认。
+- 此前真实窗口测试使用[计算器和报价应用](desktop/desktop-sources.md)以及两个测试面板。模型曾读出计算器的 84 和 78，分别写入网页笔记并回读。报价软件使用内存偏好测试版。一次并行回归中按等号失败，未自动重试，原因未确认。
 
 ## 网页、示范和协作
 
-- [网页样本](explore-sources.md)含断网副本的准备方法。[笔记应用](documents.md)涵盖切换、搜索和重新连接。写入后从新的只读连接核验标题、正文和其他文档。
-- `npm run demo` 需要 Chrome。[示范](show.md)、[跨工具生成](generate.md)、[独立回读](readback.md)和[写入日志](journal.md)分别说明输入示例、受控调用、结果验证和中断处理。
-- [REA 导入](rea.md)只接受可校验的接口声明。[命令行工具](toolpacks.md)需要本机安装相应程序。请分别记录生成的候选、验证成功的动作和模型独立完成的任务，不能用候选数量推算成功率。
+- [网页样本](web/explore-sources.md)含断网副本的准备方法。[笔记应用](web/documents.md)涵盖切换、搜索和重新连接。写入后从新的只读连接核验标题、正文和其他文档。
+- `npm run demo` 需要 Chrome。[示范](web/show.md)、[跨工具生成](workflows/generate.md)、[独立回读](maintenance/readback.md)和[写入日志](maintenance/journal.md)分别说明输入示例、受控调用、结果验证和中断处理。
+- [REA 导入](api/rea.md)只接受可校验的接口声明。[命令行工具](tools/toolpacks.md)需要本机安装相应程序。请分别记录生成的候选、验证成功的动作和模型独立完成的任务，不能用候选数量推算成功率。
 
 ## 历史实测
 

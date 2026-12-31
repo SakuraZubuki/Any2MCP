@@ -27,19 +27,19 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 
 查看 `.any2mcp/writer/report.json`，确认通过的动作，再把同目录 `mcp.json` 中的服务加入支持 stdio 的 MCP 客户端。输出目录必须是新目录。
 
-可以让 AI **把“海棠小组周三九点在西门集合”原样做成一份 PDF 和一份 DOCX**。AI 选用已通过验证的导出工具，客户端通过返回的资源 URI 在同一连接中取回文件。使用[本地模型](docs/live-agent.md)运行时，客户端还会把文件写到任务输出目录。
+可以让 AI **把“海棠小组周三九点在西门集合”原样做成一份 PDF 和一份 DOCX**。AI 选用已通过验证的导出工具，客户端通过返回的资源 URI 在同一连接中取回文件。使用[本地模型](docs/desktop/live-agent.md)运行时，客户端还会把文件写到任务输出目录。
 
 ## 根据目标选择入口
 
 | 目标 | 入口与边界 |
 | --- | --- |
-| [原生应用接口](docs/desktop.md) | `analyze` 支持检查 macOS 应用包。已实测 LibreOfficeDev、VS Code 和 Qoder CN IDE。`review-native` 可在软件升级后复验。 |
-| [其他 macOS 窗口](docs/desktop-live.md) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
-| [持续操作 VS Code](docs/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
-| [本机网页](docs/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |
-| [跨软件协作](docs/live.md) | `live-agent` 可同时连接两个服务。向模型共享两边的数据需要明确授权。 |
+| [原生应用接口](docs/desktop/desktop.md) | `analyze` 支持检查 macOS 应用包。已实测 LibreOfficeDev、VS Code 和 Qoder CN IDE。`review-native` 可在软件升级后复验。 |
+| [其他 macOS 窗口](docs/desktop/desktop-live.md) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
+| [持续操作 VS Code](docs/desktop/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
+| [本机网页](docs/web/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |
+| [跨软件协作](docs/desktop/live.md) | `live-agent` 可同时连接两个服务。向模型共享两边的数据需要明确授权。 |
 
-只使用可信应用和非敏感样本。启动图形应用可能恢复数据、联网或保存偏好。工具权限和操作记录见[会话说明](docs/live-agent.md)。软件更新后需要重新核验服务。
+只使用可信应用和非敏感样本。启动图形应用可能恢复数据、联网或保存偏好。工具权限和操作记录见[会话说明](docs/desktop/live-agent.md)。软件更新后需要重新核验服务。
 
 ## 开发与验证
 
