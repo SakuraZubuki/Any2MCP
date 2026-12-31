@@ -1,32 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { Command } from 'commander'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { commands } from '../walkthrough/support.mjs'
-import { ask } from '../live/ask.mjs'
 import { replay } from '../persistence/replay.mjs'
+import { setup } from './setup.mjs'
 
-const repo = fileURLToPath(new URL('../../', import.meta.url))
-const opts = new Command()
-  .requiredOption('--out <folder>', 'new directory for services and recordings')
-  .requiredOption('--endpoint <origin>', 'local model endpoint')
-  .option('--model <name>', 'model alias', 'local-operator')
-  .option('--quick <folder>', 'QuickNotes files', join(repo, '.any2mcp/persistence/pages'))
-  .option('--scribble <folder>', 'Scribble files', join(repo, '.any2mcp/documents/scribble'))
-  .option('--installed')
-  .option('--visible')
-  .parse()
-  .opts()
-const cli = opts.installed ? resolve('node_modules/any2mcp/dist/cli.js') : join(repo, 'dist/cli.js')
-const root = resolve(opts.out)
-const { run, read, save } = commands(root, opts.installed)
-const grants = ['--confirm-open', '--confirm-store']
-const opener = 'web_open_document'
-const apps = {}
+const { opts, cli, root, save, grants, apps, opener, operate } = await setup()
 const tasks = {
   hike: ['quick', '新建一条笔记，标题填写森林徒步，正文只写周六九点在北门集合。'],
   photo: ['quick', '新建一条笔记，标题填写摄影展，正文只写周日三点去美术馆。'],
@@ -46,37 +26,6 @@ const tasks = {
   revise: ['scribble', '打开菜谱，把正文里的青菜改成白菜，保留其他文字。'],
 }
 
-for (const [key, folder] of [
-  ['quick', 'persistence'],
-  ['scribble', 'documents'],
-]) {
-  execFileSync(process.execPath, [
-    join(repo, 'examples', folder, 'fetch.mjs'),
-    '--out',
-    opts[key],
-    '--verify',
-  ])
-}
-await mkdir(dirname(root), { recursive: true, mode: 0o700 })
-await mkdir(root, { mode: 0o700 })
-for (const key of ['quick', 'scribble']) {
-  const folder = key + '-service'
-  const report = await run(
-    'live-explore',
-    resolve(opts[key], 'index.html'),
-    ...(key === 'quick' ? [] : ['--asset', 'style.css', '--asset', 'script.js']),
-    ...grants,
-    '--confirm-edit',
-    ...(opts.visible ? ['--visible'] : []),
-    '--out',
-    folder,
-  )
-  assert.ok(report.store && report.actions.includes(opener))
-  assert.equal(report.identity.documents.trials.length, 2)
-  console.log('生成服务', key, report.actions.join(' · '))
-  apps[key] = { folder, pin: report.pin }
-}
-
 // Use a separate read-only MCP process. Traverse every title, including
 // records the model should not have touched. Compare the actual editors.
 async function reopen(key) {
@@ -86,7 +35,9 @@ async function reopen(key) {
     const r = await client.callTool({ name, arguments: input })
     assert.ok(!r.isError && r.structuredContent)
     const view = r.structuredContent
-    assert.ok(view.controls.every((c) => !c.tool || c.tool === opener))
+    assert.ok(
+      view.controls.every((c) => !c.tool || c.tool === opener || c.tool === 'web_search_documents'),
+    )
     return view
   }
   try {
@@ -105,7 +56,9 @@ async function reopen(key) {
       }),
     )
     const { tools } = await client.listTools()
-    assert.deepEqual(tools.map((t) => t.name).sort(), [opener, 'web_read'])
+    const expectedTools = [opener, 'web_read']
+    if (key === 'scribble') expectedTools.push('web_search_documents')
+    assert.deepEqual(tools.map((t) => t.name).sort(), expectedTools.sort())
     assert.ok(tools.every((t) => t.annotations.readOnlyHint))
     const start = await inspect('web_read')
     const { active, titles } = start.documents
@@ -144,35 +97,10 @@ const expected = {
 }
 
 const checks = []
-for (const [mode, [key, goal, other]] of Object.entries(tasks)) {
-  const app = apps[key]
-  console.log('任务', mode, goal)
-  await ask(
-    cli,
-    [
-      app.folder,
-      '--pin',
-      app.pin,
-      ...grants,
-      mode === 'inspect' ? '--read-only' : '--confirm-edit',
-      ...(other
-        ? ['--with', apps[other].folder, '--with-pin', apps[other].pin, '--confirm-share']
-        : []),
-      '--endpoint',
-      opts.endpoint,
-      '--model',
-      opts.model,
-      '--goal',
-      goal,
-      '--max-steps',
-      '14',
-      '--out',
-      mode,
-    ],
-    root,
-  )
-  const session = await read(mode + '/session.json')
-  console.log('模型回答', session.answer)
+for (const [mode, task] of Object.entries(tasks)) {
+  const [, goal, other] = task
+
+  const session = await operate(mode, task, mode === 'inspect')
   const reopened = {},
     revisions = {}
   for (const [name, [revision, ...notes]] of Object.entries(expected[mode])) {

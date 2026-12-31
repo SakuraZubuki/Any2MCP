@@ -12,6 +12,10 @@ const labels = {
   recipe: '编辑另一款应用',
   copy: '跨应用复制笔记',
   revise: '核对后修改菜谱',
+  locate: '检索正文并读出原文',
+  scroll: '滚动到旧笔记改时间',
+  missing: '检索没有命中的词',
+  ambiguous: '多条命中时保留原文',
   start: '新建集合通知',
   amend: '修改原笔记',
   transfer: '复制到另一款应用',
@@ -31,19 +35,20 @@ export async function replay(root) {
   for (const { mode, stateVerified } of checks) {
     if (!Object.hasOwn(labels, mode) || stateVerified !== true) throw Error('Unverified recording')
     const folder = join(root, mode)
-    const { goal, initial, steps, answer, dataIntents, readingTarget } = await json(
+    const { goal, initial, steps, answer, dataIntents, readingTarget, documentSearch } = await json(
       join(folder, 'session.json'),
     )
     const reopened = await json(join(folder, 'reopened.json'))
     tasks.push({
       mode,
-      label: labels[mode],
+      label: mode === 'amend' && documentSearch ? '按正文找到并改时间' : labels[mode],
       goal,
       initial,
       steps,
       answer,
       dataIntents,
       readingTarget,
+      documentSearch,
       reopened,
     })
   }

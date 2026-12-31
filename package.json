@@ -29,6 +29,8 @@
     "test:package": "node scripts/test-package.mjs",
     "readback": "npm run build && node examples/readback/demo.mjs",
     "discover": "npm run build && node examples/discover.mjs",
+    "notebooks:local": "npm run build && node examples/live/local.mjs --notebooks",
+    "notebooks:live": "npm run build && node examples/notebooks/demo.mjs",
     "documents:local": "npm run build && node examples/live/local.mjs --documents",
     "documents:live": "npm run build && node examples/documents/demo.mjs",
     "persistence:local": "npm run build && node examples/live/local.mjs --persistence",

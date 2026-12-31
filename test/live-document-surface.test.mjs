@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { launch } from '../dist/browser.js'
 import { board, snapshot, WebFailure } from '../dist/live/web-page.js'
 import { inspectSurface, actOnSurface } from '../dist/live/surface.js'
-import { inspectDocuments, selectDocument } from '../dist/live/documents.js'
+import { inspectDocuments, inspectMatches, selectDocument } from '../dist/live/documents.js'
 
 let browser
 before(async () => {
@@ -90,6 +90,16 @@ test('optional original QuickNotes uses only the observable UI to switch, edit a
   assert.equal(body(other.after, other.panel), '开放时间')
   const again = await selectDocument(b, other.after, other.panel, 'Rail')
   assert.equal(body(again.after, again.panel), 'Platform 8')
+  await b.page.setViewportSize({ width: 1100, height: 350 })
+  for (let i = 0; i < 5; i++) await note('Memo ' + i, 'Text ' + i)
+  const full = await read(b)
+  assert.ok(full.panel.offscreen.includes('Rail'))
+  const restored = await selectDocument(b, full.view, full.panel, 'Rail')
+  assert.equal(restored.panel.key, first.panel.key)
+  assert.ok(!restored.panel.offscreen.includes('Rail'))
+  assert.equal(body(restored.after, restored.panel), 'Platform 8')
+  assert.equal(await b.page.evaluate(() => window.scrollY), 0)
+  assert.ok(await b.page.locator('aside').evaluate((n) => n.scrollTop > 0))
 })
 
 const template = (behavior = '') => `<!doctype html><meta charset="utf-8"><title>Letters</title>
@@ -298,8 +308,32 @@ test('optional original Scribble keeps the same panel through deferred edits, ne
   assert.equal(body(chosen.after, chosen.panel), 'Light aircraft')
   const blank = await selectDocument(b, chosen.after, chosen.panel, '(untitled)')
   assert.equal(body(blank.after, blank.panel), '')
-  await act('search…', 'Sky')
-  assert.equal((await read(b)).panel, undefined)
+  for (const [q, expected] of [
+    ['Sky', ['Sky']],
+    ['aircraft', ['Sky']],
+    ['neverfound', []],
+  ]) {
+    await act('search…', q)
+    const result = await read(b)
+    assert.equal(result.panel, undefined)
+    assert.deepEqual(await inspectMatches(b, result.view, blank.panel, q), expected)
+  }
+  await act('search…', '')
+  await b.page.setViewportSize({ width: 1100, height: 280 })
+  for (let i = 0; i < 4; i++) {
+    if (i > 0) await act('+ new note')
+    await act('title', 'Doc ' + i)
+    await act('write…', 'Line ' + i)
+    await b.page.waitForTimeout(720)
+  }
+  const more = await read(b)
+  assert.ok(more.panel.offscreen.includes('Sky'))
+  const last = await selectDocument(b, more.view, more.panel, 'Sky')
+  assert.ok(await b.page.evaluate(() => window.scrollY > 0))
+  assert.ok(!last.panel.offscreen?.includes('Sky'))
+  assert.equal(body(last.after, last.panel), 'Light aircraft')
+  const top = await selectDocument(b, last.after, last.panel, 'Doc 3')
+  assert.equal(body(top.after, top.panel), 'Line 3')
 })
 
 test('the 32-title limit counts every item and rejects visually equivalent Unicode names', async (t) => {
@@ -336,4 +370,170 @@ test('a relabelled editor between pointerdown and click also blocks dispatch', a
   )
   await assert.rejects(selectDocument(b, view, panel, 'Sky'), WebFailure)
   assert.equal(await b.page.locator('body').getAttribute('data-clicked'), null)
+})
+
+function scrollable() {
+  return `<!doctype html><style>
+    aside{width:260px;height:130px;overflow-y:auto;border:1px solid}
+    aside>div{cursor:pointer;padding:8px;height:36px}
+    aside h3{margin:0;font-size:16px}
+    aside>div.active{background:yellow}
+  </style>
+  <aside>${Array.from({ length: 9 }, (_, i) => `<div ${i === 0 ? 'class="active"' : ''}><h3>Doc ${i}</h3></div>`).join('')}</aside>
+  <input aria-label="Title" value="Doc 0"><textarea aria-label="Body">Text 0</textarea>
+  <script>
+    const list=document.querySelector('aside')
+    list.addEventListener('click',e=>{
+      if(!e.isTrusted)throw Error('real clicks only')
+      const target=e.target.closest('div')
+      for(const n of list.children)n.classList.toggle('active',n===target)
+      document.querySelector('input').value=target.innerText
+      document.querySelector('textarea').value=target.innerText.replace('Doc','Text')
+      document.body.dataset.clicked='yes'
+    })
+  </script>`
+}
+
+test('read-only observation leaves every scroll offset untouched; selection brings a retained item into view', async (t) => {
+  const b = await fixture(t, scrollable())
+  const offset = () => b.page.locator('aside').evaluate((el) => el.scrollTop)
+  const start = await read(b)
+  assert.deepEqual(start.panel.offscreen, [
+    'Doc 2',
+    'Doc 3',
+    'Doc 4',
+    'Doc 5',
+    'Doc 6',
+    'Doc 7',
+    'Doc 8',
+  ])
+  assert.equal(await offset(), 0)
+  await b.page.locator('aside').evaluate((el) => (el.scrollTop = 92))
+  const moved = await read(b)
+  assert.equal(await offset(), 92)
+  assert.equal(moved.panel.key, start.panel.key)
+  assert.ok(moved.panel.offscreen.includes('Doc 0'))
+  const bottom = await selectDocument(b, start.view, start.panel, 'Doc 8')
+  assert.ok((await offset()) > 92)
+  assert.equal(bottom.panel.active, 'Doc 8')
+  assert.equal(body(bottom.after, bottom.panel), 'Text 8')
+  const top = await selectDocument(b, bottom.after, bottom.panel, 'Doc 0')
+  assert.equal(top.panel.active, 'Doc 0')
+  assert.equal(await offset(), 0)
+})
+
+test('offscreen detection does not authorize clipped, hidden, duplicate or virtual rows', async (t) => {
+  const b = await fixture(t, scrollable())
+  const original = await read(b)
+  assert.ok(original.panel)
+  for (const [label, edit] of [
+    ['clipped', (n) => (n.style.overflow = 'hidden')],
+    ['horizontal', (n) => (n.lastElementChild.style.width = '480px')],
+    ['unreachable', (n) => (n.lastElementChild.hidden = true)],
+    ['transparent', (n) => (n.lastElementChild.style.opacity = '0')],
+    ['duplicate', (n) => (n.lastElementChild.firstChild.innerText = 'Doc 0')],
+    ['virtual', (n) => (n.lastElementChild.style.transform = 'translateY(900px)')],
+    ['incomplete', (n) => n.lastElementChild.setAttribute('aria-setsize', '56')],
+    [
+      'overlay',
+      (n) => {
+        const el = document.createElement('div')
+        el.style.cssText = 'position:fixed;top:0;left:0;width:280px;height:150px;background:white'
+        document.body.append(el)
+      },
+    ],
+  ]) {
+    const saved = await b.page.evaluateHandle(() => document.body.cloneNode(true))
+    try {
+      await b.page.locator('aside').evaluate(edit)
+      assert.equal((await read(b)).panel, undefined, label)
+    } finally {
+      await saved.evaluate((node) => document.body.replaceWith(node))
+      await saved.dispose()
+    }
+  }
+})
+
+test('old titles and a replaced row during scrolling are rejected before dispatch', async (t) => {
+  const b = await fixture(t, scrollable())
+  const start = await read(b)
+  await b.page
+    .locator('aside h3')
+    .last()
+    .evaluate((n) => (n.textContent = 'Renamed'))
+  await assert.rejects(selectDocument(b, start.view, start.panel, 'Doc 8'), WebFailure)
+  assert.equal(await b.page.locator('aside').evaluate((n) => n.scrollTop), 0)
+  const fresh = await read(b)
+  await b.page.locator('aside').evaluate((n) =>
+    n.addEventListener(
+      'scroll',
+      () => {
+        n.lastElementChild.replaceWith(n.lastElementChild.cloneNode(true))
+      },
+      { once: true },
+    ),
+  )
+  await assert.rejects(selectDocument(b, fresh.view, fresh.panel, 'Renamed'), WebFailure)
+  assert.equal(await b.page.locator('body').getAttribute('data-clicked'), null)
+})
+
+test('search accepts only exact, complete matches within the original panel, including an empty result', async (t) => {
+  const b = await fixture(
+    t,
+    `<!doctype html><style>li{cursor:pointer}</style>
+    <aside><input type="search" aria-label="Search"><ul>
+      <li class=active><h3>Lake</h3></li><li><h3>Sky</h3></li></ul></aside>
+    <main><input aria-label="Document title" value="Lake"><textarea placeholder="Body">Notes</textarea></main>`,
+  )
+  const { panel } = await read(b)
+  assert.ok(panel)
+  const query = 'L'
+  await b.page.getByRole('searchbox').fill(query)
+  const matches = async (q = query, original = panel) =>
+    inspectMatches(b, await inspectSurface(b), original, q)
+  assert.deepEqual(await matches(), ['Lake', 'Sky'])
+  assert.equal(await matches('l'), undefined)
+  assert.equal(await matches('L', { ...panel, key: 'invalid' }), undefined)
+  const list = b.page.locator('ul')
+  const item = (html) => list.evaluate((node, value) => (node.innerHTML = value), html)
+  for (const invalid of [
+    '<li><h3>Lake</h3></li>',
+    '<li class="active"><h3>Sky</h3></li>',
+    '<li><h3>Sky</h3></li><li><h3>Sky</h3></li>',
+    '<li><h3>Unrelated</h3></li>',
+    '<li><h2>Sky</h2></li>',
+    '<li><h3>Sky</h3><button>Open</button></li>',
+    '<li hidden><h3>Sky</h3></li>',
+  ]) {
+    await item(invalid)
+    assert.equal(await matches(), undefined, invalid)
+  }
+  await item('<li><h3>Sky</h3></li>')
+  assert.deepEqual(await matches(), ['Sky'])
+  await item('')
+  assert.deepEqual(await matches(), [])
+  await list.evaluate((n) => n.before(document.createElement('hr')))
+  assert.equal(await matches(), undefined)
+})
+
+test('a scroll-time overlay or a newly shortened set cannot receive the click', async (t) => {
+  for (const block of [
+    (el) =>
+      el.addEventListener(
+        'scroll',
+        () => {
+          const cover = document.createElement('div')
+          cover.style.cssText = 'position:fixed;inset:0;background:black'
+          document.body.append(cover)
+        },
+        { once: true },
+      ),
+    (el) => el.addEventListener('scroll', () => el.firstElementChild.remove(), { once: true }),
+  ]) {
+    const b = await fixture(t, scrollable())
+    const { view, panel } = await read(b)
+    await b.page.locator('aside').evaluate(block)
+    await assert.rejects(selectDocument(b, view, panel, 'Doc 8'), WebFailure)
+    assert.equal(await b.page.locator('body').getAttribute('data-clicked'), null)
+  }
 })

@@ -19,6 +19,7 @@ import {
 import { readPanel, rejectedEdit, settleBody, verifyEdit } from './document-proof.js'
 import { selectDocument } from './documents.js'
 import { storageSample, verifyStorage, type WebData } from './web-data.js'
+import { searchDocuments } from './document-search.js'
 import type { Surface } from './surface.js'
 import type { LiveApp, LiveTool } from './types.js'
 
@@ -40,6 +41,9 @@ function session(
   const learned = new Map(identity.actions.map((action) => [action.control.key, action]))
   const proof = identity.documents
   const navigate = 'web_open_document'
+  const lookup = 'web_search_documents'
+  const searchField = proof?.search && learned.get(proof.search.key)
+  const canSearch = !!searchField && (!scope?.length || scope.includes(lookup))
   const canOpen = !!proof && (!scope?.length || scope.includes(navigate))
   const allowed = (key: string) =>
     (!scope?.length || scope.includes(names.get(key)!)) &&
@@ -63,7 +67,15 @@ function session(
       const key = c.family ?? c.key
       const evidence = learned.get(key)
       const tool =
-        evidence && inScope(evidence) && available(c, evidence, s) ? names.get(key) : undefined
+        canSearch &&
+        panel &&
+        searchField &&
+        searchField.control.key === key &&
+        available(c, searchField, s)
+          ? lookup
+          : evidence && inScope(evidence) && available(c, evidence, s)
+            ? names.get(key)
+            : undefined
       return {
         label: c.label,
         ...(c.destination ? { destination: c.destination } : {}),
@@ -91,7 +103,15 @@ function session(
         : {}),
       ...(s.highlights ? { highlights: s.highlights } : {}),
       text: s.text,
-      ...(panel ? { documents: { active: panel.active, titles: panel.titles } } : {}),
+      ...(panel
+        ? {
+            documents: {
+              active: panel.active,
+              titles: panel.titles,
+              ...(panel.offscreen?.length ? { offscreen: panel.offscreen } : {}),
+            },
+          }
+        : {}),
       controls: [
         ...controls,
         ...(panel && canOpen
@@ -316,7 +336,7 @@ function session(
       mutates: false,
       inputSchema,
       description:
-        'Open another document by its exact sidebar title (row). Read documents.active and its current fields before editing. Does not save.',
+        'Open another document by its exact sidebar title (row), scrolling when needed. Read documents.active and its current fields before editing. Does not save.',
       run: (input) =>
         use(async () => {
           const { row } = z.strictObject(inputSchema).parse(input)
@@ -334,9 +354,45 @@ function session(
           else await verifyStorage(b, saved)
           return {
             applied: true,
-            switched: { from: panel.active, to: row },
+            switched: {
+              from: panel.active,
+              to: row,
+              ...(panel.offscreen?.includes(row) ? { scrolled: true } : {}),
+            },
             ...(await view(after)),
           }
+        }),
+    }
+  }
+  function queryDocuments(field: Evidence): LiveTool {
+    const inputSchema = {
+      query: z
+        .string()
+        .trim()
+        .min(1)
+        .max(Math.min(120, field.control.maxLength ?? 120))
+        .regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u),
+    }
+    return {
+      name: lookup,
+      mutates: false,
+      inputSchema,
+      description:
+        'Search document titles and bodies in this app by literal text. Returns matching titles and clears the filter. Open the desired result separately to read its body.',
+      run: (input) =>
+        use(async () => {
+          const { query } = z.strictObject(inputSchema).parse(input)
+          const before = await settle(b)
+          const panel = await readPanel(b, before, proof!)
+          if (!panel || !valid(field.control, query))
+            return {
+              applied: false,
+              reason: 'No available search field or invalid query.',
+              ...(await view(before)),
+            }
+          const { matches, after } = await searchDocuments(b, before, panel, field, query)
+          await workspace?.verifyUnchanged(b)
+          return { applied: true, query, matches, ...(await view(after)) }
         }),
     }
   }
@@ -354,6 +410,7 @@ function session(
         }),
     },
     ...(canOpen ? [openDocument()] : []),
+    ...(canSearch && searchField ? [queryDocuments(searchField)] : []),
     ...identity.actions.filter((a) => allowed(a.control.key)).map(action),
   ]
   return {

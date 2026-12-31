@@ -17,6 +17,10 @@ export async function savedScope(stored: StoredTool[], goal: string, port: numbe
     return { blocked, removals, intents }
   }
   if (windows.length) {
+    // Some decoders silently change paired quotes while copying a phrase.
+    // For short quoted requests to one app, keep the original request as a
+    // literal choice. Do not accept a normalized or approximate quotation.
+    const whole = windows.length === 1 && goal.length <= 512 && /["“”‘’「」『』]/u.test(goal)
     const answer = await completion(
       port,
       model,
@@ -35,7 +39,10 @@ export async function savedScope(stored: StoredTool[], goal: string, port: numbe
             k,
             {
               type: 'object',
-              properties: { quote: { type: 'string' }, action: { type: 'string', enum: modes } },
+              properties: {
+                quote: whole ? { enum: [goal] } : { type: 'string' },
+                action: { type: 'string', enum: modes },
+              },
               required: ['quote', 'action'],
               additionalProperties: false,
             },
@@ -53,7 +60,7 @@ export async function savedScope(stored: StoredTool[], goal: string, port: numbe
         !record(evidence) ||
         typeof evidence.quote !== 'string' ||
         !evidence.quote.trim() ||
-        !goal.includes(evidence.quote)
+        (whole ? goal !== evidence.quote : !goal.includes(evidence.quote))
       )
         throw new Error('LIVE_AGENT_INTENT')
       const intent = evidence.action as DataIntent

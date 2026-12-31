@@ -115,3 +115,21 @@ test('only a named record can be passed to a saved row removal', async (t) => {
   await f.run('Remove Pine')
   assert.deepEqual(f.calls, [call('web_read'), del('Pine')])
 })
+
+test('short single-app requests preserve the exact original punctuation during intent classification', async (t) => {
+  const goal = 'Find “cedar” and correct the time.'
+  const f = await simulate(
+    t,
+    [view(), { ...view(), applied: true }],
+    [scope('update', goal), call('web_change'), answer],
+    catalog(),
+  )
+  await f.run(goal)
+  assert.deepEqual(
+    f.requests[0].response_format.json_schema.schema.properties.app.properties.quote.enum,
+    [goal],
+  )
+  const g = await simulate(t, [view()], [scope('update', goal.replace(/“|”/g, "'"))], catalog())
+  await assert.rejects(g.run(goal), /LIVE_AGENT_INTENT/)
+  assert.deepEqual(g.calls, [])
+})

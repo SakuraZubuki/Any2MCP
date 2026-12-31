@@ -289,16 +289,18 @@ export async function learn(
   }
   const sidebar =
     edit && !limited && attempted.size < MAX_PROBES
-      ? await learnDocuments(browser, target, start, known)
+      ? await learnDocuments(browser, target, start, known, attempted.size + 1 < MAX_PROBES)
       : undefined
   if (sidebar && !sidebar.evidence)
     rejected.set('documents', { label: 'Open document', reason: 'unavailable' })
+  if (sidebar?.tried && !sidebar.evidence?.search)
+    rejected.set('document-search', { label: 'Search documents', reason: 'unavailable' })
   return profile.parse({
     ...(sidebar?.evidence ? { documents: sidebar.evidence } : {}),
     resourceDigest: target.resourceDigest,
     initial,
     actions: [...known.values()],
-    attempted: attempted.size + Number(!!sidebar),
+    attempted: attempted.size + Number(!!sidebar) + Number(!!sidebar?.tried),
     views: seen.size,
     limited,
     skipped: [...rejected.values()],

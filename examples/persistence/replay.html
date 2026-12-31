@@ -159,6 +159,17 @@
         display: block;
         color: #4d6278;
       }
+      .lookup {
+        background: #eef2ff;
+        border-radius: 9px;
+        margin-top: 13px;
+        padding: 10px 14px;
+        color: #263e85;
+      }
+      .records {
+        max-height: 320px;
+        overflow: auto;
+      }
       summary {
         cursor: pointer;
       }
@@ -245,6 +256,7 @@
             <h2>应用实际内容</h2>
             <small>对照操作前和重开后的读数</small>
           </div>
+          <div id="lookup"></div>
           <div id="states"></div>
           <p id="answer"></p>
         </section>
@@ -279,23 +291,53 @@
         return node
       }
       const apps = { quick: 'QuickNotes', scribble: 'Scribble', mdn: 'MDN 笔记', tasks: 'TodoMVC' }
-      function card(box, app, view, after) {
+      function field(parent, title, body) {
+        const row = el(parent, 'div', undefined, 'field')
+        el(row, 'small', title)
+        el(row, 'div', body || '空')
+      }
+      function folded(parent, title) {
+        const details = el(parent, 'details')
+        el(details, 'summary', title)
+        return el(details, 'div', undefined, 'records')
+      }
+      function documents(div, view, opened, focus) {
+        const { active, titles, offscreen } = view.documents
+        el(div, 'div', '选中　' + active, 'field')
+        if (view.records) {
+          const rest = []
+          for (const record of view.records) {
+            if (view.records.length > 5 && !focus.has(record.title)) rest.push(record)
+            else field(div, record.title, record.body)
+          }
+          if (rest.length) {
+            const list = folded(div, '其余 ' + rest.length + ' 篇已复验笔记')
+            for (const record of rest) field(list, record.title, record.body)
+          }
+          return
+        }
+        if (titles.length > 5) {
+          const list = folded(
+            div,
+            '侧栏共 ' + titles.length + ' 篇，屏外 ' + (offscreen?.length || 0) + ' 篇',
+          )
+          for (const title of titles)
+            el(list, 'div', title + (offscreen?.includes(title) ? '　· 屏外' : ''))
+          if (opened) {
+            const body = opened.controls.filter((c) => c.kind === 'text').at(-1)
+            field(div, '打开时　' + opened.switched.to, body?.value)
+            return
+          }
+        } else el(div, 'div', '侧栏　' + titles.join(' · '), 'field')
+        const body = view.controls.filter((c) => c.kind === 'text').at(-1)
+        field(div, '起始正文', body?.value)
+      }
+      function card(box, app, view, after, opened, focus) {
         const div = el(box, 'div', undefined, after ? 'card after' : 'card')
         el(div, 'h3', apps[app] + ' · ' + (after ? '重开' : '起始'))
         el(div, 'small', '数据版本 ' + view.appData.revision)
         if (view.documents) {
-          el(div, 'div', '选中　' + view.documents.active, 'field')
-          if (view.records) {
-            for (const record of view.records) {
-              const row = el(div, 'div', undefined, 'field')
-              el(row, 'small', record.title)
-              el(row, 'div', record.body || '空')
-            }
-          } else {
-            el(div, 'div', '侧栏　' + view.documents.titles.join(' · '), 'field')
-            const body = view.controls.filter((c) => c.kind === 'text').at(-1)
-            el(div, 'div', body?.value || '空白正文', 'field')
-          }
+          documents(div, view, opened, focus)
         } else if (view.items) {
           for (const item of view.items)
             el(div, 'div', (item.completed ? '☑　' : '☐　') + item.text, 'field')
@@ -327,18 +369,38 @@
         $('session').href = t.mode + '/session.json'
         $('read').href = t.mode + '/reopened.json'
         $('count').textContent = t.steps.length + ' 次'
-        for (const id of ['states', 'steps', 'shots']) $(id).replaceChildren()
-        const initial = Object.values(t.initial)
+        for (const id of ['lookup', 'states', 'steps', 'shots']) $(id).replaceChildren()
+        if (t.documentSearch) {
+          const { query, matches } = t.documentSearch
+          const summary = '检索「' + query + '」　命中 ' + matches.length + ' 篇'
+          el(
+            $('lookup'),
+            'div',
+            summary + (matches.length ? '　' + matches.join(' · ') : ''),
+            'lookup',
+          )
+        }
         const appsUsed = Object.keys(t.reopened)
-        const earlier = initial.slice()
+        const earlier = []
         for (const [i, key] of appsUsed.entries()) {
           const box = el($('states'), 'div', undefined, 'cards')
           const reader =
             appsUsed.length === 2 ? (i === 0 ? 'first_web_read' : 'second_web_read') : 'web_read'
           const before = t.initial[reader]
           earlier[i] = before
-          card(box, key, before, false)
-          card(box, key, t.reopened[key], true)
+          const prefix = reader.slice(0, -4)
+          const opened = t.steps.find(
+            (s) => s.tool === prefix + 'open_document' && s.output.switched,
+          )?.output
+          const focus = new Set()
+          if (opened) focus.add(opened.switched.to)
+          if (t.documentSearch?.tool === prefix + 'search_documents')
+            for (const title of t.documentSearch.matches) focus.add(title)
+          for (const title of t.reopened[key].documents?.titles ?? [])
+            if (!before.documents?.titles.includes(title)) focus.add(title)
+          if (!focus.size) focus.add(before.documents?.active)
+          card(box, key, before, false, opened, focus)
+          card(box, key, t.reopened[key], true, opened, focus)
           const shot = el($('shots'), 'img')
           shot.src = t.mode + '/' + (i ? 'other-page' : 'page') + '.png'
           shot.alt = apps[key] + ' 的终态'
@@ -351,13 +413,15 @@
           )
           const call = el($('steps'), 'details', undefined, 'call')
           const what =
+            (step.output.matches && '检索笔记') ||
+            (step.output.switched?.scrolled && '滚动并打开笔记') ||
             (control?.kind === 'document' && '切换笔记') ||
             control?.label ||
             { web_add: '新增待办', web_complete: '完成待办', web_read: '查看记录' }[
               step.tool.replace(/^(first_|second_)/, '')
             ] ||
             step.tool
-          const value = step.input.value ?? step.input.text ?? step.input.row
+          const value = step.input.query ?? step.input.value ?? step.input.text ?? step.input.row
           el(
             call,
             'summary',

@@ -151,3 +151,127 @@ test('topic selection cannot introduce an unavailable title or force a switch fo
   await g.run('How many notes?')
   assert.deepEqual(g.calls, [read, read])
 })
+
+const finder = {
+  name: 'web_search_documents',
+  inputSchema: { type: 'object', properties: { query: field }, required: ['query'] },
+  _meta: { 'any2mcp/stored-action': 'navigate' },
+  annotations: { readOnlyHint: true },
+}
+const searchable = [...tools, finder]
+const goal = 'Find the document containing foxglove and rename it to Maple'
+const intent = { app: { quote: goal, action: 'update' } }
+const query = { query: 'foxglove' }
+const search = { tool: finder.name, input: query }
+function library(active = 'Oak', body = 'Unrelated') {
+  const result = view(active)
+  result.controls.push(
+    { kind: 'text', label: 'Search', value: '', tool: finder.name },
+    { kind: 'text', label: 'Body', value: body },
+  )
+  return result
+}
+const results = (matches) => ({ ...library(), ...query, matches, applied: true })
+test('content search waits for exact input, matching row, then verified editor before dispatch', async (t) => {
+  const f = await simulate(
+    t,
+    [
+      library(),
+      results(['Cedar']),
+      { ...library('Cedar', 'Plant foxglove'), applied: true },
+      { ...library('Cedar', 'Plant foxglove'), applied: false },
+    ],
+    [
+      intent,
+      query,
+      { tool: finder.name, input: { query: 'invented' } },
+      search,
+      change('Oak'),
+      open('Cedar'),
+      change('Cedar'),
+      end,
+    ],
+    searchable,
+  )
+  const result = await f.run(goal)
+  assert.equal(f.last(1), goal)
+  assert.deepEqual(f.names(2), [finder.name])
+  assert.deepEqual(f.names(4), ['web_open_document'])
+  assert.deepEqual(f.calls, [read, search, open('Cedar'), change('Cedar')])
+  assert.deepEqual(result.documentSearch, { ...query, tool: finder.name, matches: ['Cedar'] })
+})
+test('zero or multiple search results cannot unlock a write or another selection', async (t) => {
+  for (const hits of [[], ['Cedar', 'Oak']]) {
+    const f = await simulate(
+      t,
+      [library(), results(hits)],
+      [intent, query, search, change('Oak'), open('Cedar'), end],
+      searchable,
+    )
+    await f.run(goal)
+    assert.deepEqual(f.calls, [read, search])
+    assert.deepEqual(f.names(3), [])
+  }
+})
+test('search fails closed on invented queries, changed lists and irrelevant document bodies', async (t) => {
+  const invalid = await simulate(t, [library()], [intent, { query: 'absent' }], searchable)
+  await assert.rejects(invalid.run(goal), /LIVE_AGENT_QUERY/)
+  assert.deepEqual(invalid.calls, [read])
+  for (const invalidResult of [
+    results(['Unknown']),
+    results(['Oak', 'Oak']),
+    { ...results(['Oak']), query: 'modified' },
+    { ...results(['Oak']), documents: { active: 'Oak', titles: ['Oak', 'Cedar'] } },
+  ]) {
+    const f = await simulate(
+      t,
+      [library(), invalidResult],
+      [intent, query, search, end],
+      searchable,
+    )
+    await assert.rejects(f.run(goal), /LIVE_AGENT_VIEW/)
+    assert.deepEqual(f.calls, [read, search])
+  }
+  const stale = await simulate(
+    t,
+    [library(), results(['Cedar']), { ...library('Cedar', 'other content'), applied: true }],
+    [intent, query, search, open('Cedar'), change('Cedar')],
+    searchable,
+  )
+  await assert.rejects(stale.run(goal), /LIVE_AGENT_DOCUMENT/)
+  assert.deepEqual(stale.calls, [read, search, open('Cedar')])
+})
+
+test('a literal replacement preserves the rest of an editor and rejects invented values', async (t) => {
+  const goal = 'In Cedar replace two with three'
+  const intent = { app: { quote: goal, action: 'update' } }
+  const name = 'web_set_body'
+  const actions = [...tools, { ...tools[2], name }]
+  function editor(body) {
+    const v = view('Cedar')
+    v.controls.push({ kind: 'text', tool: name, value: body })
+    return v
+  }
+  const before = editor('Meet at two.\nBring tea.')
+  const after = 'Meet at three.\nBring tea.'
+  const edit = (value) => ({ tool: name, input: { document: 'Cedar', value } })
+  const f = await simulate(
+    t,
+    [before, { ...editor(after), applied: true }],
+    [intent, { before: 'two', after: 'three' }, edit('three'), edit(after), end],
+    actions,
+  )
+  await f.run(goal)
+  assert.deepEqual(f.calls, [read, edit(after)])
+  const bad = await simulate(t, [before], [intent, { before: 'two', after: 'four' }], actions)
+  await assert.rejects(bad.run(goal), /LIVE_AGENT_REPLACE/)
+  assert.deepEqual(bad.calls, [read])
+  const ambiguous = await simulate(
+    t,
+    [editor('two plus two')],
+    [intent, { before: 'two', after: 'three' }, end],
+    actions,
+  )
+  await assert.rejects(ambiguous.run(goal), /LIVE_AGENT_REPLACE/)
+  assert.deepEqual(ambiguous.calls, [read])
+})

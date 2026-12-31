@@ -298,7 +298,7 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
                   ...(workspace
                     ? {
                         'any2mcp/stored-action': !a.mutates
-                          ? a.name === 'web_open_document'
+                          ? a.name === 'web_open_document' || a.name === 'web_search_documents'
                             ? 'navigate'
                             : 'read'
                           : (tool.storeHint ?? (a.name === 'web_add' ? 'create' : 'change')),

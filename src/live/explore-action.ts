@@ -118,6 +118,22 @@ const documents = z.strictObject({
   bodyKey: hash,
   createKey: hash,
   draft: label.optional(),
+  search: z
+    .strictObject({
+      key: hash,
+      trials: z
+        .array(
+          z.strictObject({
+            query: label,
+            matches: z.array(label).max(2),
+            before: hash,
+            filtered: hash,
+            restored: hash,
+          }),
+        )
+        .length(4),
+    })
+    .optional(),
   trials: z
     .array(
       z.strictObject({

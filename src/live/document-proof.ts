@@ -1,3 +1,4 @@
+import { proveSearch } from './document-search.js'
 import type { Browser } from 'playwright-core'
 import { setTimeout as wait } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
@@ -63,6 +64,7 @@ async function probe(
   initial: string,
   createKey: string,
   known: Map<string, Evidence>,
+  trySearch: boolean,
 ) {
   const b = await board(browser, target)
   try {
@@ -118,13 +120,30 @@ async function probe(
       )
       trials.push({ from, to: title, before, after: digest(panel), body: digest(body) })
     }
+    const filter =
+      trySearch &&
+      screen.controls.find(
+        (c) =>
+          c.kind === 'text' &&
+          c.key !== titleKey &&
+          c.key !== bodyKey &&
+          !c.disabled &&
+          !c.row &&
+          c.value === '',
+      )
+    const field = filter && known.get(filter.key)
+    const search = field ? await proveSearch(b, screen, panel, field) : undefined
     return {
-      key,
-      titleKey,
-      bodyKey,
-      createKey,
-      ...(draft === first.active ? { draft } : {}),
-      trials,
+      tried: !!field,
+      search,
+      navigation: {
+        key,
+        titleKey,
+        bodyKey,
+        createKey,
+        ...(draft === first.active ? { draft } : {}),
+        trials,
+      },
     }
   } catch (e) {
     if (e instanceof WebFailure || (e instanceof Error && e.name === 'TimeoutError')) return
@@ -134,13 +153,14 @@ async function probe(
   }
 }
 
-// One extra paired probe at most. Each copy runs a sequence of at most 8
-// actions. Screen content and random application IDs stay out of the proof.
+// Reserve one paired navigation probe (at most eight actions) and, when
+// available, one paired search probe with four type/restore pairs.
 export async function learnDocuments(
   browser: Browser,
   target: Target,
   start: Surface,
   known: Map<string, Evidence>,
+  trySearch: boolean,
 ) {
   const actions = [...known.values()]
   if (
@@ -159,9 +179,12 @@ export async function learnDocuments(
       (revealed.length >= 2 || /\b(new|add|create|insert)\b|新增|新建|添加|创建/iu.test(c.label)),
   )
   if (create.length !== 1) return
-  const run = () => probe(browser, target, digest(start), create[0]!.control.key, known)
+  const run = () => probe(browser, target, digest(start), create[0]!.control.key, known, trySearch)
   const [a, b] = await Promise.all([run(), run()])
-  return { evidence: equal(a, b) ? a : undefined }
+  const tried = !!(a?.tried || b?.tried)
+  if (!a || !b || !equal(a.navigation, b.navigation)) return { tried }
+  const search = equal(a.search, b.search) ? a.search : undefined
+  return { tried, evidence: { ...a.navigation, ...(search ? { search } : {}) } }
 }
 
 export function rejectedEdit(

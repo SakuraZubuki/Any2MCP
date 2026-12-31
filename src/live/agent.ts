@@ -1,3 +1,5 @@
+import { Replacement } from './agent-replace.js'
+import { DocumentQuery, finder } from './agent-query.js'
 import { DocumentChoices, opener } from './agent-documents.js'
 import { savedScope, type StoredTool, type DataIntent } from './agent-data.js'
 import { verifyRoute, reviewReturn, onArrival, type RouteReview } from './agent-site.js'
@@ -103,6 +105,7 @@ function grammar(
   rows?: Set<string>,
   recordNames?: Set<string>,
   document?: string,
+  query?: string,
 ): ObjectValue {
   if (!record(schema)) return {}
   if (Array.isArray(schema.enum)) return { enum: schema.enum }
@@ -113,13 +116,15 @@ function grammar(
       Object.fromEntries(
         Object.entries(properties).map(([k, v]) => [
           k,
-          k === 'document' && document
-            ? { enum: [document] }
-            : k === 'row' && rows
-              ? { enum: [...rows] }
-              : k === 'value' && recordNames
-                ? { enum: [...recordNames] }
-                : grammar(v),
+          k === 'query' && query
+            ? { enum: [query] }
+            : k === 'document' && document
+              ? { enum: [document] }
+              : k === 'row' && rows
+                ? { enum: [...rows] }
+                : k === 'value' && recordNames
+                  ? { enum: [...recordNames] }
+                  : grammar(v),
         ]),
       ),
       [
@@ -156,8 +161,11 @@ async function catalog(client: Peer) {
       name,
       validate,
       summary: { name, description, input: input.properties ?? {}, required: input.required ?? [] },
-      action: (rows?: Set<string>, recordNames?: Set<string>, document?: string) =>
-        strict({ tool: { enum: [name] }, input: grammar(input, rows, recordNames, document) }),
+      action: (rows?: Set<string>, recordNames?: Set<string>, document?: string, query?: string) =>
+        strict({
+          tool: { enum: [name] },
+          input: grammar(input, rows, recordNames, document, query),
+        }),
     }
   })
   const stored: StoredTool[] = []
@@ -171,7 +179,7 @@ async function catalog(client: Peer) {
         action !== 'read' &&
         action !== 'navigate') ||
       !webPrefix.test(tool.name) ||
-      (action === 'navigate') !== opener.test(tool.name) ||
+      (action === 'navigate') !== (opener.test(tool.name) || finder.test(tool.name)) ||
       (action === 'read' || action === 'navigate') !== (tool.annotations?.readOnlyHint === true) ||
       (action === 'read' && !/^(?:first_|second_)?web_read$/.test(tool.name))
     )
@@ -198,11 +206,19 @@ async function catalog(client: Peer) {
       rows: Map<string, Set<string>>,
       recordNames: Map<string, Set<string>>,
       documents: Map<string, string>,
+      search?: DocumentQuery,
     ) => ({
       anyOf: [
         ...entries
           .filter((e) => allowed(e.name))
-          .map((e) => e.action(rows.get(e.name), recordNames.get(e.name), documents.get(e.name))),
+          .map((e) =>
+            e.action(
+              rows.get(e.name),
+              recordNames.get(e.name),
+              documents.get(e.name),
+              search?.name === e.name ? search.query : undefined,
+            ),
+          ),
         finalAnswer,
       ],
     }),
@@ -253,6 +269,7 @@ export async function runAgent(
   initial?: Record<string, ObjectValue>
   dataIntents?: Record<string, DataIntent>
   readingTarget?: string
+  documentSearch?: { tool: string; query: string; matches: string[] }
   pendingForms?: string[]
   pendingDialogs?: Record<string, Dialog>
 }> {
@@ -373,11 +390,18 @@ export async function runAgent(
       onEvent?.({ type: 'initial', tool: reader, output: structuredClone(output) })
     }
   }
-  const readingTarget = await documents.chooseReading(rows, port, model)
+  const replacement = await Replacement.plan(initial, intents, goal, port, model)
+  if (replacement) replacement.prepare(initial[replacement.prefix + 'read']!, recordNames)
+  const search = await DocumentQuery.plan(goal, initial, intents, active, port, model)
+  if (search) onEvent?.({ type: 'search', tool: search.name, query: search.query })
+  const readingTarget = search ? undefined : await documents.chooseReading(rows, port, model)
   if (readingTarget) onEvent?.({ type: 'reading', title: readingTarget })
   const observedAll = tools.every(({ name }) => Object.hasOwn(initial, name))
   const allowed = (name: string, input?: ObjectValue) => {
     if (blocked.has(name) || !documents.permits(name, input)) return false
+    if (replacement && !replacement.permits(name)) return false
+    if (search && !search.permits(name, input)) return false
+    if (!search && stored.length && finder.test(name)) return false
     if (
       removals.has(name) &&
       input?.row !== undefined &&
@@ -408,6 +432,8 @@ export async function runAgent(
   const site = Object.values(initial).some((view) => typeof view.path === 'string')
   const hasInitial = Object.keys(initial).length > 0
   const pageGuide = [
+    search &&
+      'Search once with the literal query. The result lists matching titles. The filter is cleared automatically. Open the exact matching title, then read the actual editor. Preserve every other document.',
     tools.some((t) => opener.test(t.name)) &&
       'A sidebar lists document titles. The fields only show documents.active. To access another document open its exact title using row, then read its fields. For edits copy the current active title into document. After renaming use the new title. New creates a draft once. Set its title and body, which save automatically.',
     stored.length &&
@@ -449,10 +475,18 @@ export async function runAgent(
     }
     // A sidebar can show creation dates and previews for unrelated items.
     // In a single read-only task the only content evidence is the editor.
-    if (intents.app === 'read' && record(output.documents) && Array.isArray(output.controls)) {
+    if (
+      (intents.app === 'read' || search) &&
+      record(output.documents) &&
+      Array.isArray(output.controls)
+    ) {
       return {
         documents: output.documents,
-        controls: output.controls,
+        controls: search
+          ? output.controls.filter((c) => !record(c) || c.kind !== 'document')
+          : output.controls,
+        query: output.query,
+        matches: output.matches,
         switched: output.switched,
         applied: output.applied,
       }
@@ -505,6 +539,9 @@ export async function runAgent(
           JSON.stringify(
             Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, present(k, v)])),
           ) +
+          (search
+            ? '\nSearch using ' + JSON.stringify(search.pending) + ' before continuing.'
+            : '') +
           (readingTarget
             ? '\nRead the full editor content of the relevant document ' +
               JSON.stringify(readingTarget) +
@@ -517,6 +554,8 @@ export async function runAgent(
   ]
   const steps: Step[] = []
   let roundStart = 0
+  const checkedSearch = new Set<string>()
+  let checkedReplacement = false
   let checkedInitial = false
   let checkedPending = false
   let reviewedWindows = false
@@ -537,7 +576,7 @@ export async function runAgent(
       port,
       model,
       route?.messages ?? review ?? messages,
-      done ? finalAnswer : actions(permitted, rows, recordNames, documents.active),
+      done ? finalAnswer : actions(permitted, rows, recordNames, documents.active, search),
     )
     if (
       record(choice) &&
@@ -545,6 +584,19 @@ export async function runAgent(
       typeof choice.answer === 'string' &&
       choice.answer.trim()
     ) {
+      if (search?.pending) {
+        const next = search.pending
+        if (done || checkedSearch.has(next.tool) || !allowed(next.tool))
+          throw Error('LIVE_AGENT_DOCUMENT')
+        checkedSearch.add(next.tool)
+        messages.push({
+          role: 'user',
+          content:
+            'Unverified document. Use the available operation before answering: ' +
+            JSON.stringify(next),
+        })
+        continue
+      }
       const missing = documents.pending()
       if (missing.length) {
         if (done || checkedInitial || !missing.some((p) => allowed(p.tool)))
@@ -555,6 +607,19 @@ export async function runAgent(
           content:
             'The requested document has not been opened. Select the target from these available titles before reporting its content or editing: ' +
             JSON.stringify(missing),
+        })
+        continue
+      }
+      if (replacement && !replacement.done && (!search || search.matches?.length === 1)) {
+        const fields = [...recordNames.keys()].filter(
+          (name) => name.startsWith(replacement.prefix) && allowed(name),
+        )
+        if (!fields.length || done || checkedReplacement) throw Error('LIVE_AGENT_REPLACE')
+        checkedReplacement = true
+        messages.push({
+          role: 'user',
+          content:
+            'No replacement has been applied. Select the matching field to apply the exact requested change.',
         })
         continue
       }
@@ -726,6 +791,9 @@ export async function runAgent(
         ...(hasInitial ? { initial } : {}),
         ...(stored.length ? { dataIntents: intents } : {}),
         ...(readingTarget ? { readingTarget } : {}),
+        ...(search?.matches
+          ? { documentSearch: { tool: search.name, query: search.query, matches: search.matches } }
+          : {}),
         ...(pendingForms.length ? { pendingForms } : {}),
         ...(dialogs.size ? { pendingDialogs } : {}),
       }
@@ -779,6 +847,8 @@ export async function runAgent(
         )
         if (ready.length === 1) pending.set(prefix, ready[0]!)
       }
+    replacement?.observe(tool, output, recordNames)
+    if (search) hint += '\n' + (search.observe(tool, output, rows) ?? '')
     const progress = onArrival(webPrefix.exec(tool)?.[0], output, initial, steps, goal)
     const remaining = progress.remaining
     if (progress.field && active.size === 1 && tools.every((t) => webPrefix.test(t.name))) {
