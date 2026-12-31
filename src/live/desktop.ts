@@ -3,8 +3,11 @@ import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
 import { isDeepStrictEqual as same } from 'node:util'
-import { hash, type DesktopSource } from './local.js'
+import { proposeTask, type Discovery, type TaskProposal } from './desktop-task-proposal.js'
+import { desktopSource, hash, jsonFile, taskExamples, type DesktopSource } from './local.js'
 import {
+  getDesktopSource,
+  type DesktopOptions,
   startApp,
   script,
   ensureDesktop as check,
@@ -68,7 +71,7 @@ function key(c: Spec) {
     (label.length <= 39 ? label : label.slice(0, 30) + '_' + digest(label).slice(0, 8))
   )
 }
-type Candidate = { name: string; title: string; control: Spec }
+export type Candidate = { name: string; title: string; control: Spec }
 export function inspect(view: DesktopView) {
   const candidates: Candidate[] = []
   const seen = new Set<string>()
@@ -256,11 +259,48 @@ export function desktopApproval(
   })
 }
 
+type Request = { task: Discovery; approval?: string }
+
+export async function createDesktop(
+  target: string,
+  o: DesktopOptions & { approveTask?: string; readOnly?: boolean },
+) {
+  const auto = o.approveTask !== undefined
+  const preview =
+    o.discoverTask !== undefined &&
+    o.approveVisible === undefined &&
+    !o.confirmEdit &&
+    !o.confirmTrials
+  if (!auto && !preview) return openDesktop(await getDesktopSource(target, o), undefined, o.only)
+  check(
+    o.discoverTask !== undefined &&
+      o.learnTask === undefined &&
+      !o.learnText &&
+      !o.discoverText &&
+      !o.allowControl?.length &&
+      !o.allowTool?.length &&
+      !o.only?.length &&
+      o.approveVisible === undefined &&
+      (!auto || (o.confirmEdit && o.confirmTrials && !o.readOnly)),
+    'TASK_SCOPE',
+  )
+  if (auto) check(/^[a-f0-9]{64}$/.test(o.approveTask!), 'TASK_APPROVAL')
+  const task = { ...taskExamples.parse(await jsonFile(o.discoverTask)), discover: true as const }
+  const source = await getDesktopSource(target, {
+    ...o,
+    discoverTask: undefined,
+    confirmEdit: false,
+    confirmTrials: false,
+  })
+  return openDesktop(source, undefined, undefined, { task, approval: o.approveTask })
+}
+
 export async function openDesktop(
   source: DesktopSource,
   expected?: Record<string, unknown>,
   scope?: string[],
-): Promise<LiveApp> {
+  request?: Request,
+): Promise<LiveApp & { source: DesktopSource; taskProposal?: TaskProposal | null }> {
   const bridge = await script(!!source.linux)
   const bridgeDigest = hash(bridge)
   if (expected) check(expected.bridgeDigest === bridgeDigest, 'CHANGED')
@@ -274,6 +314,30 @@ export async function openDesktop(
     const approval = desktopApproval(source, { bundle, initial, bridgeDigest, candidates })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
+    const task =
+      request?.task ??
+      (source.taskApproval && source.task && 'discover' in source.task ? source.task : undefined)
+    const proposal = task ? proposeTask(source, approval, candidates, task) : undefined
+    const taskApproval = request?.approval ?? source.taskApproval
+    if (taskApproval) {
+      check(proposal && proposal.approval === taskApproval, 'TASK_APPROVAL')
+      const selected = proposal.controls.map((c) => c.name).sort()
+      if (request) {
+        // Bind a new grant to this exact observation before any trial.
+        source = desktopSource.parse({
+          ...source,
+          task,
+          taskApproval,
+          approval,
+          selected,
+          trials: true,
+        })
+      } else
+        check(
+          same(selected, source.selected) && same(expected?.taskProposal, proposal),
+          'TASK_APPROVAL',
+        )
+    }
     const chosen = choose(source, start, candidates)
     const next = async () => {
       await host.close()
@@ -292,11 +356,13 @@ export async function openDesktop(
       approval,
       candidates,
       ...(start.menus ? { menus: start.menus } : {}),
+      ...(taskApproval ? { taskProposal: proposal } : {}),
     }
 
     if (source.learnText || source.discoverText || source.task) {
       const binding: TaskBinding = {
         start,
+        finish: proposal?.finish,
         actions: chosen.map((c) => c.name),
         next,
         close,
@@ -322,7 +388,7 @@ export async function openDesktop(
             },
             expected,
           )
-      return { ...app, identity: { ...identity, ...app.identity } }
+      return { ...app, source, identity: { ...identity, ...app.identity } }
     }
     let trials: Trial[] = []
     if (source.trials) {
@@ -437,6 +503,8 @@ export async function openDesktop(
       }
     }
     return {
+      source,
+      taskProposal: proposal,
       identity: { ...identity, trials },
       close,
       tools: [

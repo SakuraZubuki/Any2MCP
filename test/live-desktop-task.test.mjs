@@ -324,3 +324,82 @@ test('task discovery finds opaque keypad actions and uses only training digits',
   assert.equal((await app.tools[1].run({ alpha: '4', beta: '2' })).text, '-2')
   assert.deepEqual(b.log.at(-1), ['2', 'Y', '4', 'X'])
 })
+
+const multiply = {
+  name: 'multiply',
+  discover: true,
+  training: [
+    { input: { a: '2', b: '3' }, output: '6' },
+    { input: { a: '4', b: '2' }, output: '8' },
+  ],
+  heldOut: [{ input: { a: '3', b: '4' }, output: '12' }],
+}
+function calculator(labels = '0123456789*+=') {
+  const b = application()
+  b.start.controls = [...labels].map((label) => ({ kind: 'press', label, identifier: '' }))
+  b.actions = b.start.controls.map((c) => 'key_' + c.label)
+  b.render = ([a, op, c, end]) => (op === '*' && end ? [String(+a * +c)] : [])
+  return b
+}
+
+test('only a reviewed final key narrows ambiguous keypad paths and it cannot be a separator', async () => {
+  await assert.rejects(learnDesktopTask(calculator(), multiply), /TASK_AMBIGUOUS/)
+  for (const finish of ['key_2', 'unknown']) {
+    const b = calculator()
+    await assert.rejects(learnDesktopTask({ ...b, finish }, multiply), /TASK_SCOPE/)
+    assert.deepEqual(b.log, [[]])
+  }
+  const b = calculator()
+  b.finish = 'key_='
+  const app = await learnDesktopTask(b, multiply)
+  assert.equal(app.identity.task.search.attempts.length, 2)
+  for (const keys of b.log.filter((l) => l.length)) {
+    assert.equal(keys.at(-1), '=')
+    assert.equal(keys.filter((key) => key === '=').length, 1)
+  }
+  assert.equal((await app.tools[1].run({ a: '4', b: '4' })).text, '16')
+  const copy = calculator()
+  await assert.rejects(
+    learnDesktopTask({ ...copy, finish: 'key_+' }, multiply, app.identity),
+    /TASK_PROOF/,
+  )
+  assert.deepEqual(copy.log, [[]])
+})
+
+test('a task proposal seals examples, image, window and approved controls independently of training coverage', async () => {
+  const { proposeTask } = await import('../dist/live/desktop-task-proposal.js')
+  const { inspect } = await import('../dist/live/desktop.js')
+  const source = {
+    file: '/usr/bin/example',
+    digest: 'a'.repeat(64),
+    image: 'sha256:' + '1'.repeat(64),
+  }
+  const window = 'c'.repeat(64)
+  const candidates = inspect(calculator().start)
+  const proposal = proposeTask(source, window, candidates, multiply)
+  assert.deepEqual(
+    proposal.controls.map((c) => c.title),
+    ['2', '3', '4', '*', '='],
+  )
+  assert.equal(proposal.finish, proposal.controls.at(-1).name)
+  const changed = proposeTask(source, window, candidates, {
+    ...multiply,
+    heldOut: [{ input: { a: '7', b: '8' }, output: '56' }],
+  })
+  assert.deepEqual(changed.controls, proposal.controls)
+  assert.notEqual(changed.approval, proposal.approval)
+  for (const variant of [
+    proposeTask({ ...source, image: 'sha256:' + '2'.repeat(64) }, window, candidates, multiply),
+    proposeTask(source, 'd'.repeat(64), candidates, multiply),
+    proposeTask(source, window, candidates, { ...multiply, repeat: true }),
+    proposeTask(source, window, candidates, { ...multiply, name: 'renamed' }),
+  ])
+    assert.notEqual(variant.approval, proposal.approval)
+  for (const label of ['result', 'multiply']) {
+    const b = calculator()
+    b.start.controls.push({ kind: 'press', label, identifier: '' })
+    assert.equal(proposeTask(source, window, inspect(b.start), multiply), null)
+  }
+  for (const labels of ['0123456789*', '0123456789=', '012345678*='])
+    assert.equal(proposeTask(source, window, inspect(calculator(labels).start), multiply), null)
+})

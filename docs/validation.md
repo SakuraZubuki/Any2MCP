@@ -20,7 +20,7 @@ npm run verify
 | [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
 | [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
 
-[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。自动搜索另测 MATE 的干扰键、Pluma 的菜单组合、Gcolor3 的乱序字段与 Gucharmap 的字号调整。再用 Geany 验证模型思考期间窗口处于空闲状态、实际操作时从新实例开始的情形。Gcolor3、Gucharmap 和 Geany 的这三项测试需要含字符映射表的 `forms` 镜像。
+[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。手选控件后自动搜索另测 MATE 的干扰键、Pluma 的菜单组合和 Gcolor3 的乱序字段。`task proposal` 两项测试从[输入与期望结果](installation.md#只给输入和期望结果)推荐控件，覆盖 Galculator 乘法和 Gucharmap 字号调整。仅改留出样例也会使授权失效。再用 Geany 验证模型思考期间窗口处于空闲状态、实际操作时从新实例开始的情形。Gcolor3、Gucharmap 和 Geany 的这三项测试需要含字符映射表的 `forms` 镜像。
 
 ```sh
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
@@ -29,7 +29,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
   node --test test/live-linux-task.test.mjs
 ```
 
-[加法服务](desktop/desktop-live.md#从控件示范生成任务)与 Mousepad 的安装包实测中，Qwen3-4B 自主调用两项工具，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另一次独立任务中，模型在 Gcolor3 输入 `42`、`117`、`233`，回读 `#2a75e9`。这些样本依赖人工提供示范和预览授权。
+[加法服务](desktop/desktop-live.md#从控件示范生成任务)与 Mousepad 的安装包实测中，Qwen3-4B 自主调用两项工具，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另一次独立任务中，模型在 Gcolor3 输入 `42`、`117`、`233`，回读 `#2a75e9`。用推荐控件生成的服务也经过安装包实测。模型调用 Galculator 得到 `23 × 17 = 391`，又分别把两组三行英文交给 Geany 合并，原样传入 Pluma 改为标题大小写，回读 `North Lake Station` 和 `Evening River Walk`。这些样本依赖人工提供示范和预览授权。
 
 按[升级示例](desktop/desktop-live.md#复验新版编辑器)构建第二个镜像后，在 Linux 测试命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`。[复验测试](../test/live-linux-review.test.mjs)核对 Mousepad 更名菜单被排除、重新批准后实测试用、旧目录和缩小后的权限。
 

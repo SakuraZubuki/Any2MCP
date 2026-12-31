@@ -10,6 +10,7 @@ import type { LiveApp } from './types.js'
 export type TaskBinding = {
   start: DesktopView
   actions: string[]
+  finish?: string
   next: () => Promise<DesktopView>
   close: () => Promise<void>
   read: () => Promise<DesktopView>
@@ -60,7 +61,7 @@ function tracePlan(controls: Controls, lesson: DesktopLesson) {
   return { plan, training }
 }
 
-function validate(lesson: DesktopTask) {
+export function validateTaskExamples(lesson: DesktopTask) {
   const { training, heldOut } = lesson
   const keys = Object.keys(training[0]!.input).sort()
   const vectors = [...training, ...heldOut].map(({ input }) => {
@@ -140,7 +141,7 @@ export async function learnDesktopTask(
   expected?: Record<string, unknown>,
 ): Promise<LiveApp> {
   const controls = approved(b)
-  const relation = validate(lesson)
+  const relation = validateTaskExamples(lesson)
   const initial = stamp(b.start)
   const name = 'desktop_task_' + lesson.name
   // The window used for catalog inspection can sit idle while a client
@@ -213,6 +214,7 @@ export async function learnDesktopTask(
           }
         },
         expected,
+        b.finish,
       )
   const plan = trace?.plan ?? found!.winner.plan
   const { inputSchema, prepare } = compile(controls, plan, relation)

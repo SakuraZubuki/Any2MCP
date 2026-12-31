@@ -316,7 +316,11 @@ export function liveCommands(program: Command) {
         )
         .option(
           '--discover-task <json>',
-          'infer steps from inputs and expected outputs alone. Repeatedly recombines approved controls and may try any input in any selected field. Use only disposable sessions',
+          'preview suggested controls from examples or try combinations of approved controls in disposable sessions. Trials may put any input in any selected field',
+        )
+        .option(
+          '--approve-task <digest>',
+          'approve the reviewed --discover-task proposal, including its controls and final button. Requires --confirm-edit and --confirm-trials',
         )
         .option(
           '--learn-task <json>',

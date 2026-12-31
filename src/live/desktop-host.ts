@@ -21,7 +21,7 @@ import {
 } from './local.js'
 import { parseJson } from '../strict-json.js'
 
-type Options = {
+export type DesktopOptions = {
   linuxImage?: string
   confirmEdit?: boolean
   allowControl?: string[]
@@ -85,7 +85,7 @@ async function fingerprint(file: string) {
   )
   return hash(JSON.stringify(entries))
 }
-export async function getDesktopSource(target: string, options: Options) {
+export async function getDesktopSource(target: string, options: DesktopOptions) {
   const labels = options.allowControl ?? []
   const whole = options.approveVisible !== undefined
   const selected = options.allowTool ?? []

@@ -120,18 +120,25 @@ CLI=./node_modules/.bin/any2mcp
 }
 ```
 
-先用 `"$CLI" live-desktop /usr/bin/gucharmap --menu View --confirm-open --out size-view` 预览。在 `size-view/report.json` 里核对字号框、放大、缩小三个控件，将本次 `identity.approval` 赋给 `APPROVAL`。镜像模式使用 Dockerfile 的 `forms` 阶段，两次命令都加 `--linux-image "$IMAGE"`。
+先只读预览。镜像模式使用 Dockerfile 的 `forms` 阶段，两次命令都加 `--linux-image "$IMAGE"`。
+
+```sh
+"$CLI" live-desktop /usr/bin/gucharmap --menu View --confirm-open \
+  --discover-task size.json --out size-view
+```
+
+在 `size-view/report.json` 核对 `taskProposal.controls`。这里应只有 `Font Size` 和 `View › Zoom In`，每项附有推荐理由。将 `taskProposal.approval` 赋给 `TASK_APPROVAL`。它绑定当前窗口、应用版本、镜像、全部示范及控件分工。留出答案不参与推荐。预览服务只公开 `desktop_read`，预览目录不保存示范原文。
 
 ```sh
 "$CLI" live-desktop /usr/bin/gucharmap --menu View --confirm-open --confirm-edit \
-  --confirm-trials --approve-visible "$APPROVAL" --discover-task size.json --out size \
-  --allow-tool desktop_menu_view_zoom_out --allow-tool desktop_set_font_size \
-  --allow-tool desktop_menu_view_zoom_in
+  --confirm-trials --approve-task "$TASK_APPROVAL" --discover-task size.json --out size
 ```
+
+若 `taskProposal` 为空或推荐不合适，改用 `--approve-visible "$APPROVAL"` 配合逐项 `--allow-tool`，其中 `APPROVAL` 取 `identity.approval`。两种授权方式不能混用。正式生成时，示范保存在本地服务目录。
 
 核对 `size/report.json` 的 `identity.task.search` 和 `plan`。预期只需设置字号并放大一次。连接 `size/mcp.json`，用 `{"points":"32"}` 调用 `desktop_task_preview_size` 应读到 `38.0`。客户端只拿到核验过的任务和读取工具。`live-agent` 发现模型再次请求同一个任务的最近一组参数时，会先独立回读。若结果仍一致，跳过重复操作，在 `session.json` 中记录 `skippedTaskRepeats` 次数。结果不同则停止。直接通过 MCP 调用不合并请求。
 
-- 有输入框时，按参数名排序，尝试分配到不同字段并追加零至两个按钮或菜单动作。纯数字键盘用训练中出现的数字，多个参数需要能推断出唯一整数关系来确定输入顺序，运算键和结束键通过试验选择。
+- 有输入框时，按参数名排序，尝试分配到不同字段并追加零至两个按钮或菜单动作。纯数字键盘用训练中出现的数字，多个参数需要能推断出唯一整数关系来确定输入顺序，推荐清单中的 `finish` 只能作为最后一步。手选时不指定末键，所有获准运算键均参与试验。
 - 搜索最多考察 36 个方案、60 轮训练试验、384 次控件操作。只有唯一的最短方案和唯一结果位置才能进入重复试验与留出验证。遇到歧义、超出搜索范围或无法稳定复现时不发布。可缩小授权范围、补充训练数据或改用 `--learn-task` 提供明确步骤。
 
 ### 升级后复验编辑器

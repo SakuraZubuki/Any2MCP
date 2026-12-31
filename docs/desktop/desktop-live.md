@@ -29,9 +29,9 @@ npm run connect -- /usr/bin/mate-calc --linux-image "$IMG" --learn-task add.json
 
 输入 `OPEN`，只选 0 到 9、`add` 和 `result` 对应的编号。核对示范和执行范围，输入 `TRIAL`。在生成的服务中，模型可以直接用两个字符串参数调用 `desktop_task_add`。换成 Galculator 时，将目标改为 `/usr/bin/galculator`，并将示范步骤和选中控件里的 `add`、`result` 换成 `+`、`=`。加号可能不改变显示，系统只把它作为已验证序列的一步，绝不自动重按。
 
-只知道答案时，删除 `add.json` 每条训练记录里的 `steps`，将上面的 `--learn-task` 换成 `--discover-task`。在 MATE 中还可授权 `subtract` 检查能否排除干扰项。程序将反复试用选中的控件，可能向任意获准字段填写任意参数。只授权可安全重复的动作。其他软件的接入示例见[字号调整](../installation.md#只给输入和期望结果)。
+只知道答案时，删除 `add.json` 每条训练记录里的 `steps`，将上面的 `--learn-task` 换成 `--discover-task`。若有建议，输入 `AUTO` 后核对控件、理由和结束键，再输入 `TRIAL` 试用。也可以手选编号，例如在 MATE 中额外授权 `subtract` 测试干扰项。程序将反复试用选中的控件，可能向任意获准字段填写任意参数。只授权可安全重复的动作。其他软件的接入示例见[字号调整](../installation.md#只给输入和期望结果)。
 
-[搜索器](../../src/live/desktop-task-search.ts)按步骤数递增试验，比较每条路径在各组训练中符合预期的读数位置。`identity.task.search.attempts` 保存各步视图摘要及匹配位置，`selected` 指向唯一获选路径。重连时复核搜索记录，不再执行淘汰的方案。Galculator 可能在按下一运算符时就显示上一项的结果，多条同长路径都通过时会报 `DESKTOP_TASK_AMBIGUOUS`。此时可改用明确的按键示范。
+[搜索器](../../src/live/desktop-task-search.ts)按步骤数递增试验，比较每条路径在各组训练中符合预期的读数位置。`identity.task.search.attempts` 保存各步视图摘要及匹配位置，`selected` 指向唯一获选路径。重连时复核搜索记录，不再执行淘汰的方案。Galculator 在按下一运算符时就可能显示结果。确认推荐中的 `=` 为结束键后，搜索只尝试以该键结束的路径。手选模式若多条同长路径都通过，仍报 `DESKTOP_TASK_AMBIGUOUS`，可改用明确的按键示范。
 
 [步骤推断](../../src/live/desktop-trace.ts)只使用获准的控件和训练记录。`report.json` 的 `identity.task` 包含参数绑定、唯一读数位置和双轮视图摘要。[整数校验](../../src/live/desktop-relation.ts)独立检查真实结果。其他操作可显式允许[重复验证](../installation.md#从示范学习桌面任务)，例如在 Pluma 中设置 `Document`、全选、执行 Title Case，或在 Gcolor3 中输入三个颜色分量。示范以明文保存。每次执行另开实例，只授权可安全重复的操作。
 

@@ -121,7 +121,9 @@ export const desktopSource = z
     discoverText: z.literal(true).optional(),
     retainedFrom: digest.optional(),
     task: desktopTask.optional(),
+    taskApproval: digest.optional(),
   })
+  .refine((s) => !s.taskApproval || (s.task && 'discover' in s.task))
   .refine(
     (s) =>
       (!s.linux && !s.image) ||

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import {
   copyFile,
   mkdir,
@@ -17,7 +18,7 @@ import { tmpdir } from 'node:os'
 // Isolate the interactive wrapper. No application, model or GUI is needed.
 const approval = 'a'.repeat(64)
 const edit = ['--confirm-edit', '--approve-visible', approval]
-async function desktopPreview(t, override = {}) {
+async function desktopPreview(t, override = {}, proposalOptions = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'any2mcp-connect-window-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const installed = join(dir, 'node_modules/any2mcp/dist')
@@ -56,17 +57,23 @@ async function desktopPreview(t, override = {}) {
       ? ['desktop_uppercase','desktop_lowercase'].map(name=>({name,plan:[],resource:'live://session/export/txt'}))
       : undefined
     const actions = ['desktop_read']
-    const task = args.includes('--learn-task') || args.includes('--discover-task')
+    const editing = args.includes('--confirm-edit')
+    if (editing) fs.mkdirSync(args[4], { recursive: true })
+    const { proposal, published = proposal, windowApproval = '${approval}' } = ${JSON.stringify(proposalOptions)}
+    const auto = args.includes('--approve-task')
+    const task = editing && (args.includes('--learn-task') || args.includes('--discover-task'))
       ? {name:'desktop_task_quote'} : undefined
-    if (args.includes('--discover-task')) Object.assign(task, {
+    if (task && args.includes('--discover-task')) Object.assign(task, {
       search:{attempts:[{},{}]}, verification:{repeat:true},
-      plan:{steps:[{kind:'fixed',tool:args[args.indexOf('--allow-tool')+1]}]}
+      plan:{steps:[{kind:'fixed',tool:auto ? proposal.controls[0].name : args[args.indexOf('--allow-tool')+1]}]}
     })
     if (task) actions.push(task.name)
     if (textOperation) actions.push('desktop_uppercase')
     if (textOperations) actions.push(...textOperations.map(o=>o.name))
-    console.log(JSON.stringify({pin:'${approval}', edit:args.includes('--confirm-edit'),
-      actions,identity:{approval:'${approval}',candidates,menus,image,task,textOperation,textOperations,
+    console.log(JSON.stringify({pin:'${approval}', edit:editing,
+      taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
+      actions,identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
+        taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
   )
   return async (input, flags, target = 'Board.app') => {
@@ -89,7 +96,8 @@ async function desktopPreview(t, override = {}) {
       if (target.startsWith('/usr/bin/')) assert.equal(args[1], target)
       assert.deepEqual(args.slice(2, 4), ['--confirm-open', '--out'])
     }
-    return { ...result, agent, grants: calls.map((args) => args.slice(5)) }
+    const published = calls.length > 1 && existsSync(calls[1][4])
+    return { ...result, agent, grants: calls.map((args) => args.slice(5)), published }
   }
 }
 
@@ -515,6 +523,7 @@ for (const mode of taskModes) {
   test('connect desktop grants ' + mode + ' only after TRIAL, even without a menu', async (t) => {
     const run = await desktopPreview(t)
     const task = [mode, '报价 示范.json']
+    const preview = mode === '--discover-task' ? task : []
     const other = taskModes.find((flag) => flag !== mode)
     for (const [target, flags] of [
       ['index.html', task],
@@ -531,14 +540,14 @@ for (const mode of taskModes) {
     for (const answer of ['', 'TEST', 'trial']) {
       const denied = await run('OPEN\n1\n' + answer + '\n', task)
       assert.equal(denied.status, 0, denied.stderr)
-      assert.deepEqual(denied.grants, [[]])
+      assert.deepEqual(denied.grants, [preview])
       assert.match(denied.stdout, /输入 TRIAL/)
       assert.doesNotMatch(denied.stdout, /desktop_task_quote|live:\/\/session/)
     }
     const learned = await run('OPEN\n2\nTRIAL\n试算\n', task)
     assert.equal(learned.status, 0, learned.stderr)
     assert.deepEqual(learned.grants, [
-      [],
+      preview,
       [...edit, '--allow-tool', 'desktop_press_south', '--confirm-trials', ...task],
     ])
     const notice = learned.stdout.split('输入 TRIAL')[0]
@@ -576,16 +585,17 @@ test('connect desktop restricts task trials to 16 distinct supported controls', 
   for (const mode of taskModes) {
     const task = [mode, 'task.json']
     const flags = [...preview, ...task]
+    const initial = mode === '--discover-task' ? flags : preview
     for (const selection of ['1 1', '18', '19', [...order, 17].join(' ')]) {
       const invalid = await run('OPEN\n' + selection + '\nTRIAL\n', flags, target)
       assert.notEqual(invalid.status, 0)
-      assert.deepEqual(invalid.grants, [preview])
+      assert.deepEqual(invalid.grants, [initial])
       assert.doesNotMatch(invalid.stdout, /输入 TRIAL/)
     }
     const ok = await run('OPEN\n' + order.join(' ') + '\nTRIAL\n\n', flags, target)
     assert.equal(ok.status, 0, ok.stderr)
     assert.deepEqual(ok.grants, [
-      preview,
+      initial,
       [
         ...preview,
         ...edit,
@@ -594,6 +604,135 @@ test('connect desktop restricts task trials to 16 distinct supported controls', 
         ...task,
       ],
     ])
+  }
+})
+
+const discover = ['--discover-task', '输入 输出.json']
+const north = { name: 'desktop_press_north', title: 'North › Reset', reason: 'training-digit' }
+const south = { name: 'desktop_press_south', title: 'South › Reset', reason: '确认键' }
+const suggestion = { approval: 'b'.repeat(64), controls: [north, south], finish: south.name }
+
+test('connect desktop previews the lesson locally and requires AUTO followed by TRIAL', async (t) => {
+  const run = await desktopPreview(t, {}, { proposal: suggestion })
+  const flags = [...image, ...discover]
+  const target = '/usr/bin/Board'
+  const abort = await run('\n', flags, target)
+  assert.deepEqual(abort.grants, [])
+  const beforeOpen = abort.stdout.split('输入 OPEN')[0]
+  assert.match(beforeOpen, /本机读取示范文件.*输入 输出.json/)
+  assert.match(beforeOpen, /不会将示范发送给应用.*不会写入只读服务/)
+  for (const input of ['OPEN\n\n\n', 'OPEN\nAUTO\n\n', 'OPEN\nAUTO\nTEST\n']) {
+    const stopped = await run(input, flags, target)
+    assert.equal(stopped.status, 0, stopped.stderr)
+    assert.deepEqual(stopped.grants, [flags])
+    assert.doesNotMatch(stopped.stdout, /desktop_task_quote|live:\/\/session/)
+  }
+  const result = await run('OPEN\nAUTO\nTRIAL\n试算\n', flags, target)
+  assert.equal(result.status, 0, result.stderr)
+  const notice = result.stdout.split('输入 TRIAL')[0]
+  assert.match(notice, /输入 AUTO/)
+  assert.match(notice, /North › Reset.*desktop_press_north.*训练输入中用到的数字/)
+  assert.match(notice, /South › Reset.*desktop_press_south.*确认键/)
+  assert.match(notice, /仅可用于最后一步.*South › Reset/)
+  assert.match(notice, /反复重组.*任意输入参数.*任意选中字段/)
+  assert.deepEqual(result.grants, [
+    flags,
+    [
+      ...image,
+      '--confirm-edit',
+      '--approve-task',
+      suggestion.approval,
+      '--confirm-trials',
+      ...discover,
+    ],
+  ])
+  assert.ok(result.published)
+  assert.ok(!result.agent.includes('--approve-task') && !result.agent.includes('--discover-task'))
+
+  const manual = await run('OPEN\n1\nTRIAL\n\n', discover)
+  assert.equal(manual.status, 0, manual.stderr)
+  assert.deepEqual(manual.grants, [
+    discover,
+    [...edit, '--allow-tool', north.name, '--confirm-trials', ...discover],
+  ])
+  assert.doesNotMatch(manual.stdout, /仅可用于最后一步/)
+})
+
+test('connect desktop allows manual discovery without suggestions and escapes proposal text', async (t) => {
+  const none = await desktopPreview(t, {}, { proposal: null })
+  const invalid = await none('OPEN\nAUTO\nTRIAL\n', discover)
+  assert.notEqual(invalid.status, 0)
+  assert.deepEqual(invalid.grants, [discover])
+  assert.doesNotMatch(invalid.stdout, /输入 AUTO|输入 TRIAL/)
+  const manual = await none('OPEN\n1\nTRIAL\n\n', discover)
+  assert.equal(manual.status, 0, manual.stderr)
+  assert.ok(manual.grants[1].includes('--approve-visible'))
+  const proposal = {
+    approval: suggestion.approval,
+    controls: [{ ...north, reason: '提示\n\u001b[31m\u202e\u2028' }],
+  }
+  const run = await desktopPreview(t, {}, { proposal })
+  const result = await run('OPEN\nAUTO\nTRIAL\n\n', discover)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /本建议没有限定末键/)
+  assert.match(result.stdout, /提示\\n\\u001b/)
+  assert.doesNotMatch(result.stdout, /[\u001b\u202e\u2028]/)
+})
+
+test('connect desktop rejects invalid proposals before displaying reasons or granting trials', async (t) => {
+  const controls = Array.from({ length: 17 }, (_, i) => ({
+    name: 'desktop_press_item_' + i,
+    title: 'Key ' + i,
+    reason: '数字键',
+  }))
+  const candidates = controls.map((c) => ({ ...c, control: { kind: 'press', label: c.title } }))
+  for (const [change, override = {}] of [
+    [{ approval: 'A'.repeat(64) }],
+    [{ approval }],
+    [{ controls: [] }],
+    [{ controls }, { candidates }],
+    [{ controls: [north, north] }],
+    [{ controls: [{ ...north, title: south.title }, south] }],
+    [{ controls: [{ ...north, name: 'desktop_press_missing' }, south] }],
+    [{ controls: [{ ...north, reason: '' }, south] }],
+    [{ finish: 'desktop_press_missing' }],
+    [{ controls: [north] }],
+    [
+      { controls: [south] },
+      { candidates: [{ ...south, control: { kind: 'text', label: 'Reset', groups: ['South'] } }] },
+    ],
+    [
+      { controls: [south] },
+      { candidates: [{ ...south, control: { kind: 'press', label: 'Reset', groups: ['North'] } }] },
+    ],
+    [
+      { controls: [south] },
+      {
+        candidates: [{ ...south, control: { kind: 'press', label: ['Reset'], groups: ['South'] } }],
+      },
+    ],
+  ]) {
+    const run = await desktopPreview(t, override, { proposal: { ...suggestion, ...change } })
+    const invalid = await run('OPEN\nAUTO\nTRIAL\n', discover)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [discover])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL|数字键|确认键/)
+  }
+})
+
+test('connect desktop removes AUTO services when either approval changes', async (t) => {
+  for (const mismatch of [
+    { windowApproval: 'c'.repeat(64) },
+    { published: null },
+    { published: { approval: 'd'.repeat(64) } },
+  ]) {
+    const run = await desktopPreview(t, {}, { proposal: suggestion, ...mismatch })
+    const drift = await run('OPEN\nAUTO\nTRIAL\n试算\n', discover)
+    assert.notEqual(drift.status, 0)
+    assert.equal(drift.grants.length, 2)
+    assert.equal(drift.published, false)
+    assert.match(drift.stderr, /已撤下/)
+    assert.deepEqual(drift.agent, [])
   }
 })
 

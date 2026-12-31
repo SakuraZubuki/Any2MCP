@@ -16,7 +16,8 @@ import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
 import { priorPaths, retestEditors } from './desktop-review.js'
 import { compareNative } from './native-review.js'
-import { openDesktop, getDesktopSource } from './desktop.js'
+import type { TaskProposal } from './desktop-task-proposal.js'
+import { createDesktop, openDesktop, getDesktopSource } from './desktop.js'
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
@@ -36,6 +37,7 @@ type Create = Grant & {
   menus?: boolean
   menu?: string[]
   approveVisible?: string
+  approveTask?: string
   confirmTrials?: boolean
   learnTask?: string
   discoverTask?: string
@@ -171,7 +173,10 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
-  if ((o.discoverTask !== undefined || o.learnTask !== undefined) && family !== 'desktop')
+  if (
+    (o.approveTask !== undefined || o.discoverTask !== undefined || o.learnTask !== undefined) &&
+    family !== 'desktop'
+  )
     throw Error('DESKTOP_TASK_SCOPE')
   if ((o.learnText || o.discoverText) && family !== 'desktop') throw Error('DESKTOP_TEXT_SCOPE')
   if (o.linuxImage !== undefined && family !== 'desktop') throw Error('DESKTOP_IMAGE')
@@ -185,14 +190,20 @@ export async function createLive(
     throw new Error('LIVE_STORE_TARGET')
   if (family !== 'explore' && o.page?.length) throw new Error('LIVE_PAGES')
   const dest = await destination(o.out)
-  const s =
-    family === 'native'
-      ? await getNativeSource(target, o)
-      : family === 'desktop'
-        ? await getDesktopSource(target, o)
-        : await getSource(family, target, o.asset, o.page)
   const visible = family !== 'code' && !!o.visible
-  const app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
+  let s: Source, app: LiveApp, proposal: TaskProposal | null | undefined
+  if (family === 'desktop') {
+    const desktop = await createDesktop(target, o)
+    s = desktop.source
+    proposal = desktop.taskProposal
+    app = desktop
+  } else {
+    s =
+      family === 'native'
+        ? await getNativeSource(target, o)
+        : await getSource(family, target, o.asset, o.page)
+    app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
+  }
   let m: Manifest
   try {
     const discovered = describe(app)
@@ -223,10 +234,16 @@ export async function createLive(
   } finally {
     await app.close()
   }
-  return publishLive(family, dest, m, o)
+  return publishLive(family, dest, m, o, proposal)
 }
 
-async function publishLive(family: string, dest: string, m: Manifest, o: Grant) {
+async function publishLive(
+  family: string,
+  dest: string,
+  m: Manifest,
+  o: Grant,
+  proposal?: TaskProposal | null,
+) {
   const s = m.source
   const pin = seal(m)
   await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
@@ -254,6 +271,7 @@ async function publishLive(family: string, dest: string, m: Manifest, o: Grant) 
       edit: m.edit,
       ...(m.storeId ? { store: true } : {}),
       identity: m.identity,
+      ...(proposal !== undefined ? { taskProposal: proposal } : {}),
     }
     await save(join(temp, 'report.json'), report)
     // Verify the artifact over stdio before publication. Never execute a
@@ -287,6 +305,7 @@ const priorNative = manifest.safeExtend({
     '0.40.0',
     '0.41.0',
     '0.42.0',
+    '0.43.0',
     VERSION,
   ]),
 })
@@ -374,7 +393,7 @@ export async function reviewNative(
 }
 
 const priorEditor = manifest.safeExtend({
-  engine: z.enum(['0.39.0', '0.40.0', '0.41.0', '0.42.0', VERSION]),
+  engine: z.enum(['0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', VERSION]),
 })
 
 export async function reviewDesktop(

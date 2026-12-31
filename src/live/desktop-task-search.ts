@@ -40,13 +40,25 @@ function operands(r: Relation): string[] {
   return 'arg' in r ? [r.arg] : [...operands(r.left), ...operands(r.right)]
 }
 
-// The integer relation determines a canonical operand order only. No operation
-// caption, expected answer or application identifier supplies a button binding.
-function* candidates(controls: Control[], rows: Example[], relation?: Relation): Generator<Plan> {
+// The relation fixes operand order. Only an explicitly reviewed proposal
+// may constrain the last button. All other command positions are searched.
+function* candidates(
+  controls: Control[],
+  rows: Example[],
+  relation?: Relation,
+  finish?: string,
+): Generator<Plan> {
   const fields = controls.filter((c) => ['range', 'text', 'multiline'].includes(c.kind))
   const presses = controls.filter((c) => c.kind === 'press' || c.kind === 'menu')
   check(fields.length + presses.length === controls.length, 'TASK_SCOPE')
   const names = Object.keys(rows[0]!.input).sort()
+  if (finish !== undefined)
+    check(
+      !fields.length &&
+        relation &&
+        presses.some((c) => c.name === finish && c.kind === 'press' && !/^[0-9]$/.test(c.label)),
+      'TASK_SCOPE',
+    )
   if (fields.length) {
     check(fields.length >= names.length, 'TASK_FIELDS')
     for (let n = 0; n <= 2; n++)
@@ -56,7 +68,7 @@ function* candidates(controls: Control[], rows: Example[], relation?: Relation):
     return
   }
   const keys = presses.filter((c) => c.kind === 'press' && /^[0-9]$/.test(c.label))
-  const commands = presses.filter((c) => !keys.includes(c))
+  const commands = presses.filter((c) => !keys.includes(c) && c.name !== finish)
   const order = relation ? operands(relation) : names
   const digits: Record<string, string> = {}
   check(order.length === 1 || relation, 'TASK_ORDER')
@@ -70,6 +82,16 @@ function* candidates(controls: Control[], rows: Example[], relation?: Relation):
         digits[digit] = matches[0]!.name
       }
     }
+  if (finish !== undefined) {
+    for (const ops of sequence(commands, order.length - 1)) {
+      const steps: Step[] = []
+      for (const [i, input] of order.entries()) {
+        steps.push({ kind: 'keys', input }, ops[i] ?? { kind: 'fixed', tool: finish })
+      }
+      yield { steps, digits }
+    }
+    return
+  }
   // One separator between runs of digits, and optionally a final action.
   // Single-field tasks may use a second action (e.g. a unary transformation).
   for (let n = order.length - 1; n <= Math.max(2, order.length); n++) {
@@ -122,6 +144,7 @@ export async function findTask(
   initial: string,
   prepare: (plan: Plan) => Test[] | undefined,
   expected?: Record<string, unknown>,
+  finish?: string,
 ) {
   const saved =
     expected &&
@@ -140,7 +163,7 @@ export async function findTask(
   let winner: Attempt | undefined
   let trials = 0,
     actions = 0
-  for (const level of layers(candidates(controls, rows, relation))) {
+  for (const level of layers(candidates(controls, rows, relation, finish))) {
     for (const plan of level) {
       const tests = prepare(plan)
       if (!tests) continue

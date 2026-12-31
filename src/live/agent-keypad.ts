@@ -24,6 +24,10 @@ const operators = new Map<string, string>([
   ['result', '='],
 ])
 
+export function operatorForLabel(label: string) {
+  return operators.get(label.trim().toLowerCase())
+}
+
 // A narrow independent check for an unambiguous literal calculation on a
 // numeric keypad. This never creates actions, presses keys or supplies an
 // answer. It can veto a malformed input before it is sent to an application.
@@ -36,7 +40,7 @@ export function keypadCheck(goal: string, initial: Record<string, ObjectValue>) 
   if (!parts) return
   const left = parts[1]!,
     right = parts[3]!,
-    op = operators.get(parts[2]!.trim().toLowerCase())!
+    op = operatorForLabel(parts[2]!)!
   const a = Number(left),
     b = Number(right)
   const reference = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : a / b

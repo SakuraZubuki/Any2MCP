@@ -62,7 +62,11 @@ async function prompt(s) {
   const line = await lines.next()
   return line.done ? '' : line.value.trim()
 }
-const pretty = (s) => JSON.stringify(s).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '�')
+const pretty = (s) =>
+  JSON.stringify(s).replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (c) => '\\u{' + c.codePointAt(0).toString(16) + '}',
+  )
 const cli = installed ? resolve('node_modules/any2mcp/dist/cli.js') : local('../../dist/cli.js')
 function request(...args) {
   return JSON.parse(
@@ -130,7 +134,63 @@ function checkLinuxProgram(input, target) {
   }
 }
 
-async function chooseControls({ approval, candidates, menus: roots }, linux) {
+const taskKinds = ['press', 'menu', 'text', 'multiline', 'range']
+const digest = (s) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
+
+const reasons = new Map([
+  ['training-digit', '训练输入中用到的数字'],
+  ['integer-operation', '训练样例对应的整数运算'],
+  ['finish', '显示计算结果的按键'],
+  ['input-label', '控件标签匹配输入参数'],
+  ['input-domain', '输入类型和范围与示范相符'],
+  ['select-text', '选择待处理文本'],
+  ['task-phrase', '动作名称匹配任务名'],
+  ['numeric-direction', '调整方向与训练样例相符'],
+  ['form-action', '表单的计算或预览动作'],
+])
+function checkProposal(proposal, { approval, candidates }) {
+  if (!discoverTask || proposal == null) return
+  function invalid() {
+    throw Error('建议控件与只读预览不符，已停止。请重新预览。')
+  }
+  const { controls, finish } = proposal
+  if (
+    !digest(approval) ||
+    !digest(proposal.approval) ||
+    proposal.approval === approval ||
+    !Array.isArray(controls) ||
+    controls.length < 1 ||
+    controls.length > 16
+  )
+    invalid()
+  const chosen = controls.map((item) => {
+    const candidate = candidates.find((c) => c.name === item?.name)
+    if (!candidate) invalid()
+    const { kind, groups = [], label } = candidate.control
+    if (
+      !/^desktop_[a-z0-9_]{1,55}$/.test(item.name) ||
+      item.name === 'desktop_read' ||
+      !taskKinds.includes(kind) ||
+      !Array.isArray(groups) ||
+      ![...groups, label].every((s) => typeof s === 'string' && s.trim()) ||
+      typeof item.title !== 'string' ||
+      item.title !== candidate.title ||
+      item.title !== [...groups, label].join(' › ') ||
+      typeof item.reason !== 'string' ||
+      !item.reason.trim() ||
+      item.reason.length > 256
+    )
+      invalid()
+    return candidate
+  })
+  if (!unique(chosen.map((c) => c.name))) invalid()
+  const last = chosen.find((c) => c.name === finish)
+  if (finish !== undefined && last?.control.kind !== 'press') invalid()
+  return { approval: proposal.approval, chosen, controls, last }
+}
+
+async function chooseControls({ identity, taskProposal }, linux) {
+  const { approval, candidates, menus: roots } = identity
   if (
     (menus || menu.length) &&
     (!Array.isArray(roots) || !unique(roots) || menu.some((s) => !roots.includes(s)))
@@ -147,16 +207,17 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     if (!menu.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
       throw Error('菜单项目与授权路径不符。')
   }
+  const proposal = checkProposal(taskProposal, identity)
   if (roots) {
     console.log('可用顶层菜单', pretty(roots))
     if (roots.length && !menu.length) console.log('可用 --menu <名称> 重新预览指定菜单的项目。')
   }
-  if (!candidates.length) return []
+  if (!candidates.length) return { scope: [] }
   candidates.forEach(({ title, control, name }, i) =>
     console.log(
       i + 1,
       pretty(title || control.label),
-      control.kind,
+      /^[a-z]+$/.test(control.kind) ? control.kind : pretty(control.kind),
       ...(task ? [pretty(name)] : []),
     ),
   )
@@ -185,20 +246,22 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
     if (linux) console.log('试验按输入的编号顺序执行。前一个动作可能改变后续控件的状态。')
   }
-  const selection = await prompt(instruction + '，用空格隔开。直接回车仅供读取。')
-  if (!selection) return []
+  const suggest = proposal ? '也可输入 AUTO 查看建议后再确认。' : ''
+  const selection = await prompt(instruction + '，用空格隔开。' + suggest + '直接回车仅供读取。')
+  if (!selection) return { scope: [] }
+  const auto = selection === 'AUTO' ? proposal : undefined
   const numbers = selection.split(/[\s,，]+/)
-  const chosen = [...new Set(numbers)].map((n) => {
-    const item = candidates[Number(n) - 1]
-    if (!/^[1-9][0-9]?$/.test(n) || !item?.name) throw Error('控件编号无效。只读预览已保留。')
-    return item
-  })
+  const chosen =
+    auto?.chosen ??
+    [...new Set(numbers)].map((n) => {
+      const item = candidates[Number(n) - 1]
+      if (!/^[1-9][0-9]?$/.test(n) || !item?.name) throw Error('控件编号无效。只读预览已保留。')
+      return item
+    })
   if (task) {
     if (
-      chosen.length !== numbers.length ||
-      chosen.some(
-        ({ control }) => !['press', 'menu', 'text', 'multiline', 'range'].includes(control.kind),
-      )
+      (!auto && chosen.length !== numbers.length) ||
+      chosen.some(({ control }) => !taskKinds.includes(control.kind))
     )
       throw Error('请按提示选择不重复的任务控件。只读预览已保留。')
   } else if (textFlag) {
@@ -215,12 +278,26 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     )
       throw Error('请按提示选择一个空白多行编辑器和不重复的菜单命令。只读预览已保留。')
   }
-  if (!approval) throw Error('缺少窗口预览摘要。只读预览已保留。')
-  const scope = ['--confirm-edit', '--approve-visible', approval]
-  for (const item of chosen) scope.push('--allow-tool', item.name)
+  if (!digest(approval)) throw Error('缺少窗口预览摘要。只读预览已保留。')
+  const scope = auto
+    ? ['--confirm-edit', '--approve-task', auto.approval]
+    : [
+        '--confirm-edit',
+        '--approve-visible',
+        approval,
+        ...chosen.flatMap((c) => ['--allow-tool', c.name]),
+      ]
   if (task || linux || chosen.some(({ control }) => control.kind === 'menu')) {
     if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
     if (task) {
+      if (auto) {
+        console.log('建议控件及理由，请逐项核对')
+        for (const { title, name, reason } of auto.controls)
+          console.log('·', pretty(title), pretty(name), pretty(reasons.get(reason) ?? reason))
+        if (auto.last)
+          console.log('仅可用于最后一步的按键', pretty(auto.last.title), pretty(auto.last.name))
+        else console.log('本建议没有限定末键。')
+      }
       console.log('请仅使用非敏感的合成数据。示范和留出样本会以明文保存在服务目录。')
       if (discoverTask) {
         console.log('程序会反复重组所有选中控件，可能把任意输入参数填入任意选中字段。')
@@ -251,7 +328,7 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     if (textFlag) scope.push(textFlag)
     if (task) scope.push(taskFlag, taskFile)
   }
-  return scope
+  return { scope, taskApproval: auto?.approval }
 }
 
 async function run() {
@@ -313,6 +390,10 @@ async function run() {
     if (asset.length) console.log('允许载入的资源', pretty(asset))
     if (menu.length) console.log('允许读取项目的菜单', pretty(menu))
     else if (menus) console.log('只列出顶层菜单名称，不展开菜单。')
+    if (discoverTask) {
+      console.log('只读预览将在本机读取示范文件', pretty(discoverTask))
+      console.log('预览期间不会将示范发送给应用，也不会写入只读服务。')
+    }
     if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   }
   const parent = installed ? process.cwd() : resolve('.any2mcp')
@@ -334,12 +415,13 @@ async function run() {
       ...args,
     )
   let dir = join(out, native ? 'service' : 'view')
-  let report = create(dir, native ? mode : [])
+  let report = create(dir, native ? mode : discoverTask ? ['--discover-task', discoverTask] : [])
   if (!native) {
     const preview = report
     console.log('预览报告', join(dir, 'report.json'))
-    const scope = desktop ? await chooseControls(preview.identity, linux) : []
-    if (!scope) return
+    const permission = desktop ? await chooseControls(preview, linux) : { scope: [] }
+    if (!permission) return
+    const { scope, taskApproval } = permission
     if (!desktop) {
       console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
       console.log(
@@ -356,7 +438,11 @@ async function run() {
       dir = join(out, 'service')
       report = create(dir, scope)
       const key = desktop ? 'approval' : 'resourceDigest'
-      if (!preview.identity[key] || preview.identity[key] !== report.identity[key]) {
+      if (
+        !preview.identity[key] ||
+        preview.identity[key] !== report.identity?.[key] ||
+        (taskApproval && report.identity?.taskProposal?.approval !== taskApproval)
+      ) {
         rmSync(dir, { recursive: true, force: true })
         throw Error('目标已变化，已撤下本次生成的可写服务，请重新预览。')
       }
