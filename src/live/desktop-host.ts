@@ -9,6 +9,8 @@ import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import {
   desktopSource,
+  desktopLesson,
+  jsonFile,
   desktopMenus,
   desktopSelection,
   desktopLabel,
@@ -27,6 +29,7 @@ type Options = {
   menu?: string[]
   approveVisible?: string
   confirmTrials?: boolean
+  learnTask?: string
   learnText?: boolean
   discoverText?: boolean
   only?: string[]
@@ -119,6 +122,20 @@ export async function getDesktopSource(target: string, options: Options) {
         selected.length <= 7),
     'TEXT_SCOPE',
   )
+  ensureDesktop(
+    options.learnTask === undefined ||
+      (options.confirmTrials &&
+        whole &&
+        selected.length &&
+        selected.length <= 16 &&
+        !options.discoverText &&
+        !options.learnText),
+    'TASK_SCOPE',
+  )
+  const task =
+    options.learnTask === undefined
+      ? undefined
+      : desktopLesson.parse(await jsonFile(options.learnTask))
   const linux = options.linuxImage !== undefined || process.platform === 'linux'
   if (linux) {
     ensureDesktop(!labels.length, 'SCOPE')
@@ -141,6 +158,7 @@ export async function getDesktopSource(target: string, options: Options) {
     trials: !!options.confirmTrials,
     ...(options.learnText ? { learnText: true } : {}),
     ...(options.discoverText ? { discoverText: true } : {}),
+    ...(task ? { task } : {}),
   })
 }
 
@@ -170,7 +188,7 @@ const atspi: Record<keyof typeof roles, string[]> = {
   press: ['PUSH_BUTTON', 'TOGGLE_BUTTON'],
   check: ['CHECK_BOX'],
   radio: ['RADIO_BUTTON'],
-  range: ['SLIDER'],
+  range: ['SLIDER', 'SPIN_BUTTON'],
   menu: ['MENU_ITEM'],
 }
 export const control = z

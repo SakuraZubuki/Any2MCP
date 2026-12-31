@@ -7,7 +7,7 @@ npm ci --ignore-scripts
 npm run verify
 ```
 
-`verify` 检查格式、文档和编译，运行契约、REA 证据、应用声明、授权及版本复验测试。无需授权控制桌面。未启用的集成测试会标为跳过。完整本机测试用 `npm test`。安装包另用 `npm run test:package` 验证，包含从安装说明提取示例、安装到空目录和通过 stdio 调用。
+`verify` 检查格式、文档和编译，在 macOS 和 Linux 上还用 `sh -n` 检查命令示例的语法。它运行契约、REA 证据、应用声明、授权及版本复验测试。无需授权控制桌面。未启用的集成测试会标为跳过。完整本机测试用 `npm test`。安装包另用 `npm run test:package` 验证，包含从安装说明提取示例、安装到空目录和通过 stdio 调用。
 
 ## 桌面软件
 
@@ -15,10 +15,21 @@ npm run verify
 | --- | --- | --- |
 | [应用声明](desktop/desktop.md) | `node --test test/live-sdef.test.mjs` | 解析公开声明，拒绝无效结构。只读到应用声明不能证明能操作该应用。 |
 | [编辑器服务](desktop/lsp.md)与 [Writer、Calc](desktop/desktop.md) | 下方原生接口命令 | 以样本调用应用自带的接口，核对输入、输出和升级差异。不会点击窗口。 |
-| [Linux 窗口](desktop/desktop-live.md#linux-虚拟桌面) | 构建示例镜像后用 `ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" node --test --test-concurrency=1 test/live-linux*.test.mjs` | Mousepad 和 Pluma 验证菜单、撤销和重做。Geany 另测全选后切换大小写。L3afpad 在容器内只验证写入和全选。MATE 计算器验证按键顺序。Galculator 的加号未观察到独立变化，必须排除。 |
+| [Linux 窗口](desktop/desktop-live.md#linux-虚拟桌面) | 构建示例镜像后用 `ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" node --test --test-concurrency=1 test/live-linux*.test.mjs` | Mousepad 和 Pluma 验证菜单、撤销和重做。Geany 另测全选后切换大小写。L3afpad 在容器内只验证写入和全选。MATE 和 Galculator 均能学习加法。Galculator 的加号缺少独立可见效果，不能单独发布。 |
 | [分组控件和菜单](desktop/desktop-live.md) | macOS 上运行 `ANY2MCP_APPKIT_TEST=1 node --test test/live-desktop.test.mjs` | 测试包在进程内用真实 AppKit 控件，生成和连接 stdio 服务。检查同名项、两轮试用、未授权项、换值和重连。不会打开窗口。 |
 | [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
 | [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
+
+[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。以下命令额外验证 Gcolor3 的数值框和颜色回读。
+
+```sh
+docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
+FORMS=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:forms)
+ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
+  node --test test/live-linux-task.test.mjs
+```
+
+[加法服务](desktop/desktop-live.md#从控件示范生成任务)与 Mousepad 的安装包实测中，Qwen3-4B 自主调用两项工具，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另一次独立任务中，模型在 Gcolor3 输入 `42`、`117`、`233`，回读 `#2a75e9`。这些样本依赖人工提供示范和预览授权。
 
 按[升级示例](desktop/desktop-live.md#复验新版编辑器)构建第二个镜像后，在 Linux 测试命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`。[复验测试](../test/live-linux-review.test.mjs)核对 Mousepad 更名菜单被排除、重新批准后实测试用、旧目录和缩小后的权限。
 

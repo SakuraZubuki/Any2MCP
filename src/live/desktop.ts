@@ -1,3 +1,4 @@
+import { learnDesktopTask, type TaskBinding } from './desktop-task.js'
 import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -293,21 +294,34 @@ export async function openDesktop(
       ...(start.menus ? { menus: start.menus } : {}),
     }
 
-    if (source.learnText || source.discoverText) {
-      const app = await learnDesktopText(
-        {
-          start,
-          discover: !!source.discoverText,
-          retained: !!source.retainedFrom,
-          actions: chosen.map((c) => c.name),
-          next,
-          close,
-          locate: (view, i) => locate(view, chosen[i]!.control),
-          perform: (view, target, value) => perform(host, view, target, value),
-          read: () => settle(host),
-        },
-        expected,
-      )
+    if (source.learnText || source.discoverText || source.task) {
+      const binding: TaskBinding = {
+        start,
+        actions: chosen.map((c) => c.name),
+        next,
+        close,
+        locate: (view, i) => locate(view, chosen[i]!.control),
+        perform: (view, target, value) => perform(host, view, target, value),
+        read: () => settle(host),
+        readings: (view) =>
+          Object.fromEntries([
+            ...view.lines.map((line, i) => ['line:' + i, line]),
+            ...candidates.flatMap(({ name, control }) => {
+              const c = locate(view, control)
+              return c && typeof c.value === 'string' ? [[name, c.value]] : []
+            }),
+          ]),
+      }
+      const app = source.task
+        ? await learnDesktopTask(binding, source.task, expected)
+        : await learnDesktopText(
+            {
+              ...binding,
+              discover: !!source.discoverText,
+              retained: !!source.retainedFrom,
+            },
+            expected,
+          )
       return { ...app, identity: { ...identity, ...app.identity } }
     }
     let trials: Trial[] = []

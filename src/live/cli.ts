@@ -31,7 +31,7 @@ type RunOptions = Grant & {
 // conversation. The second application needs a prefix only for like file types.
 export async function readBack(
   stage: string,
-  { client, kind, textResult }: Window,
+  { client, kind, textResult, taskResult }: Window,
   previous?: Window['kind'],
 ) {
   const prefix = kind === previous ? 'other-' : ''
@@ -68,9 +68,9 @@ export async function readBack(
     await save(join(stage, prefix + 'native.json'), final)
   } else if (kind === 'desktop') {
     if (!desktopState(final)) throw new Error('LIVE_READBACK')
-    if (textResult && final.text !== '' && final.document === undefined)
+    if ((textResult || taskResult) && final.text !== '' && final.document === undefined)
       throw Error('LIVE_READBACK')
-    if (textResult && final.document !== undefined) {
+    if ((textResult || taskResult) && final.document !== undefined) {
       const uri = 'live://session/export/txt'
       if (
         !record(final.document) ||
@@ -89,7 +89,7 @@ export async function readBack(
               c.value === undefined,
           ) ||
         !record(final.controls[0]) ||
-        final.controls[0].kind !== 'multiline' ||
+        final.controls[0].kind !== (taskResult ? 'result' : 'multiline') ||
         final.controls[0].value !== final.text
       )
         throw Error('LIVE_READBACK')
@@ -313,6 +313,10 @@ export function liveCommands(program: Command) {
           'select an exact previewed desktop tool with --approve-visible (repeatable)',
           repeat,
           [],
+        )
+        .option(
+          '--learn-task <json>',
+          'learn one parameterized operation from approved demonstration steps and held-out results in disposable sessions',
         )
         .option(
           '--discover-text',

@@ -71,6 +71,39 @@ CLI=./node_modules/.bin/any2mcp
 
 连接两个已学编辑器时可给 `live-agent` 增加 `--pipe-text '原文'`，配合 `--with`、`--with-pin`、`--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个编辑器各做一个操作，模型只选工具。客户端核对第一个窗口、资源和操作结果后，把回读全文交给第二个。原文和交接文本都限 1 至 512 个 UTF-16 码元。终端参数和会话记录可能包含原文，只使用可公开的测试数据。输出目录中的 `desktop.txt`、`other-desktop.txt` 分别是两个窗口的副本。
 
+### 从示范学习桌面任务
+
+先用 `"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --out calc-view` 预览。把以下内容保存为 `add.json`。`training` 记录参数、按键和预期显示值，`heldOut` 只提供新参数和答案，用于检验归纳的步骤。示范会原样保存在 `live.json`。只用合成数据和可安全反复执行的临时实例。
+
+```json
+{
+  "name": "add",
+  "training": [
+    {"input":{"left":"12","right":"34"},"steps":["1","2","add","3","4","result"],"output":"46"},
+    {"input":{"left":"56","right":"78"},"steps":["5","6","add","7","8","result"],"output":"134"},
+    {"input":{"left":"90","right":"21"},"steps":["9","0","add","2","1","result"],"output":"111"}
+  ],
+  "heldOut": [{"input":{"left":"45","right":"6"},"output":"51"}]
+}
+```
+
+在 `calc-view/report.json` 核对 `identity.candidates` 中的数字键、加号和等号，确认与下方授权清单完全一致。将 `identity.approval` 赋给 `APPROVAL`。镜像模式给预览和生成命令都加上相同的 `--linux-image "$IMAGE"`。
+
+```sh
+"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --confirm-edit --confirm-trials \
+  --approve-visible "$APPROVAL" --learn-task add.json --out calc-add \
+  --allow-tool desktop_press_0 --allow-tool desktop_press_1 --allow-tool desktop_press_2 \
+  --allow-tool desktop_press_3 --allow-tool desktop_press_4 --allow-tool desktop_press_5 \
+  --allow-tool desktop_press_6 --allow-tool desktop_press_7 --allow-tool desktop_press_8 \
+  --allow-tool desktop_press_9 --allow-tool desktop_press_add --allow-tool desktop_press_result
+```
+
+连接 `calc-add/mcp.json`。用 `{"left":"28","right":"47"}` 调用 `desktop_task_add`，再用 `desktop_read` 确认读到 `75`。只公开这两个工具。同一会话可从 `live://session/export/txt` 取回最近一次核验的文本。
+
+- 每份示范含 2 至 7 组训练和 1 至 2 组留出，各组输入不同。填写 1 至 3 个有变化的字符串参数。每组最多 24 步，最多授权 16 个控件。按键或菜单用预览中的完整标题或工具名，文本或数值框用 `{"tool":"Red:","value":"13"}`。数字键只能复用训练中作为参数出现的数字。
+- 每组试验均在新实例中运行两次。结果位置或参数绑定有歧义时停止。若学到唯一整数算式，每次调用另行核算窗口结果，输入为最多六位的非负整数，除法须整除。
+- 无法核算时，必须在示范顶层显式加 `"repeat":true`。每次连接首次调用会先复试一组留出答案，每个请求再在两个新实例中执行，要求各步视图与结果一致。这只能检验可重复性，无法排除两次得到同一错误结果。应用升级后须重新预览并生成。
+
 ### 升级后复验编辑器
 
 `review-desktop` 接受 0.39 起的 `--learn-text` 和 0.40 起的 `--discover-text` 服务。先用 `"$CLI" review-desktop "$OLD" --pin "$PIN" --app /usr/bin/mousepad --confirm-open` 只读预览。`OLD` 是旧服务目录，`PIN` 是原先核对过的摘要。镜像模式每次都要指定新镜像的 `--linux-image "$IMAGE"`。

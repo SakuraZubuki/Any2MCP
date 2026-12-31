@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { basename, dirname, resolve, join } from 'node:path'
 import { z } from 'zod'
 import { endpoint, digest } from '../generate/project.js'
+import { identifier } from '../primitives.js'
 import { parseJson } from '../strict-json.js'
 
 export const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
@@ -78,6 +79,29 @@ export const linuxRegistration = z.strictObject({
   launcherDigest: digest,
   executableDigest: digest,
 })
+const taskValue = z
+  .string()
+  .min(1)
+  .regex(/^[^\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\p{Cs}]*$/u)
+export const taskString = taskValue.max(512)
+export const taskOutput = taskValue.max(4096)
+const example = z.strictObject({
+  input: z
+    .record(identifier, taskString)
+    .refine((input) => Object.keys(input).length >= 1 && Object.keys(input).length <= 3),
+  output: taskOutput,
+})
+const traceStep = z.union([desktopLabel, z.strictObject({ tool: desktopLabel, value: taskString })])
+export const desktopLesson = z.strictObject({
+  name: identifier.refine((n) => /^[a-z][a-z0-9_]{0,38}$/.test(n)),
+  repeat: z.literal(true).optional(),
+  training: z
+    .array(example.extend({ steps: z.array(traceStep).min(1).max(24) }))
+    .min(2)
+    .max(7),
+  heldOut: z.array(example).min(1).max(2),
+})
+export type DesktopLesson = z.infer<typeof desktopLesson>
 export const desktopSource = z
   .strictObject({
     type: z.literal('desktop'),
@@ -93,6 +117,7 @@ export const desktopSource = z
     learnText: z.literal(true).optional(),
     discoverText: z.literal(true).optional(),
     retainedFrom: digest.optional(),
+    task: desktopLesson.optional(),
   })
   .refine(
     (s) =>
@@ -125,6 +150,17 @@ export const desktopSource = z
         s.selected.length <= 7),
   )
   .refine((s) => !s.retainedFrom || s.discoverText === true)
+  .refine(
+    (s) =>
+      !s.task ||
+      (!s.learnText &&
+        !s.discoverText &&
+        s.trials &&
+        s.approval &&
+        s.selected &&
+        s.selected.length <= 16 &&
+        !s.controls.length),
+  )
 export type DesktopSource = z.infer<typeof desktopSource>
 export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
 export type NativeSource = z.infer<typeof nativeSource>

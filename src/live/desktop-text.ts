@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
-import { hash } from './local.js'
+import { hash, taskString } from './local.js'
+import type { TaskBinding } from './desktop-task.js'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
 import type { LiveApp, LiveTool } from './types.js'
 
@@ -12,28 +13,11 @@ import {
   type Route,
 } from './desktop-text-search.js'
 const stamp = (v: DesktopView) => hash(JSON.stringify(v))
-export const textInput = z.strictObject({
-  value: z
-    .string()
-    .min(1)
-    .max(512)
-    .regex(/^[^\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\p{Cs}]*$/u),
-})
+export const textInput = z.strictObject({ value: taskString })
 
-type Binding = {
+type Binding = Omit<TaskBinding, 'readings'> & {
   discover?: boolean
   retained?: boolean
-  start: DesktopView
-  actions: string[]
-  locate: (view: DesktopView, index: number) => DesktopControl | undefined
-  perform: (
-    view: DesktopView,
-    target: DesktopControl,
-    value?: string,
-  ) => Promise<{ after: DesktopView; applied: boolean }>
-  next: () => Promise<DesktopView>
-  read: () => Promise<DesktopView>
-  close: () => Promise<void>
 }
 
 // Match every step to a reviewed control in the current window. Do not

@@ -12,6 +12,7 @@ type Selection = Grant & {
 }
 export type Window = {
   textResult?: boolean
+  taskResult?: boolean
   client: Client
   kind: 'web' | 'code' | 'desktop' | 'native'
   code: boolean
@@ -33,6 +34,7 @@ function liveWindow(client: Client, m: Manifest): Window {
     client,
     kind,
     code: kind === 'code',
+    ...(source.type === 'desktop' && source.task ? { taskResult: true } : {}),
     ...(textService(m) ? { textResult: true } : {}),
   }
 }

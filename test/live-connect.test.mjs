@@ -56,10 +56,12 @@ async function desktopPreview(t, override = {}) {
       ? ['desktop_uppercase','desktop_lowercase'].map(name=>({name,plan:[],resource:'live://session/export/txt'}))
       : undefined
     const actions = ['desktop_read']
+    const task = args.includes('--learn-task') ? {name:'desktop_task_quote'} : undefined
+    if (task) actions.push(task.name)
     if (textOperation) actions.push('desktop_uppercase')
     if (textOperations) actions.push(...textOperations.map(o=>o.name))
     console.log(JSON.stringify({pin:'${approval}', edit:args.includes('--confirm-edit'),
-      actions,identity:{approval:'${approval}',candidates,menus,image,textOperation,textOperations,
+      actions,identity:{approval:'${approval}',candidates,menus,image,task,textOperation,textOperations,
         ...${JSON.stringify(override)}}}))`,
   )
   return async (input, flags, target = 'Board.app') => {
@@ -501,6 +503,78 @@ test('connect desktop limits automatic text discovery to explicitly approved cho
       ],
     ])
   }
+})
+
+test('connect desktop grants a task lesson only after TRIAL, even without a menu', async (t) => {
+  const run = await desktopPreview(t)
+  const task = ['--learn-task', '报价 示范.json']
+  for (const [target, flags] of [
+    ['index.html', task],
+    ['Board.app', ['--learn-task=']],
+    ['Board.app', [...task, '--menu', 'Review', '--learn-text']],
+    ['Board.app', [...task, '--menu', 'Review', '--discover-text']],
+  ]) {
+    const invalid = await run('OPEN\n1\nTRIAL\n', flags, target)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [])
+    assert.doesNotMatch(invalid.stdout, /输入 OPEN/)
+  }
+  for (const answer of ['', 'TEST', 'trial']) {
+    const denied = await run('OPEN\n1\n' + answer + '\n', task)
+    assert.equal(denied.status, 0, denied.stderr)
+    assert.deepEqual(denied.grants, [[]])
+    assert.match(denied.stdout, /输入 TRIAL/)
+    assert.doesNotMatch(denied.stdout, /desktop_task_quote|live:\/\/session/)
+  }
+  const learned = await run('OPEN\n2\nTRIAL\n试算\n', task)
+  assert.equal(learned.status, 0, learned.stderr)
+  assert.deepEqual(learned.grants, [
+    [],
+    [...edit, '--allow-tool', 'desktop_press_south', '--confirm-trials', ...task],
+  ])
+  const notice = learned.stdout.split('输入 TRIAL')[0]
+  assert.match(notice, /报价 示范.json/)
+  assert.match(notice, /合成数据.*明文保存/)
+  assert.match(notice, /留出验证.*两轮.*新的应用进程/)
+  assert.match(learned.stdout, /可用工具 desktop_read · desktop_task_quote/)
+  assert.match(learned.stdout, /live:\/\/session\/export\/txt/)
+  assert.ok(learned.agent.includes('--confirm-edit'))
+  assert.ok(task.every((arg) => !learned.agent.includes(arg)))
+})
+
+test('connect desktop restricts task trials to 16 distinct supported controls', async (t) => {
+  const candidates = [
+    ...textCandidates,
+    ...['text', 'range', ...Array(7).fill('press'), 'check', 'radio'].map((kind, i) => ({
+      name: 'desktop_control_' + i,
+      title: 'Item ' + i,
+      control: { kind, label: 'Item ' + i },
+    })),
+  ]
+  const run = await desktopPreview(t, { candidates, menus: ['Edit'] })
+  const preview = [...image, '--menu=Edit']
+  const task = ['--learn-task', 'task.json']
+  const target = '/usr/bin/Board'
+  const flags = [...preview, ...task]
+  const order = Array.from({ length: 16 }, (_, i) => 16 - i)
+  for (const selection of ['1 1', '18', '19', [...order, 17].join(' ')]) {
+    const invalid = await run('OPEN\n' + selection + '\nTRIAL\n', flags, target)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [preview])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL/)
+  }
+  const ok = await run('OPEN\n' + order.join(' ') + '\nTRIAL\n\n', flags, target)
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.deepEqual(ok.grants, [
+    preview,
+    [
+      ...preview,
+      ...edit,
+      ...order.flatMap((n) => ['--allow-tool', candidates[n - 1].name]),
+      '--confirm-trials',
+      ...task,
+    ],
+  ])
 })
 
 test('connect previews exactly the declared site and only publishes links with a second grant', async (t) => {

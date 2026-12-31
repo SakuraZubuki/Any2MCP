@@ -114,7 +114,7 @@ BUTTONS = {"PUSH_BUTTON": "press", "TOGGLE_BUTTON": "press",
            "CHECK_BOX": "check", "RADIO_BUTTON": "radio"}
 SKIP = {"MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM",
         "TOOL_BAR", "SCROLL_BAR", "LINK", "SEPARATOR", "HEADER", "TITLE_BAR"}
-POPUPS = {"ALERT", "DIALOG", "FILE_CHOOSER", "COLOR_CHOOSER", "FONT_CHOOSER",
+POPUPS = {"ALERT", "DIALOG", "FILE_CHOOSER", "FONT_CHOOSER",
           "POPUP_MENU", "WINDOW", "DOCUMENT_WEB", "EMBEDDED", "TOOL_TIP"}
 PRIVATE = re.compile(r"password|passphrase|secret|credential|api[ _-]?key|"
                      r"\b(?:pin|token|otp)\b|密码|密碼|口令|验证码", re.I)
@@ -171,6 +171,10 @@ class Snapshot:
         require(role != "PASSWORD_TEXT", "PROTECTED")
         require(role not in POPUPS and not states.contains(S.MODAL), "WINDOW")
         require(role != "FRAME" or not path, "WINDOW")
+        # GTK can embed a chooser inside the sole application frame. Never
+        # treat a separate window, dialog or modal as an inline control.
+        if role == "COLOR_CHOOSER":
+            require(path and "Window" not in node.get_interfaces(), "WINDOW")
 
         # An edit bar may represent expressions or commands. Observe its
         # displayed text only, even if the toolkit also offers EditableText.
@@ -184,7 +188,7 @@ class Snapshot:
             if role != "STATUS_BAR":
                 return
 
-        if role in BUTTONS or role in ("TEXT", "ENTRY", "SLIDER"):
+        if role in BUTTONS or role in ("TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON"):
             self.control(node, role, states, path, groups)
             return
 
@@ -249,6 +253,32 @@ class Snapshot:
                 identifier=identifier_of(node.get_accessible_id() or ""), disabled=not enabled(states),
             ), node))
 
+    def field_label(self, node):
+        # Do not infer a label from position or use a second field's value.
+        # An absent relation allows normal naming. An ambiguous one does not.
+        relations = node.get_relation_set()
+        require(len(relations) <= 24, "LIMIT")
+        labels = [r for r in relations if r.get_relation_type() == Atspi.RelationType.LABELLED_BY]
+        if not labels:
+            return ""
+        if len(labels) != 1 or labels[0].get_n_targets() != 1:
+            return None
+        target = labels[0].get_target(0)
+        self.session.owner(target)
+        if role_of(target) not in ("LABEL", "STATIC"):
+            return None
+        current = target
+        for _ in range(18):
+            states = available(current)
+            if not visible(states) or states.contains(S.MODAL):
+                return None
+            current = current.get_parent()
+            self.session.owner(current)
+            if current == self.window:
+                text = text_of(target) if "Text" in target.get_interfaces() else target.get_name()
+                return label(text) or None
+        return None
+
     def control(self, node, role, states, path, groups):
         raw = node.get_accessible_id() or ""
         identifier = identifier_of(raw)
@@ -258,8 +288,13 @@ class Snapshot:
         control = dict(role=role, path=path, identifier=identifier, disabled=not enabled(states))
         if groups:
             control["groups"] = groups
+        if role in ("TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON"):
+            associated = self.field_label(node)
+            if associated is None:
+                return
+            require(not PRIVATE.search(" ".join([*groups, caption, raw, associated])), "PROTECTED")
+            name = associated or name
         if role in ("TEXT", "ENTRY"):
-            require(not PRIVATE.search(" ".join([*groups, caption, raw])), "PROTECTED")
             if "Text" not in interfaces:
                 return
             text = text_of(node)
@@ -268,7 +303,7 @@ class Snapshot:
                 return
             multiline = states.contains(S.MULTI_LINE)
             control["kind"] = "multiline" if multiline else "text"
-            if not name or name == text:
+            if not name or (not associated and name == text):
                 name = "Document" if multiline else "Text"
             control["value"] = text
             self.add_text(text)
@@ -279,7 +314,7 @@ class Snapshot:
                     selected = text[start:end]
                     if Atspi.Text.get_text(node, start, end) == selected:
                         control["selected"] = selected
-        elif role == "SLIDER":
+        elif role in ("SLIDER", "SPIN_BUTTON"):
             if "Value" not in interfaces:
                 return
             low = Atspi.Value.get_minimum_value(node)

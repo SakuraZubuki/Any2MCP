@@ -19,6 +19,20 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 
 [非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
 
+## 从控件示范生成任务
+
+把[加法示范](../installation.md#从示范学习桌面任务)存为 `add.json`。使用上面的镜像启动交互接入。
+
+```sh
+npm run connect -- /usr/bin/mate-calc --linux-image "$IMG" --learn-task add.json
+```
+
+输入 `OPEN`，只选 0 到 9、`add` 和 `result` 对应的编号。核对示范和执行范围，输入 `TRIAL`。在生成的服务中，模型可以直接用两个字符串参数调用 `desktop_task_add`。换成 Galculator 时，将目标改为 `/usr/bin/galculator`，并将示范步骤和选中控件里的 `add`、`result` 换成 `+`、`=`。加号可能不改变显示，系统只把它作为已验证序列的一步，绝不自动重按。
+
+[步骤推断](../../src/live/desktop-trace.ts)只使用获准的控件和训练记录。`report.json` 的 `identity.task` 包含参数绑定、唯一读数位置和双轮视图摘要。[整数校验](../../src/live/desktop-relation.ts)独立检查真实结果。其他操作可显式允许[重复验证](../installation.md#从示范学习桌面任务)，例如在 Pluma 中设置 `Document`、全选、执行 Title Case，或在 Gcolor3 中输入三个颜色分量。示范以明文保存。每次执行另开实例，只授权可安全重复的操作。
+
+用 `live-agent` 连接加法服务和上面的 Mousepad 服务，沿用[跨窗口命令](#跨窗口原样传值)的连接与共享参数，去掉 `--pipe-text`，将目标改为“用第一个软件算 28 加 47，把它返回的数值原样写到第二个窗口”。核对 `desktop.txt` 与 `other-desktop.json` 里 Document 的值是否都是 `75`。
+
 ## 从编辑器操作生成文本工具
 
 使用上述镜像，先核对 `Edit` 分支的预览，再按任意顺序选择 `Document` 和 1 至 6 个菜单项。输入 `TRIAL` 后，程序会在多个新实例中反复试写合成文本。只选择你允许反复执行的命令。
@@ -34,7 +48,7 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --discover
 | Mousepad | Duplicate Line / Selection、Move › Line Up、Increase Indent、Convert › Strip Trailing Spaces | 复制末行、末行上移、末行缩进、删除行尾空白 |
 | Pluma | Select All、Change Case 下的 All Upper Case、All Lower Case、Invert Case | 大写、小写、逐字母反转大小写 |
 
-[学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 不符合现有规则，不会发布。
+[学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 不符合此模式的规则，须另行提供[控件示范](#从控件示范生成任务)。
 
 `report.json` 的 `identity.discovery.attempts` 保存试验记录，`identity.textOperations` 列出通过验证的操作和步骤。已有明确顺序时，可改用 `--learn-text` 依次选择空白文档、可选的全选命令和一个变换，查看 `identity.trials` 和 `identity.textOperation`。两种模式都只开放 `desktop_read` 和通过核验的变换。每次调用都会操作实际编辑器并核验全文。可从同一连接的 `live://session/export/txt` 取回最近的已核验结果。
 
