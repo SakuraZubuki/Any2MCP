@@ -1,6 +1,8 @@
 import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, resolve, join } from 'node:path'
-import { readEvidence } from '../generate/project.js'
+import { needsGraph } from './graph/request.js'
+import { discoverGraph } from './graph/index.js'
+import { readEvidence, type Project } from '../generate/project.js'
 import { prepareSources } from '../generate/sources.js'
 import { inferBundle } from '../generate/index.js'
 import { deploy, save } from '../generate/deploy.js'
@@ -24,14 +26,27 @@ export async function discoverFrom(
   target: string,
   policy: DiscoveryPolicy,
 ) {
-  const lesson = parseDiscovery(raw)
-  const { request, training, depth } = lesson
   const dest = resolve(target)
   const exists = await lstat(dest).catch((e) => {
     if (e.code !== 'ENOENT') throw e
     return null
   })
   if (exists) throw new Error('GENERATE_DESTINATION_EXISTS')
+  if (needsGraph(raw)) {
+    const result = await discoverGraph(raw, directory, policy)
+    if (result.status === 'ambiguous') return result
+    return finish(
+      directory,
+      dest,
+      policy,
+      result.project,
+      result.check,
+      result.evidence,
+      result.signals,
+    )
+  }
+  const lesson = parseDiscovery(raw)
+  const { request, training, depth } = lesson
   const stats = counters()
   const found = await withEdges(request, directory, policy, stats, async (edges) => {
     const routes = await searchRoutes(edges, training, request.maxSteps, depth, stats)
@@ -59,6 +74,32 @@ export async function discoverFrom(
   if (found.status === 'ambiguous') return found
   const { path, vectors, validation, selectionCalls } = found
   const project = projectFor(lesson, path, vectors, validation)
+  return finish(
+    directory,
+    dest,
+    policy,
+    project,
+    (inference) => checkRoute(lesson, path, inference),
+    {
+      ...stats,
+      selectionCalls,
+      training: training.length,
+      observedHandoffs: training.filter((t) => t.via).length,
+      sourceHoldout: 1,
+      taskHoldout: 1,
+      path: path.map(describe),
+    },
+  )
+}
+async function finish<T extends object>(
+  directory: string,
+  dest: string,
+  policy: DiscoveryPolicy,
+  project: Project,
+  check: (inference: Awaited<ReturnType<typeof inferBundle>>) => void,
+  discovery: T,
+  checkSignals?: Parameters<typeof inferBundle>[3],
+) {
   // Catalog names were independently approved before exploration. The
   // inferred project contains exactly those selected names plus internal
   // names for newly learned, content-bound adapters.
@@ -66,21 +107,15 @@ export async function discoverFrom(
   await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
   const work = await mkdtemp(join(dirname(dest), '.any2mcp-discover-'))
   try {
-    const inference = await inferBundle(project, prepare, join(work, 'search'))
-    checkRoute(lesson, path, inference)
+    const inference = await inferBundle(project, prepare, join(work, 'search'), checkSignals)
+    check(inference)
     const { workflow, selected, scoped, evidence } = inference
     const stage = join(work, 'bundle')
     const { report } = await deploy(project, workflow, selected, scoped, stage, dest, {
       ...evidence,
       status: 'published' as const,
       discovery: {
-        ...stats,
-        selectionCalls,
-        training: training.length,
-        observedHandoffs: training.filter((t) => t.via).length,
-        sourceHoldout: 1,
-        taskHoldout: 1,
-        path: path.map(describe),
+        ...discovery,
         ...(policy.keepExamples ? { projectFile: 'evidence/project.json' } : {}),
       },
     })

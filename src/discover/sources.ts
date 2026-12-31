@@ -6,7 +6,7 @@ import { prepareSpecRelations } from '../spec/relations.js'
 import { datasetRelations } from '../dataset/relations.js'
 import { tableRelations } from '../table/relations.js'
 import { withClient } from '../client.js'
-import { openCatalog } from './catalog.js'
+import { openCatalog, openPoolCatalog, type PoolTool } from './catalog.js'
 import type { Relation } from './edges.js'
 import type { Edge, DiscoveryPolicy, Request, Source } from './request.js'
 import type { Counters } from './route.js'
@@ -17,6 +17,29 @@ export async function withEdges<T>(
   policy: DiscoveryPolicy,
   stats: Counters,
   action: (edges: Edge[]) => Promise<T>,
+) {
+  return withSources(request, directory, policy, stats, openCatalog, (edges) => action(edges))
+}
+
+export async function withPool<T>(
+  request: Pick<Request, 'sources' | 'maxCalls'>,
+  directory: string,
+  policy: DiscoveryPolicy,
+  stats: Counters,
+  action: (edges: Edge[], tools: PoolTool[]) => Promise<T>,
+) {
+  if (policy.only && new Set(policy.only).size !== policy.only.length)
+    throw new Error('DISCOVER_ONLY_MISMATCH')
+  return withSources(request, directory, policy, stats, openPoolCatalog, action)
+}
+
+async function withSources<T>(
+  request: Pick<Request, 'sources' | 'maxCalls'>,
+  directory: string,
+  policy: DiscoveryPolicy,
+  stats: Counters,
+  open: typeof openCatalog | typeof openPoolCatalog,
+  action: (edges: Edge[], tools: PoolTool[]) => Promise<T>,
 ) {
   requireReadOnly(policy)
   if (!policy.confirmHandoffs) throw new Error('DISCOVER_HANDOFF_CONSENT')
@@ -34,6 +57,7 @@ export async function withEdges<T>(
     const id = i + 1
     if (source.kind === 'catalog') {
       if (!policy.only?.includes(source.name)) throw new Error('DISCOVER_ONLY_REQUIRED')
+      unique('catalog:' + source.name)
       names.push(source.name)
       plans.push({ id, source })
     } else if (source.kind === 'dataset') {
@@ -72,11 +96,14 @@ export async function withEdges<T>(
   }
   if (plans.length > 32) throw new Error('DISCOVER_POOL_LIMIT')
   if (policy.only?.some((name) => !names.includes(name))) throw new Error('DISCOVER_ONLY_MISMATCH')
-  async function run(catalog?: Awaited<ReturnType<typeof openCatalog>>) {
+  async function run(catalog?: Awaited<ReturnType<typeof open>>) {
     const edges: Edge[] = []
+    const selected: PoolTool[] = []
     for (const { id, source, load } of plans) {
       if (source.kind === 'catalog') {
-        edges.push(...catalog!.entries.get(source.name)!(id))
+        if (!catalog) throw new Error('DISCOVER_CATALOG_SCOPE')
+        if ('pool' in catalog) selected.push(catalog.pool.get(source.name)!(id))
+        else edges.push(...catalog.entries.get(source.name)!(id))
       } else
         for (const relation of await load!()) {
           const group =
@@ -89,7 +116,7 @@ export async function withEdges<T>(
         }
       if (edges.length > 32768) throw new Error('DISCOVER_POOL_LIMIT')
     }
-    const result = await action(edges)
+    const result = await action(edges, selected)
     await catalog?.stable()
     return result
   }
@@ -100,6 +127,6 @@ export async function withEdges<T>(
   if (tools.length !== names.length || !names.every((n) => tools.some((t) => t.name === n)))
     throw new Error('DISCOVER_CATALOG_SCOPE')
   return withClient(directory, grants.scope(tools), async (client) =>
-    run(await openCatalog(client, tools, stats, request.maxCalls)),
+    run(await open(client, tools, stats, request.maxCalls)),
   )
 }

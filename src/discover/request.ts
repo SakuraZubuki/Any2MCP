@@ -15,7 +15,7 @@ const source = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('catalog'), name: identifier }),
 ])
-const schema = z.strictObject({
+export const schema = z.strictObject({
   version: z.literal(1),
   name: identifier.refine((v) => !['input', 'mcp', 'report'].includes(v.toLowerCase())),
   sources: z.array(source).min(1).max(16),

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "product_pair",
+  "sources": [
+    {
+      "kind": "dataset"
+    }
+  ],
+  "maxSteps": 2,
+  "examples": [
+    {
+      "input": {
+        "left": "A10",
+        "right": "B20"
+      },
+      "output": {
+        "field": "stockCount",
+        "label": "箱宽"
+      }
+    },
+    {
+      "input": {
+        "left": "B20",
+        "right": "C30"
+      },
+      "output": {
+        "field": "boxWidthCm",
+        "label": "包裹重量"
+      }
+    },
+    {
+      "input": {
+        "left": "C30",
+        "right": "D40"
+      },
+      "output": {
+        "field": "parcelWeight",
+        "label": "缴费状态"
+      }
+    },
+    {
+      "input": {
+        "left": "D40",
+        "right": "E50"
+      },
+      "output": {
+        "field": "billingStatus",
+        "label": "配送区"
+      }
+    }
+  ]
+}

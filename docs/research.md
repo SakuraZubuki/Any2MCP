@@ -6,6 +6,12 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 如何确认两次发现是同一张依赖图
+
+[Common Workflow Language 的工作流规范](https://www.commonwl.org/v1.2/Workflow.html#Workflow)用参数的来源说明依赖关系，也允许独立步骤交换顺序。[W3C PROV-DM](https://www.w3.org/TR/prov-dm/#term-Derivation)区分实体、使用或产出实体的活动和派生关系。它们为两个问题提供了参照。先查库存还是先查需求会影响解释吗？如果两个来源的数值相同，如何追踪到底使用了哪一个？
+
+在[图发现](graph-discovery.md)中，一次读取可以提供多列，独立步骤的调度顺序不参与候选身份，来源列、工具指纹和每个参数连接仍保留。结合 [REA](rea.md) 的证据思路，先记录候选解释，再从独立会话验证。这里只借鉴表达方法。项目未实现 CWL 或 PROV 文件互操作，也没有将顺序无关推及写入流程。
+
 ### 发现跨来源连接
 
 [Auto-Join](https://www.microsoft.com/en-us/research/publication/auto-join-joining-tables-leveraging-transformations/) 讨论两个表对同一事物使用不同表示时，如何通过转换建立连接。[WebRelate](https://www.microsoft.com/en-us/research/publication/webrelate-integrating-web-data-with-spreadsheets-using-examples/) 研究用示例连接表格与网络数据。这两类问题在书展示例里同时出现。文件的分区名需要转换大小写才能查到网页馆号，接口按馆号返回展厅名称。

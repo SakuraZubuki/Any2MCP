@@ -274,3 +274,41 @@ CLI=./node_modules/.bin/any2mcp
 一个 `dataset` 声明覆盖命令行中逐份批准的文件。重复 `--allow-dataset` 可组合多份文件。系统搜索最多四步的只读流程，单独验证后才发布 `located/mcp.json`。有多个同样短的候选时退出码为 2，不创建目标目录。可在训练区加入能区分选择的新记录，仍将最后两行留作验收。`--suggest-keys` 允许从来源选择并显示一个建议查询的键。`--keep-examples` 可保存含原始示例和推断中间值的 `located/evidence/project.json`，供 `refresh` 使用。
 
 `--confirm-handoffs` 表示允许已明确批准的工具接收来自不同候选步骤的试算值。请仅使用可信只读程序和非敏感数据。其他来源和窗口用法见私有仓库的 `docs/discover.md`。
+
+## 从多个输入和答案发现依赖
+
+在 `find.json` 声明 `"topology":"graph"`，或给出多个输入字段或多个输出字段。与线性示范一样，最后两行用于复验。每个字段都要在训练区变化。每条输入可以有 1 至 4 个字符串，每条输出有 1 至 8 个字符串，整个任务最多 4 步。以下是一个可单独运行的小例子。先将两份内容分别保存为 `items.csv` 和 `pair.json`。
+
+```csv
+sku,code,label
+A10,stockCount,库存
+B20,boxWidthCm,箱宽
+C30,parcelWeight,包裹重量
+D40,billingStatus,缴费状态
+E50,deliveryZone,配送区
+F60,warehouseCode,仓库
+```
+
+```json
+{
+  "version": 1,
+  "name": "product_pair",
+  "sources": [{ "kind": "dataset" }],
+  "maxSteps": 2,
+  "examples": [
+    {"input":{"left":"A10","right":"B20"},"output":{"field":"stockCount","label":"箱宽"}},
+    {"input":{"left":"B20","right":"C30"},"output":{"field":"boxWidthCm","label":"包裹重量"}},
+    {"input":{"left":"C30","right":"D40"},"output":{"field":"parcelWeight","label":"缴费状态"}},
+    {"input":{"left":"D40","right":"E50"},"output":{"field":"billingStatus","label":"配送区"}}
+  ]
+}
+```
+
+```sh
+./node_modules/.bin/any2mcp discover pair.json --allow-dataset items.csv \
+  --confirm-handoffs --confirm-samples --out pair
+```
+
+用 `pair/mcp.json` 启动 MCP。传入 `{"left":"F60","right":"A10"}`，可得到 `{"field":"warehouseCode","label":"库存"}`。在 `pair/report.json` 中检查 `discovery.graph` 的取值列和依赖。
+
+接入现有工具时，在 `sources` 中增加 `{"kind":"catalog","name":"工具名"}`，并给出 `--tools`、逐个 `--only` 和提供方授权。目录工具默认在一张图中使用一次，可用 `maxUsesPerTool` 提高到四次。出现多解时，`probes` 接受完整的输入对象数组。启用 `--suggest-keys` 可让系统重组训练输入，显示一组建议补充的参数。此模式不支持 `via`。更多示例见源码的 `docs/graph-discovery.md`。

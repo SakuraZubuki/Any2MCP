@@ -109,6 +109,38 @@ try {
   } finally {
     await visitor.close()
   }
+  const branched = request(
+    'discover',
+    join(root, 'examples/branches/compare.json'),
+    '--allow-dataset',
+    join(root, 'examples/labels/stock.csv'),
+    '--confirm-handoffs',
+    '--confirm-samples',
+    '--out',
+    'product-graph',
+  )
+  assert.equal(branched.verification.passed, 4)
+  assert.equal(branched.discovery.topology, 'graph')
+  assert.equal(branched.discovery.depth, 2)
+  assert.equal(branched.discovery.bindings, 1)
+  assert.ok(branched.discovery.mergedOrders > 0)
+  const reader = new Client({ name: 'installed-pair', version: pkg.version })
+  try {
+    const config = JSON.parse(await readFile(join(temp, 'product-graph/mcp.json'), 'utf8'))
+      .mcpServers.any2mcp
+    await reader.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await reader.listTools()).tools.map((t) => t.name),
+      ['product_pair'],
+    )
+    const reply = await reader.callTool({
+      name: 'product_pair',
+      arguments: { left: 'G70', right: 'J90' },
+    })
+    assert.deepEqual(reply.structuredContent, { field: 'unitsAvailable', label: '产品型号' })
+  } finally {
+    await reader.close()
+  }
   const app = await warehouse()
   try {
     const generated = await runAsync(
@@ -622,6 +654,7 @@ try {
         liveTeaching: true,
         recordedRestore: true,
         discoveredDepth: discovered.discovery.depth,
+        independentReads: branched.discovery.depth,
         learnedFromObservations: learned.verification.passed,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,

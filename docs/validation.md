@@ -1,5 +1,39 @@
 # 验证记录
 
+## v0.19.0
+
+在 macOS arm64、Node.js 20.20.2 上分两批运行测试。原有测试与新增的 [7 项目录测试](../test/discover-pool.test.mjs)合计 503 项，另有 [11 项分支发现测试](../test/discover-graph.test.mjs)，共 514 项通过，零失败或跳过。复现时可合并为下面的一次运行。需安装工作簿参考读取器、可信的 VS Code 和浏览器，编辑器测试会打开单独的测试窗口。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+node examples/branches/window.mjs --out .any2mcp/materials --check
+node examples/branches/books.mjs --out .any2mcp/books
+node examples/dispatch-graph/demo.mjs --out .any2mcp/docks
+npm run test:package
+```
+
+### 真实 MCP 调用
+
+三个实验均为本机合成业务数据。表中“记录”含训练、单步验收和最终验收。新组合没有作为示范提交。实验采用同一份 CLI 安装包，工作目录独立于源码目录。
+
+| 任务 | 学到的操作数 | 记录 | 验证的新组合 | 另行检查 |
+| --- | ---: | ---: | ---: | --- |
+| [备料核算](branches.md) | 3 | 4 | 5 | 窗口中试算两组，关闭后另用 SDK 试算三组，缺键拒绝 |
+| [图书标签](graph-discovery.md) | 3 | 4 | 4 | 两次 SDK 连接，逐次核对服务各收到一次查书、格式化与查馆请求。错误样式没有发到服务 |
+| [周转箱调度](dispatch-graph.md) | 4 | 5 | 5 | 缺订单、未知库位和表头变化均被拒绝。移除未选 CSV 的授权，重启后复用两站点并检查端口释放 |
+
+调度例中 10 个候选读取或运算组成一个最短解。按输出列和参数核对后，订单的一次查找同时供给两个后继。合并 26 次等价的执行顺序，选择时实际调用目录工具 12 次，加入来源检查为 13 次。计数不含独立工作流推断和部署复验。来源复查 `refresh` 返回 `healthy`。单文件双键例在临时目录安装后，使用独立 SDK 客户端拿到 `G70` 的字段名和 `J90` 的显示名称。
+
+### 容易产生误判的情况
+
+- 两个来源各有一列带偏差的数字，同一组训练记录里的两个偏差相抵。系统保留两个候选。交换两组输入的一侧后，两个答案分开。补充一行独立确认的交叉示范，得到唯一解。单独改变验收答案不会改变先前的歧义报告。
+- 第二轮推断如果把两边的中间值同时加 2，最终结果仍可相等。用内存中的列向量模拟这种偏移，验证器会报 `DISCOVER_GRAPH_CHANGED`。
+- 12 组不同数值和来源顺序的内存实验分别验证两条支路、减法方向和同时返回的标签。另测同一工具两次调用、训练键重复、来源键复用、超限、缺少授权和工具异常。这些测试用于核对行为，不能据此估计未知软件的自动化成功率。
+
 ## v0.18.0
 
 本轮环境为 macOS arm64、Node.js 20.20.2。主测试包含 496 项，通过 496 项，无失败或跳过。新增 32 项中，8 项验证文件关系、5 项验证网页表格、6 项验证 OpenAPI、13 项验证[路线发现与跨软件调用](../test/discover.test.mjs)。另有 3 项自选来源窗口测试全部通过。编辑器测试会打开独立的测试窗口，参考读取器、桌面程序和 ICU 需单独安装。

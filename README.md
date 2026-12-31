@@ -4,7 +4,20 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.18.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.19.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 用两张表教会 Agent 核算余量
+
+在仓库根目录运行。需要 Node.js 20.19+、npm 和 Chrome 或 Playwright Chromium。使用新的输出目录。
+
+```sh
+npm ci --ignore-scripts
+npm run branches -- --out .any2mcp/materials
+```
+
+在[中文示范窗口](docs/branches.md)确认允许试算，点击「学习并验证」。系统从四组批次号、工单号和答案中，找出 CSV 库存与 ODS 需求的查询列，确定减法两个参数的顺序。试算 `LOT-E` 和 `WO-05`，应得到库存 108、需求 21、余量 87。将 `.any2mcp/materials/bundle/mcp.json` 中的配置交给本机 MCP 客户端即可调用 `material_balance`。
+
+[分支发现](docs/graph-discovery.md)也能直接从输入和最终答案学习跨软件任务。[周转箱调度](docs/dispatch-graph.md)同时使用 OpenAPI、可见网页表格、CSV 和 WebAssembly。运行 `npm run dispatch-graph -- --out .any2mcp/docks --live`，更换库位，观察余量与装车口分别受哪些参数影响。这两个示例使用合成数据，全程只读，不会扣减库存。
 
 ## 给出起点和答案，让系统找出操作顺序
 

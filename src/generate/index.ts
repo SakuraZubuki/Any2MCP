@@ -8,7 +8,7 @@ import { deploy } from './deploy.js'
 import { writeBatch, type Servers } from './batch.js'
 import type { Capability } from '../capability.js'
 import { publish } from '../publish.js'
-import { infer } from './infer.js'
+import { infer, type CheckSignals } from './infer.js'
 import { readProject, type Project } from './project.js'
 import { prepareSources, type Grants } from './sources.js'
 
@@ -16,13 +16,14 @@ export async function inferBundle(
   project: Project,
   prepare: Awaited<ReturnType<typeof prepareSources>>,
   search: string,
+  check?: CheckSignals,
 ) {
   const { approved, scope } = await prepare()
   for (const tool of approved) await saveTool(search, tool)
   const { examples, ...options } = project
   const training = examples.slice(0, -1)
   const { workflow, plan, stats } = await withClient(search, scope(approved), (c) =>
-    infer(c, { ...options, training }, approved),
+    infer(c, { ...options, training }, approved, check),
   )
   const selected = approved.filter((t) => workflow.steps.some((s) => s.tool === t.name))
   return {

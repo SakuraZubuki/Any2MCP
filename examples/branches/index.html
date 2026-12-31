@@ -1,0 +1,1043 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>分支示范 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --ink: #15284b;
+      --soft: #586e8d;
+      --blue: #2253c1;
+      --line: #dce3ef;
+      --pale: #edf3ff;
+      --mint: #d4f2e9;
+      --teal: #006b59;
+      --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+    }
+    body {
+      margin: 0;
+      background: #f3f6fb;
+      color: var(--ink);
+      font:
+        15px/1.55 system-ui,
+        'PingFang SC',
+        sans-serif;
+    }
+    main {
+      max-width: 1240px;
+      margin: auto;
+      padding: 0 clamp(16px, 3.8vw, 44px) 18px;
+    }
+    header,
+    .between,
+    .brand,
+    .controls,
+    .rowtitle,
+    .heading,
+    .fieldgroup,
+    .statusline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header,
+    .between,
+    .heading {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 18px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      font: 700 20px var(--mono);
+      letter-spacing: -0.055em;
+    }
+    .brand svg {
+      width: 33px;
+      height: 33px;
+    }
+    .tag {
+      font-size: 13px;
+      color: var(--teal);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .tag::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      background: #0d9979;
+      border-radius: 50%;
+    }
+    .heading {
+      margin: 20px 0;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3vw, 34px);
+      line-height: 1.4;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p {
+      color: var(--soft);
+    }
+    .heading p {
+      margin-top: 5px;
+    }
+    .rail {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: #596f91;
+    }
+    .rail span {
+      padding: 6px 11px;
+      border-radius: 7px;
+    }
+    .rail .active {
+      color: white;
+      background: var(--blue);
+      font-weight: 600;
+    }
+    section,
+    aside,
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      min-width: 0;
+      padding: clamp(16px, 1.75vw, 22px);
+      background: white;
+      box-shadow: 0 4px 10px #17356705;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 312px;
+      gap: 18px;
+      align-items: start;
+    }
+    .between {
+      margin-bottom: 18px;
+    }
+    small,
+    .small {
+      font-size: 13px;
+      color: var(--soft);
+    }
+    label {
+      font-weight: 600;
+      font-size: 14px;
+      min-width: 0;
+    }
+    input:not([type='checkbox']),
+    button {
+      font: 14px/1.45 var(--mono);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 10px;
+      border: 1px solid #c8d4e6;
+      min-width: 0;
+      max-width: 100%;
+      background: white;
+    }
+    input:not([type='checkbox']) {
+      display: block;
+      width: 100%;
+    }
+    input[type='checkbox'] {
+      width: 17px;
+      height: 17px;
+      margin: 1px 0 0;
+      accent-color: var(--blue);
+      flex: none;
+    }
+    input:disabled {
+      color: #4a5f7e;
+      opacity: 1;
+    }
+    input:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #88abe9;
+      outline-offset: 2px;
+    }
+    button {
+      font: 600 14px system-ui;
+      border: none;
+      background: var(--pale);
+      color: var(--blue);
+      cursor: pointer;
+      padding: 9px 13px;
+    }
+    button:hover {
+      background: #dde9ff;
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    .primary {
+      color: white;
+      background: var(--blue);
+      padding: 14px 22px;
+      font-size: 15px;
+    }
+    .primary:hover {
+      background: #123fae;
+    }
+    fieldset {
+      min-width: 0;
+      border: 0;
+      padding: 0;
+      margin: 0;
+    }
+    .tool {
+      display: flex;
+      gap: 13px;
+      align-items: center;
+      padding: 0 0 19px;
+      border-bottom: 1px solid var(--line);
+    }
+    .tool input {
+      flex: 1;
+    }
+    .name {
+      color: var(--soft);
+      max-width: 15em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 74px repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      align-items: center;
+    }
+    .grid > * {
+      min-width: 0;
+    }
+    .fieldgroup {
+      margin-top: 18px;
+      margin-bottom: 4px;
+      display: grid;
+    }
+    .fieldgroup .inputs,
+    .fieldgroup .outputs {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      padding: 4px 8px;
+      border-radius: 5px;
+    }
+    .inputs {
+      grid-column: 2/4;
+      background: var(--pale);
+      color: var(--blue);
+    }
+    .outputs {
+      grid-column: 4/-1;
+      background: var(--mint);
+      color: var(--teal);
+    }
+    #fields input {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--ink);
+      background: #f6f8fc;
+    }
+    #fields .field-name {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 5px;
+      padding-left: 2px;
+      color: var(--soft);
+    }
+    #fields {
+      align-items: end;
+      margin-bottom: 12px;
+    }
+    #fields strong {
+      font-size: 13px;
+      font-weight: 500;
+      padding-bottom: 10px;
+    }
+    .entry {
+      margin-bottom: 9px;
+    }
+    .entry strong {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--soft);
+    }
+    .entry.verify {
+      border-top: 1px dashed #c3cfdf;
+      padding-top: 14px;
+      margin-top: 15px;
+    }
+    .entry.verify strong,
+    .entry:last-child strong {
+      color: var(--teal);
+    }
+    .entry.verify input,
+    .entry:last-child input {
+      background: #f4fcf9;
+    }
+    .entry label span {
+      display: none;
+    }
+    .foot {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .controls {
+      gap: 7px;
+    }
+    .scope {
+      background: #162c51;
+      color: #f5f9ff;
+      border-color: #162c51;
+    }
+    .scope .small,
+    .scope small {
+      color: #b9cbe3;
+    }
+    .scope h2 {
+      margin-bottom: 5px;
+    }
+    .source {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      border-top: 1px solid #395176;
+      padding: 13px 0;
+    }
+    .source .icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      height: 37px;
+      color: #a7c9ff;
+      background: #294570;
+      border-radius: 8px;
+      font: 600 12px var(--mono);
+    }
+    .source:last-child .icon {
+      background: #124f5a;
+      color: #99f1d4;
+    }
+    .source p {
+      font: 14px var(--mono);
+      color: white;
+      overflow-wrap: anywhere;
+    }
+    .source div {
+      min-width: 0;
+    }
+    #sources {
+      margin: 17px 0;
+      border-bottom: 1px solid #395176;
+    }
+    .confirm {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      font-weight: 400;
+      font-size: 13px;
+      color: #e5efff;
+    }
+    .scope .primary {
+      width: 100%;
+      background: #74edc2;
+      color: #143744;
+      margin-top: 19px;
+    }
+    .scope .primary:hover {
+      background: #91f4d2;
+    }
+    #status,
+    #callStatus {
+      margin: 12px 0 0;
+      font-size: 14px;
+    }
+    #status:empty,
+    #callStatus:empty {
+      display: none;
+    }
+    #status {
+      color: #d4e2f4;
+    }
+    #status[data-state='error'] {
+      color: #ffccb9;
+    }
+    #callStatus[data-state='error'] {
+      color: #a33927;
+    }
+    .success {
+      padding: 6px 10px;
+      background: var(--mint);
+      color: var(--teal);
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    #ready {
+      display: grid;
+      gap: 16px;
+    }
+    #ready h2 {
+      overflow-wrap: anywhere;
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(42px, 8%) minmax(0, 1fr);
+      align-items: center;
+      padding: 18px;
+      border-radius: 13px;
+      background-color: #f4f7fc;
+      background-image: radial-gradient(#dce6f5 1px, transparent 1px);
+      background-size: 14px 14px;
+    }
+    #branches {
+      display: grid;
+      gap: 16px;
+      min-width: 0;
+    }
+    .node {
+      padding: 15px 17px;
+      border: 1px solid #c9d8ee;
+      background: white;
+      border-radius: 12px;
+      overflow-wrap: anywhere;
+    }
+    .node p,
+    .node b {
+      font: 14px/1.5 var(--mono);
+      color: var(--blue);
+    }
+    .node h3 {
+      margin: 4px 0;
+    }
+    .branch {
+      display: grid;
+      align-items: center;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+      gap: 10px;
+    }
+    .node small {
+      display: block;
+    }
+    .connector {
+      width: 100%;
+      height: 100px;
+      overflow: visible;
+    }
+    #merge {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+      padding: 20px;
+    }
+    #merge b {
+      font-size: 16px;
+      color: #90f1ce;
+    }
+    #merge small {
+      color: #d8e7ff;
+    }
+    #merge p {
+      margin: 12px 0 5px;
+      color: white;
+      font-size: 16px;
+      line-height: 1.8;
+    }
+    .trial {
+      display: grid;
+      grid-template-columns: minmax(260px, 1fr) minmax(0, 1.4fr);
+      gap: 26px;
+    }
+    .trial h2 {
+      margin-bottom: 13px;
+    }
+    #pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 15px;
+    }
+    #pair input {
+      margin-top: 5px;
+    }
+    #pair span,
+    .result span {
+      overflow-wrap: anywhere;
+    }
+    #run {
+      width: 100%;
+    }
+    .results {
+      border-left: 1px solid var(--line);
+      padding-left: 26px;
+    }
+    #answer {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .result {
+      background: #f3f6fc;
+      border-radius: 11px;
+      padding: 14px;
+      color: var(--soft);
+      font-size: 14px;
+    }
+    .result strong {
+      display: block;
+      font: 600 clamp(22px, 2.8vw, 34px)/1.65 var(--mono);
+      overflow-wrap: anywhere;
+      color: var(--ink);
+    }
+    .result:last-child {
+      background: #ddf8ef;
+    }
+    .result:last-child strong {
+      color: var(--teal);
+    }
+    .record {
+      display: flex;
+      gap: 12px;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 4px 0;
+    }
+    .record > div {
+      min-width: 0;
+    }
+    code {
+      overflow-wrap: anywhere;
+      font: 13px var(--mono);
+    }
+    #pin {
+      display: block;
+      word-break: break-all;
+      margin-top: 5px;
+      color: var(--soft);
+    }
+    @media (max-width: 1050px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .scope {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 22px;
+        align-items: center;
+      }
+      #sources {
+        margin: 10px 0 0;
+      }
+      .source {
+        padding: 8px 0;
+      }
+    }
+    @media (max-width: 770px) {
+      .scope,
+      .trial,
+      .flow {
+        grid-template-columns: 1fr;
+      }
+      .rail {
+        display: none;
+      }
+      .results {
+        padding: 0;
+        border: 0;
+      }
+      .connector {
+        display: none;
+      }
+      .flow {
+        padding: 14px;
+        gap: 12px;
+      }
+      .flow:has(#merge:not([hidden])) #branches::after {
+        content: '↓  汇合计算';
+        color: var(--soft);
+        font-size: 13px;
+        text-align: center;
+      }
+      #branches {
+        gap: 9px;
+      }
+      .node {
+        padding: 12px;
+      }
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      #fields,
+      .entry {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+      .fieldgroup {
+        display: none;
+      }
+      .entry,
+      .entry.verify,
+      #fields {
+        border-top: 1px solid var(--line);
+        padding-top: 15px;
+        margin-top: 16px;
+      }
+      .entry strong,
+      #fields strong {
+        grid-column: 1/-1;
+      }
+      .grid label:nth-of-type(-n + 2) {
+        grid-column: span 3;
+      }
+      .grid label:nth-of-type(n + 3) {
+        grid-column: span 2;
+      }
+      .entry label span {
+        display: block;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--soft);
+        margin: 0 0 4px;
+        overflow-wrap: anywhere;
+      }
+      .grid input:not([type='checkbox']) {
+        padding: 8px 6px;
+        font-size: 13px;
+      }
+      #fields strong {
+        padding-bottom: 0;
+      }
+      .heading {
+        margin: 19px 0;
+      }
+      .name {
+        max-width: 100%;
+      }
+      .tool {
+        flex-wrap: wrap;
+      }
+      #answer {
+        grid-template-columns: 1fr;
+      }
+      .result {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+    }
+    @media (max-width: 440px) {
+      .entry,
+      .entry.verify,
+      #fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .grid label:nth-of-type(n) {
+        grid-column: span 1;
+      }
+      .grid label:last-child {
+        grid-column: 1/-1;
+      }
+      .branch {
+        grid-template-columns: 1fr;
+      }
+      #pair {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" fill="#2253c1" rx="10" />
+          <path
+            d="M9 10h4c5 0 5 8 10 8h4M9 26h4c5 0 5-8 10-8"
+            fill="none"
+            stroke="white"
+            stroke-width="2.7"
+          />
+          <circle cx="9" cy="10" r="3" fill="white" />
+          <circle cx="9" cy="26" r="3" fill="white" />
+          <circle cx="27" cy="18" r="3" fill="#74edc2" />
+        </svg>
+        Any2MCP
+      </div>
+      <span class="tag">本机离线窗口</span>
+    </header>
+    <div class="heading">
+      <div>
+        <h1 id="title">备料核算</h1>
+        <p id="intro">给出批次和工单，查出库存与需求，再算出余量。</p>
+      </div>
+      <div class="rail">
+        <span id="step1" class="active">01　填写示范</span>→<span id="step2">02　核对与试算</span>
+      </div>
+    </div>
+    <div id="edit" class="layout">
+      <section>
+        <div class="between">
+          <h2>输入与期望结果</h2>
+          <small>两项输入 · 三项输出</small>
+        </div>
+        <fieldset id="lesson">
+          <label class="tool"
+            >工具名称<input id="name" maxlength="63" spellcheck="false" autocomplete="off"
+          /></label>
+          <div class="grid fieldgroup">
+            <span class="inputs">输入</span><span class="outputs">期望结果</span>
+          </div>
+          <div id="fields" class="grid"><strong>字段名</strong></div>
+          <div id="rows"></div>
+          <div class="foot">
+            <div class="controls">
+              <button id="add">＋ 添加训练行</button><button id="remove">移除一行</button>
+            </div>
+            <small id="split"></small>
+          </div>
+        </fieldset>
+        <p class="small" style="margin-top: 16px">
+          最后两行分别核对来源和整个工具。新增训练行会插在验收行之前。
+        </p>
+      </section>
+      <aside class="scope">
+        <div>
+          <h2>核对授权范围</h2>
+          <p class="small" id="scope-note"></p>
+          <div id="sources"></div>
+        </div>
+        <div>
+          <label class="confirm"
+            ><input
+              type="checkbox"
+              id="consent"
+            />我确认示范和来源不含敏感信息，允许只读查询这些文件，并将示范与候选数值传给本机差值工具做验证。</label
+          >
+          <button id="learn" class="primary" disabled>学习并验证　→</button>
+          <p id="status" role="status"></p>
+        </div>
+      </aside>
+    </div>
+    <div id="ready" hidden>
+      <section>
+        <div class="between">
+          <h2 id="task"></h2>
+          <span id="pass" class="success"></span>
+        </div>
+        <div class="flow">
+          <div id="branches"></div>
+          <svg class="connector" viewBox="0 0 80 120" preserveAspectRatio="none" aria-hidden="true">
+            <path
+              d="M0 0H20Q35 0 35 14V46Q35 60 49 60H78M0 120H20Q35 120 35 106V74Q35 60 49 60"
+              fill="none"
+              stroke="#7599d8"
+              stroke-width="2"
+            />
+            <circle cx="35" cy="60" r="5" fill="#2253c1" />
+            <path d="M78 60l-8 -6v12Z" fill="#2253c1" />
+          </svg>
+          <div class="node" id="merge"></div>
+        </div>
+      </section>
+      <section class="trial">
+        <div>
+          <h2>试用新参数</h2>
+          <div id="pair"></div>
+          <button class="primary" id="run">通过 MCP 试算</button>
+          <p id="callStatus" role="status"></p>
+        </div>
+        <div class="results">
+          <h2>实际结果</h2>
+          <p id="waiting">输入一组新参数，核对工具返回的三个值。</p>
+          <div id="answer" hidden></div>
+        </div>
+      </section>
+      <div class="record">
+        <div><small>已保存配置　</small><code>bundle/mcp.json</code><small id="pin"></small></div>
+        <button id="review">查看示范</button>
+      </div>
+    </div>
+  </main>
+  <script>
+    'use strict'
+    const el = (id) => document.getElementById(id)
+    function add(parent, tag, content, cls) {
+      const node = document.createElement(tag)
+      if (content !== undefined) node.textContent = content
+      if (cls) node.className = cls
+      parent.append(node)
+      return node
+    }
+    function entry(parent, caption, id, value, max, description) {
+      const label = add(parent, 'label')
+      add(label, 'span', caption, 'field-name')
+      const input = add(label, 'input')
+      input.id = id
+      input.setAttribute('aria-label', description || caption)
+      input.maxLength = max
+      input.autocomplete = 'off'
+      input.spellcheck = false
+      input.value = value
+      return input
+    }
+    const phases = ['来源验收', '任务验收']
+    const headings = (demo) =>
+      demo
+        ? ['批次', '工单', '库存', '需求', '余量']
+        : ['输入一', '输入二', '输出一', '输出二', '输出三']
+    const values = (node) => Array.from(node.querySelectorAll('input'), (v) => v.value)
+    const rows = () => Array.from(el('rows').children, values)
+    function redraw(list) {
+      el('rows').replaceChildren()
+      list.forEach((row, i) => {
+        const phase = i - list.length + 2
+        const title = phase < 0 ? '训练 ' + String(i + 1).padStart(2, '0') : phases[phase]
+        const line = add(
+          el('rows'),
+          'div',
+          undefined,
+          phase === 0 ? 'entry verify grid' : 'entry grid',
+        )
+        add(line, 'strong', title)
+        row.forEach((v, j) => {
+          const field = values(el('fields'))[j] || '字段 ' + (j + 1)
+          const input = entry(
+            line,
+            field,
+            'r' + i + 'c' + j,
+            v,
+            j < 2 ? 256 : 11,
+            title + ' ' + field,
+          )
+          if (j >= 2) input.setAttribute('inputmode', 'text')
+        })
+      })
+      el('add').disabled = list.length >= 6
+      el('remove').disabled = list.length <= 4
+      el('split').textContent = list.length - 2 + ' 组训练 ＋ 2 组验收'
+    }
+    function state(node, msg, error = false) {
+      node.dataset.state = error ? 'error' : 'info'
+      node.textContent = msg
+    }
+    function clear() {
+      el('answer').hidden = true
+      el('answer').replaceChildren()
+      el('waiting').hidden = false
+      state(el('callStatus'), '')
+    }
+    function diagram({ graph, labels }) {
+      const { steps, outputs } = graph
+      const names = (ref) =>
+        Object.keys(outputs)
+          .filter((key) => outputs[key] === ref)
+          .join('、') || ref.replace(/^input\./, '')
+      const diff = steps.find((s) => s.tool === 'difference')
+      const inputs = steps.filter((s) => s.kind === 'dataset')
+      const standard =
+        steps.length === 3 &&
+        inputs.length === 2 &&
+        diff &&
+        inputs.every((s) => s.args.key.startsWith('input.') && s.fields.length === 1) &&
+        [diff.args.inventory, diff.args.held].every((ref) =>
+          inputs.some((s) => ref === s.id + '.' + s.fields[0].alias),
+        )
+      if (!standard) {
+        document.querySelector('.connector').hidden = true
+        document.querySelector('.flow').style.gridTemplateColumns = '1fr'
+        for (const s of steps) {
+          const box = add(el('branches'), 'div', undefined, 'node')
+          add(box, 'small', s.id + ' · ' + labels[s.tool])
+          add(
+            box,
+            'p',
+            Object.entries(s.args)
+              .map(([k, v]) => k + ' ← ' + v)
+              .join('　'),
+          )
+          if (s.fields)
+            add(
+              box,
+              'small',
+              s.fields
+                .map((f) => '第 ' + f.key + ' 列 → 第 ' + f.column + ' 列 · ' + f.alias)
+                .join('　'),
+            )
+        }
+        add(el('merge'), 'small', '输出映射')
+        add(
+          el('merge'),
+          'p',
+          Object.entries(outputs)
+            .map(([k, v]) => k + ' ← ' + v)
+            .join('　'),
+        )
+        return
+      }
+      for (const ref of [diff.args.inventory, diff.args.held]) {
+        const step = inputs.find((s) => s.id === ref.split('.')[0])
+        const field = step.fields[0]
+        const box = add(el('branches'), 'div', undefined, 'node branch')
+        const left = add(box, 'div')
+        add(left, 'small', '查找键 → 返回值')
+        add(left, 'b', names(step.args.key) + ' → ' + names(ref))
+        const right = add(box, 'div')
+        add(right, 'h3', labels[step.tool])
+        add(right, 'small', '第 ' + field.key + ' 列查第 ' + field.column + ' 列')
+      }
+      add(el('merge'), 'small', '汇合计算 · ' + labels[diff.tool])
+      add(el('merge'), 'p', names(diff.args.inventory) + ' − ' + names(diff.args.held))
+      add(el('merge'), 'b', '→ ' + names(diff.id + '.result'))
+    }
+    function reveal(result, info) {
+      el('edit').hidden = true
+      el('ready').hidden = false
+      el('step1').className = ''
+      el('step2').className = 'active'
+      el('title').textContent = '核对已学操作'
+      el('intro').textContent = '检查查找键、来源列和结果方向，再用一组新参数试算。'
+      el('task').textContent = result.name
+      el('pass').textContent = result.passed + ' 组验证通过'
+      el('pin').textContent = '固定版本　' + result.pin
+      diagram(result)
+      result.fields.slice(0, 2).forEach((name, i) => {
+        const key = entry(el('pair'), name, 'key' + i, info.trial[i], 256)
+        key.addEventListener('input', clear)
+      })
+      el('run').onclick = async () => {
+        clear()
+        state(el('callStatus'), '正在连接本机 MCP…')
+        el('run').disabled = el('key0').disabled = el('key1').disabled = true
+        const reply = await window
+          .ask(values(el('pair')))
+          .catch(() => ({ error: '无法连接本机服务。' }))
+        el('run').disabled = el('key0').disabled = el('key1').disabled = false
+        if (reply.error) return state(el('callStatus'), reply.error, true)
+        el('waiting').hidden = true
+        el('answer').hidden = false
+        reply.values.forEach((v, i) => {
+          const box = add(el('answer'), 'div', undefined, 'result')
+          add(box, 'span', result.fields[i + 2])
+          add(box, 'strong', v)
+        })
+        state(el('callStatus'), '已收到 MCP 返回的结果。')
+      }
+      el('review').onclick = () => {
+        el('edit').hidden = !el('edit').hidden
+        el('review').textContent = el('edit').hidden ? '查看示范' : '收起示范'
+        if (!el('edit').hidden) el('edit').scrollIntoView()
+      }
+      window.scrollTo(0, 0)
+    }
+    window.init = (info) => {
+      el('name').value = info.name
+      if (!info.demo) {
+        el('title').textContent = '双表核算'
+        el('intro').textContent = '为两项输入和三个整数结果命名，填写正确答案。'
+      }
+      el('scope-note').textContent = info.demo
+        ? '合成样例 · 两份文件和一个本机工具'
+        : '仅限启动时指定的文件和本机工具'
+      for (const [i, file] of [...info.files, 'difference'].entries()) {
+        const wasm = i === info.files.length
+        const line = add(el('sources'), 'div', undefined, 'source')
+        add(line, 'span', wasm ? 'WASM' : file.split('.').at(-1).slice(0, 5).toUpperCase(), 'icon')
+        const card = add(line, 'div')
+        add(card, 'p', file)
+        add(
+          card,
+          'small',
+          wasm
+            ? '有符号 32 位整数减法'
+            : info.demo
+              ? i
+                ? '工单需求 · 8 条'
+                : '批次库存 · 8 条'
+              : '只读文件 ' + (i + 1),
+        )
+      }
+      const labels = headings(info.demo)
+      info.fields.forEach((field, i) => {
+        const input = entry(el('fields'), labels[i], 'field' + i, field, 63, labels[i] + '字段名')
+        input.addEventListener('change', () => redraw(rows()))
+      })
+      redraw(info.rows)
+      el('add').onclick = () => {
+        const list = rows()
+        list.splice(list.length - 2, 0, Array(5).fill(''))
+        redraw(list)
+        el('r' + (list.length - 3) + 'c0').focus()
+      }
+      el('remove').onclick = () => {
+        const list = rows()
+        list.splice(list.length - 3, 1)
+        redraw(list)
+      }
+      el('lesson').oninput = () => {
+        if (el('status').dataset.state === 'error') {
+          state(el('status'), '')
+          el('learn').textContent = '学习并验证　→'
+        }
+      }
+      el('consent').onchange = () => {
+        el('learn').disabled = !el('consent').checked
+      }
+      el('learn').onclick = async () => {
+        const request = {
+          name: el('name').value,
+          fields: values(el('fields')),
+          rows: rows(),
+          confirmed: el('consent').checked,
+        }
+        el('learn').disabled = el('lesson').disabled = el('consent').disabled = true
+        el('learn').textContent = '正在学习…'
+        state(el('status'), '正在验证差值工具、比对来源并回放示范。')
+        const result = await window
+          .train(request)
+          .catch(() => ({ error: '未完成，请重新打开窗口。' }))
+        if (result.error) {
+          state(el('status'), result.error, true)
+          el('learn').disabled = el('lesson').disabled = el('consent').disabled = !!result.locked
+          el('learn').textContent = result.locked ? '核验未完成' : '重新学习　→'
+          return
+        }
+        state(el('status'), '')
+        el('learn').textContent = '已验证'
+        reveal(result, info)
+      }
+    }
+  </script>
+</html>

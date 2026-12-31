@@ -2,6 +2,8 @@
 
 有一张票号和正确展厅的对照表，另外有几份数据文件、一个网页和获准使用的查询程序。`discover` 从这些来源中选择可解释示范的最短只读流程，推断每一步应读取哪一列、将什么值交给下一个程序。生成的 MCP 只公开一个业务工具。
 
+本文介绍单输入、单输出的线性发现。多字段任务会自动使用[分支发现](graph-discovery.md)，支持一次取多列、同一数据源用多个键查询和多参数工具。也可显式指定 `"topology":"graph"`。
+
 ## 两分钟看懂补充示范
 
 在仓库根目录安装依赖。需要 Node.js 20.19+、npm 和 Chrome 或 Playwright Chromium。每次使用新的输出目录。
@@ -85,4 +87,4 @@ npm run routes -- --out .any2mcp/mixed --live
 
 `report.json` 记录来源编号（从 1 开始）、`discovery.path`、列位置或操作名、选定指纹、搜索计数和核验统计。`tools/` 与业务流程清单用于启动，`mcp.json` 含绝对路径，请留在本机。默认不额外导出原始示范。若使用 `--keep-examples`，将另存 `evidence/project.json`，包含示范值、派生交接值和所需文档。可将它交给 [`refresh`](refresh.md)，使用原版本摘要、`--confirm-samples`、所选来源权限和相应的 `--allow-operation`。书展示例保留这些合成数据以演示维护。
 
-输入输出有多个字段、存在分支或需要重复使用同一工具时，已有能力可用 [`generate`](generate.md)。已知软件顺序并需要并行来源核对时，可用 [`learn`](lesson.md)。这三个学习入口都限定只读任务。
+需要在已有能力及人工限定的参数来源中推断时，可用 [`generate`](generate.md)。已知软件顺序并需要并行来源核对时，可用 [`learn`](lesson.md)。这三个学习入口都限定只读任务。

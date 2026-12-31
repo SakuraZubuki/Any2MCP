@@ -12,6 +12,10 @@ type Graph = z.infer<typeof workflowDefinition>
 type Step = Graph['steps'][number]
 type Wire = Step['args'][string]
 type Columns = Map<string, string[]>
+export type CheckSignals = (
+  workflow: Graph,
+  columns: ReadonlyMap<string, readonly string[]>,
+) => void
 type State = { steps: Step[]; columns: Columns; handoff?: string[] }
 type Operation = {
   name: string
@@ -257,6 +261,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     const next: State[] = []
     const seen = new Set<string>()
     const graphs: Graph[] = []
+    let winningColumns: Columns | undefined
     for (const state of level)
       for (const op of ops) {
         if (allowed && !allowed.has(op.name)) continue
@@ -313,22 +318,29 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
                 'GENERATE_AMBIGUOUS: vary the training cases or narrow the approved fields.',
               )
             if (graphs.length >= 64) throw new Error('CHALLENGE_CANDIDATE_LIMIT')
+            if (!enumerate) winningColumns = columns
             graphs.push({ version: 1, inputs: inputSchema(steps, ops, inputs), steps, outputs })
           }
         }
       }
     if (graphs.length) {
       await stable()
-      return { graphs, stats, evaluate, stable }
+      return { graphs, stats, evaluate, stable, winningColumns }
     }
     level = next
   }
   throw new Error('GENERATE_NO_MATCH')
 }
 
-export async function infer(client: WorkflowPeer, p: Training, tools: Capability[]) {
-  const { graphs, stats, stable } = await search(client, p, tools, false)
+export async function infer(
+  client: WorkflowPeer,
+  p: Training,
+  tools: Capability[],
+  check?: CheckSignals,
+) {
+  const { graphs, stats, stable, winningColumns } = await search(client, p, tools, false)
   const workflow = graphs[0]!
+  check?.(workflow, winningColumns!)
   const plan = await planWorkflow(client, workflow)
   await stable()
   return { workflow, plan, stats }
