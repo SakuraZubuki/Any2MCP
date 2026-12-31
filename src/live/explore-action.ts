@@ -32,7 +32,11 @@ const observation = z.strictObject({
   before: hash,
   after: hash,
   textChanged: z.boolean(),
-  rowEffect: z.enum(['changed', 'unavailable']).optional(),
+  rowEffect: z.enum(['changed', 'unavailable', 'opened']).optional(),
+  dialogEffect: z.enum(['opened', 'closed', 'updated', 'unchanged']).optional(),
+  dialogKey: hash.optional(),
+  dialogOpener: hash.optional(),
+  dialogTitle: z.string().max(160).optional(),
   otherRows: z.int().nonnegative().max(79).optional(),
   example: z.strictObject({ before: z.string().max(128), after: z.string().max(192) }).optional(),
   revealed: z.array(label).max(80),
@@ -41,17 +45,49 @@ export const evidence = observation
   .extend({
     control: descriptor,
     secondRow: observation.optional(),
+    secondDialog: observation.optional(),
   })
-  .refine(({ control, rowEffect, otherRows, secondRow, path }) => {
-    if (!control.row) return !secondRow && rowEffect === undefined && otherRows === undefined
-    if (!rowEffect || otherRows === undefined) return false
-    return (
-      !secondRow ||
-      ((secondRow.otherRows ?? 0) > 0 &&
-        secondRow.rowEffect === rowEffect &&
-        secondRow.path.at(-1)?.key !== path.at(-1)?.key)
-    )
-  })
+  .refine(
+    ({
+      control,
+      rowEffect,
+      otherRows,
+      secondRow,
+      secondDialog,
+      path,
+      dialogKey,
+      dialogTitle,
+      dialogOpener,
+      dialogEffect,
+    }) => {
+      if ((dialogKey === undefined) !== (dialogTitle === undefined)) return false
+      if (dialogEffect && (!dialogKey || control.kind !== 'press')) return false
+      if ((dialogEffect === 'updated' || dialogEffect === 'unchanged') !== !!dialogOpener)
+        return false
+      if (control.row && (rowEffect === 'opened') !== (dialogEffect === 'opened')) return false
+      if (
+        secondDialog &&
+        (control.row ||
+          (dialogEffect !== 'updated' && dialogEffect !== 'unchanged') ||
+          secondDialog.dialogEffect !== dialogEffect ||
+          secondDialog.dialogKey !== dialogKey ||
+          secondDialog.dialogOpener !== dialogOpener ||
+          secondDialog.path.at(-1)?.key !== path.at(-1)?.key ||
+          equal(secondDialog.path, path))
+      )
+        return false
+      if (!control.row) return !secondRow && rowEffect === undefined && otherRows === undefined
+      if (!rowEffect || otherRows === undefined) return false
+      return (
+        !secondRow ||
+        ((secondRow.otherRows ?? 0) > 0 &&
+          secondRow.rowEffect === rowEffect &&
+          secondRow.dialogKey === dialogKey &&
+          secondRow.dialogEffect === dialogEffect &&
+          secondRow.path.at(-1)?.key !== path.at(-1)?.key)
+      )
+    },
+  )
 export type Evidence = z.infer<typeof evidence>
 export const profile = z.strictObject({
   resourceDigest: hash,
@@ -200,41 +236,105 @@ export async function settle(b: Board, accept?: (view: Surface) => boolean, ms =
 }
 // Verify what changed in the addressed record independently of selection
 // order and global status messages. A different record must not be edited.
-export function rowEffect(before: Surface, after: Surface, c: Control) {
+function rows(v: Surface, c: Control) {
+  const map = new Map<string, string[]>()
+  for (const r of v.controls)
+    if (r.row && r.collection === c.collection) {
+      const entries = map.get(r.row) ?? []
+      entries.push(digest(r))
+      map.set(r.row, entries)
+    }
+  return map
+}
+function compareRows(before: Surface, after: Surface, c: Control) {
   if (!c.row || !c.collection) return
-  const rows = (v: Surface) => {
-    const map = new Map<string, string[]>()
-    for (const r of v.controls)
-      if (r.row && r.collection === c.collection) {
-        const entries = map.get(r.row) ?? []
-        entries.push(digest(r))
-        map.set(r.row, entries)
-      }
-    return map
-  }
-  const a = rows(before),
-    b = rows(after)
+  const a = rows(before, c),
+    b = rows(after, c)
   const first = a.get(c.row),
     last = b.get(c.row)
   a.delete(c.row)
   b.delete(c.row)
-  if (!first || equal(first, last) || !equal(a, b)) return
-  return { rowEffect: last ? ('changed' as const) : ('unavailable' as const), otherRows: a.size }
+  if (!first || !equal(a, b)) return
+  const effect = !last ? 'unavailable' : equal(first, last) ? 'unchanged' : 'changed'
+  return { effect, otherRows: a.size } as const
 }
-export function succeeded(before: Surface, after: Surface, step: Step, c: Control) {
-  if (equal(before, after) || (c.row && !rowEffect(before, after, c))) return false
-  if (c.kind === 'press') return true
-  const field = after.controls.find((v) => v.key === c.key)
-  return field?.value === (c.kind === 'radio' ? true : step.value)
+
+// A dialog replaces the entire visible view. Keep the opener in memory
+// until the dialog closes, without exposing any background controls.
+type Origin = { before: Surface; control: Control }
+export type Focus = { key: string; origin?: Origin }
+export function initialFocus(view: Surface): Focus | undefined {
+  return view.dialog && { key: view.dialog.key }
 }
-export async function perform(b: Board, before: Surface, step: Step) {
+export function verifyFocus(view: Surface, focus?: Focus) {
+  requireWeb(view.dialog?.key === focus?.key, 'DIALOG')
+  if (!focus?.origin) return
+  const { before, control } = focus.origin
+  // A literal, separate line must identify exactly one of the rows.
+  const lines = new Set(
+    view.text.split(/\n+/).map((line) => line.trim().replace(/\s+/gu, ' ').normalize('NFC')),
+  )
+  const matches = [...rows(before, control).keys()].filter((row) => lines.has(row))
+  requireWeb(matches.length === 1 && matches[0] === control.row, 'DIALOG_ROW')
+}
+type Effect = Pick<
+  Evidence,
+  'rowEffect' | 'otherRows' | 'dialogEffect' | 'dialogKey' | 'dialogTitle' | 'dialogOpener'
+>
+export async function perform(b: Board, before: Surface, step: Step, focus?: Focus) {
+  verifyFocus(before, focus)
   const c = before.controls.find((x) => x.key === step.key)
   requireWeb(c && !c.disabled && valid(describe(c), step.value), 'CONTROL')
   await actOnSurface(b, c, step.value)
-  return settle(b, (view) => succeeded(before, view, step, c))
+  const after = await settle(b, (view) => {
+    if (equal(before, view)) return false
+    if (c.kind !== 'press') {
+      const field = view.controls.find((v) => v.key === c.key)
+      if (field?.value !== (c.kind === 'radio' ? true : step.value)) return false
+    }
+    if (c.row && !view.dialog) {
+      const result = compareRows(before, view, c)
+      return !!result && result.effect !== 'unchanged'
+    }
+    return true
+  })
+  const dialog = before.dialog ?? after.dialog
+  const effect: Effect = dialog ? { dialogKey: dialog.key, dialogTitle: dialog.title } : {}
+  let next = focus
+  let returned: { row: string; otherRows: number } | undefined
+  if (!before.dialog && after.dialog) {
+    requireWeb(c.kind === 'press', 'DIALOG')
+    next = { key: after.dialog.key }
+    effect.dialogEffect = 'opened'
+    if (c.row) {
+      next.origin = { before, control: c }
+      effect.rowEffect = 'opened'
+      effect.otherRows = rows(before, c).size - 1
+    }
+  } else if (before.dialog && !after.dialog) {
+    requireWeb(c.kind === 'press' && !c.row, 'DIALOG')
+    effect.dialogEffect = 'closed'
+    if (focus?.origin) {
+      const origin = focus.origin
+      const result = compareRows(origin.before, after, origin.control)
+      requireWeb(result && result.effect !== 'unavailable', 'ROW_EFFECT')
+      effect.dialogOpener = origin.control.family
+      effect.dialogEffect = result.effect === 'changed' ? 'updated' : 'unchanged'
+      returned = { row: origin.control.row!, otherRows: result.otherRows }
+    }
+    next = undefined
+  } else if (c.row) {
+    const result = compareRows(before, after, c)
+    requireWeb(result && result.effect !== 'unchanged', 'ROW_EFFECT')
+    effect.rowEffect = result.effect
+    effect.otherRows = result.otherRows
+  }
+  verifyFocus(after, next)
+  return { after, effect, focus: next, returned }
 }
 export function stateKey(view: Surface) {
-  return digest(
+  return digest([
+    view.dialog?.key,
     view.controls.map((c) => [describe(c), c.key, c.disabled, c.kind === 'radio' ? c.value : null]),
-  )
+  ])
 }

@@ -25,6 +25,7 @@ export type Control = {
 export type Surface = {
   title: string
   text: string
+  dialog?: { key: string; title: string; kind: 'native' | 'aria' }
   controls: Control[]
   highlights?: { legend: string; text: string }[]
 }
@@ -40,6 +41,17 @@ function scan() {
     el.getClientRects().length > 0 &&
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
     Array.from(el.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0)
+  // Native top-layer dialogs implicitly make the rest of the document
+  // inert. Custom modal dialogs declare the same boundary via ARIA.
+  const modals = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'dialog:modal, [role="dialog"][aria-modal="true" i], [role="alertdialog"][aria-modal="true" i]',
+    ),
+  ).filter((el) => el.matches('dialog:modal') || visible(el))
+  if (modals.length > 1 || (modals[0] && !visible(modals[0]))) return null
+  const modal = modals[0]
+  const scope = modal ?? document.body
+  if (!scope) return null
   // Ignore the current state of embedded controls when computing a label.
   const words = (root: Element) => {
     const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -62,7 +74,8 @@ function scan() {
     const ids = clean(el.getAttribute('aria-labelledby'))
     if (ids) {
       const parts = ids.split(' ').map((id) => document.getElementById(id))
-      if (parts.every((n) => n && n !== el)) return clean(parts.map((n) => words(n!)).join(' '))
+      if (parts.every((n) => n && n !== el && scope.contains(n)))
+        return clean(parts.map((n) => words(n!)).join(' '))
     }
     const explicit = clean(el.getAttribute('aria-label'))
     if (explicit) return explicit
@@ -72,7 +85,12 @@ function scan() {
       el instanceof HTMLSelectElement ||
       el instanceof HTMLButtonElement
     ) {
-      const labels = clean(Array.from(el.labels ?? [], words).join(' '))
+      const labels = clean(
+        Array.from(el.labels ?? [])
+          .filter((n) => scope.contains(n))
+          .map(words)
+          .join(' '),
+      )
       if (labels) return labels
     }
     if (el instanceof HTMLInputElement && (el.type === 'button' || el.type === 'submit'))
@@ -87,6 +105,20 @@ function scan() {
     }
     return clean(el.getAttribute('title')) || clean(el.getAttribute('placeholder'))
   }
+  function dialogInfo(el: HTMLElement) {
+    const heading = el.querySelector<HTMLElement>('h1,h2,h3,h4,h5,h6,[role=heading]')
+    const title = (labelled(el) || (heading && visible(heading) ? words(heading) : '')).slice(
+      0,
+      160,
+    )
+    const path: string[] = []
+    for (let p: Element | null = el; p && p.parentElement; p = p.parentElement) {
+      path.push(p.tagName + '#' + Array.prototype.indexOf.call(p.parentElement.children, p))
+    }
+    const kind = el.matches('dialog:modal') ? ('native' as const) : ('aria' as const)
+    return { title, kind, basis: [kind, el.id, el.getAttribute('role'), path, title] }
+  }
+  const dialog = modal ? dialogInfo(modal) : undefined
   // Treat an item heading as an address supplied by the user, never as
   // executable code or a CSS selector. Resolve it again on every capture.
   // A missing/duplicate heading cannot turn a row button into a global one.
@@ -97,12 +129,12 @@ function scan() {
   >()
   function rowOf(el: HTMLElement) {
     const item = el.closest(rowSelector)
-    if (!item) return undefined
+    if (!item || !scope.contains(item)) return undefined
     const table = item.matches('tr,[role=row]')
     const parent = item.parentElement?.closest(
       table ? 'table,[role=table],[role=grid]' : 'ul,ol,[role=list]',
     )
-    if (!parent || parent.closest(rowSelector)) return null
+    if (!parent || !scope.contains(parent) || parent.closest(rowSelector)) return null
     let unique = scopes.get(parent)
     if (!unique) {
       unique = new Map()
@@ -204,15 +236,31 @@ function scan() {
   // A default local form is eligible for a JS handler. The board's CSP
   // still forbids native submission or navigation, even if discovery fails.
   const localForm = (form: HTMLFormElement) =>
-    !form.matches('[action],[target],[method],[enctype],[novalidate]') &&
-    form.method === 'get' &&
+    scope.contains(form) &&
+    !form.matches('[action],[target],[enctype],[novalidate]') &&
+    ((!form.hasAttribute('method') && form.method === 'get') ||
+      (dialog?.kind === 'native' &&
+        form.method === 'dialog' &&
+        form.closest('dialog') === modal)) &&
     !form.querySelector('a[href],area[href],' + overrides) &&
-    Array.from(form.elements).every((field) => !field.matches(overrides) && !sensitive(field))
+    Array.from(form.elements).every(
+      (field) => scope.contains(field) && !field.matches(overrides) && !sensitive(field),
+    )
   const blocked = (el: HTMLElement) => {
     const outbound = 'a,area,[href],[download],[target],[role=link],' + overrides
     if (el.closest(outbound) || el.querySelector(outbound) || sensitive(el)) return true
+    if (modal && 'form' in el && el.form instanceof HTMLFormElement && !scope.contains(el.form))
+      return true
     if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) {
-      if (el.type === 'reset') return true
+      if (el.type === 'reset')
+        return !(
+          el instanceof HTMLButtonElement &&
+          dialog?.kind === 'native' &&
+          el.form &&
+          el.form.contains(el) &&
+          el.form.method === 'dialog' &&
+          localForm(el.form)
+        )
       if (el.type === 'submit') {
         if (el.form) return !localForm(el.form)
         return !(
@@ -318,7 +366,7 @@ function scan() {
       return value === undefined ? { kind: 'press' } : { kind: 'press', value }
     }
   }
-  const candidates = document.querySelectorAll<HTMLElement>(
+  const candidates = scope.querySelectorAll<HTMLElement>(
     'input,textarea,select,button,summary,[role]',
   )
   if (candidates.length > 1024) return null
@@ -368,7 +416,7 @@ function scan() {
   // Body text flattens adjacent marks. Keep the visible legend associated
   // with a matching background, omitting ambiguous colors and large pages.
   function highlights() {
-    const elements = document.querySelectorAll<HTMLElement>('div,span,i,b,mark,ins,del')
+    const elements = scope.querySelectorAll<HTMLElement>('div,span,i,b,mark,ins,del')
     if (elements.length > 1024) return []
     const colors = new Map<string, string | null>()
     const marked: { color: string; text: string }[] = []
@@ -407,10 +455,25 @@ function scan() {
       })
       .slice(0, 24)
   }
+  // Chromium includes the list of options of a collapsed select in
+  // innerText. They are alternatives, not selected values or row labels.
+  // Keep the exact selection in controls and choices in the input schema.
+  let text = scope.innerText
+  if (modal) {
+    const choices = new Set(
+      Array.from(modal.querySelectorAll('select option'), (o) => clean(o.textContent)),
+    )
+    if (choices.size)
+      text = text
+        .split('\n')
+        .filter((line) => !choices.has(clean(line)))
+        .join('\n')
+  }
   return {
     highlights: highlights(),
     title: clean(document.title).slice(0, 240),
-    text: document.body?.innerText.trim().slice(0, 4000) ?? '',
+    text: text.trim().slice(0, 4000),
+    dialog,
     entries,
   }
 }
@@ -435,18 +498,24 @@ async function capture<T>(
       (s) =>
         s && {
           highlights: s.highlights,
+          dialog: s.dialog,
           title: s.title,
           text: s.text,
           entries: s.entries.map(({ role, control, indices }) => ({ role, control, indices })),
         },
     )
     requireWeb(data, 'LIMIT')
+    const dialog = data.dialog && {
+      key: digest(data.dialog.basis),
+      title: data.dialog.title,
+      kind: data.dialog.kind,
+    }
     const labels = new Set<string>(),
       ambiguous = new Set<string>()
     const entries = data.entries
       .map(({ role, control, indices }, index) => {
         const verb = digest([control.kind, control.label.normalize('NFC')])
-        const family = digest([verb, role])
+        const family = digest(dialog ? [verb, role, dialog.key] : [verb, role])
         const name = control.row ? digest([verb, control.row]) : verb
         if (labels.has(name)) ambiguous.add(name)
         labels.add(name)
@@ -463,6 +532,7 @@ async function capture<T>(
       .filter((e) => !ambiguous.has(e.name))
     requireWeb(entries.length <= 80, 'LIMIT')
     const view = {
+      ...(dialog ? { dialog } : {}),
       ...(data.highlights.length ? { highlights: data.highlights } : {}),
       title: data.title,
       text: data.text,

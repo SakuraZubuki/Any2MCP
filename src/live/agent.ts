@@ -12,6 +12,7 @@ type Options = {
   onEvent?: (event: unknown) => void
 }
 type Step = { tool: string; input: ObjectValue; output: ObjectValue }
+type Dialog = { kind: 'native' | 'aria'; title: string; row?: string }
 const strict = (properties: ObjectValue, required: string[] = Object.keys(properties)) => ({
   type: 'object',
   properties,
@@ -21,6 +22,57 @@ const strict = (properties: ObjectValue, required: string[] = Object.keys(proper
 const finalAnswer = strict({ answer: { type: 'string' } })
 const desktopPrefix = /^(?:first_|second_)?desktop_/
 const webPrefix = /^(?:first_|second_)?web_/
+
+const dialogGuide =
+  'An open dialog replaces its background. Use only its available controls in that window. Opening or filling a dialog does not save it. Follow the original request to confirm, cancel, or leave a draft open. If unsure, leave it open. Never claim a save without evidence.'
+
+function dialogOf({ dialog, dialogEffect }: ObjectValue): Dialog | undefined {
+  if (
+    dialogEffect !== undefined &&
+    (typeof dialogEffect !== 'string' ||
+      !['opened', 'closed', 'updated', 'unchanged'].includes(dialogEffect) ||
+      (dialogEffect === 'opened') !== (dialog !== undefined))
+  )
+    throw new Error('LIVE_AGENT_VIEW')
+  if (dialog === undefined) return
+  if (
+    !record(dialog) ||
+    (dialog.kind !== 'native' && dialog.kind !== 'aria') ||
+    typeof dialog.title !== 'string' ||
+    (dialog.row !== undefined && (typeof dialog.row !== 'string' || !dialog.row.trim()))
+  )
+    throw new Error('LIVE_AGENT_VIEW')
+  return { kind: dialog.kind, title: dialog.title, ...(dialog.row ? { row: dialog.row } : {}) }
+}
+
+function dialogHint(view: ObjectValue) {
+  if (view.dialog !== undefined) {
+    const empty = Array.isArray(view.controls)
+      ? view.controls.flatMap((c) =>
+          record(c) && c.kind === 'select' && c.value === '' ? [c.label] : [],
+        )
+      : []
+    return (
+      '\n' +
+      dialogGuide +
+      (empty.length
+        ? '\nCurrent selection is EMPTY for ' +
+          JSON.stringify(empty) +
+          '. Report a blank selection when asked. Earlier values and available choices are not the current value.'
+        : '')
+    )
+  }
+  switch (view.dialogEffect) {
+    case 'updated':
+      return '\nThe dialog closed and the target row changed. Check the observed result.'
+    case 'unchanged':
+      return '\nThe dialog closed and the target row was unchanged. Do not report a saved change.'
+    case 'closed':
+      return '\nThe dialog closed. Closing alone does not prove a save.'
+    default:
+      return ''
+  }
+}
 
 // Desktop state may contain additional evidence. Keep it intact in the audit
 // record, but require a usable view before presenting any controls.
@@ -152,6 +204,7 @@ export async function runAgent(
   steps: Step[]
   initial?: Record<string, ObjectValue>
   pendingForms?: string[]
+  pendingDialogs?: Record<string, Dialog>
 }> {
   const { endpoint, model, goal, maxSteps, onEvent } = options
   const port = localPort(endpoint)
@@ -173,21 +226,35 @@ export async function runAgent(
   const initial: Record<string, ObjectValue> = {}
   const active = new Map<string, Set<string>>()
   const rows = new Map<string, Set<string>>()
-  const rowViews = new Map<string, ObjectValue>()
+  const latest = new Map<string, ObjectValue>()
+  const pending = new Map<string, string>()
+  const dialogs = new Map<string, Dialog>()
+  const reviewedDialogs = new Set<string>()
   const update = (prefix: string, output: ObjectValue) => {
     if (!Array.isArray(output.controls) || (desktopPrefix.test(prefix) && !desktopState(output)))
       throw new Error('LIVE_AGENT_VIEW')
     const names = new Set([prefix + 'read'])
     // Each observation replaces that window's complete view. Never carry an
     // old row over to a different tool, page or later revision of this view.
-    if (rows.size && webPrefix.test(prefix)) rowViews.set(prefix + 'read', output)
+    if (webPrefix.test(prefix)) {
+      const previous = dialogs.get(prefix)
+      const dialog = dialogOf(output)
+      latest.set(prefix + 'read', output)
+      // A dialog owns a distinct set of actions. Neither entry nor exit
+      // authorizes an earlier submit button, even when the label matches.
+      if (dialog || previous) pending.delete(prefix)
+      if (!dialog || output.dialogEffect === 'opened') reviewedDialogs.delete(prefix)
+      if (dialog) dialogs.set(prefix, dialog)
+      else dialogs.delete(prefix)
+    }
     for (const [name, choices] of rows) if (name.startsWith(prefix)) choices.clear()
     for (const item of output.controls) {
       if (!record(item) || item.tool === undefined) continue
       if (
         typeof item.tool !== 'string' ||
         !item.tool.startsWith(prefix) ||
-        !validators.has(item.tool)
+        !validators.has(item.tool) ||
+        (dialogs.has(prefix) && item.disabled !== undefined && typeof item.disabled !== 'boolean')
       )
         throw new Error('LIVE_AGENT_VIEW')
       if (item.disabled === true) continue
@@ -205,6 +272,8 @@ export async function runAgent(
       names.add(item.tool)
     }
     active.set(prefix, names)
+    const submit = pending.get(prefix)
+    if (submit && !names.has(submit)) pending.delete(prefix)
   }
   if (options.observeLivePages) {
     // Desktop controls and row actions require a trusted, read-only observer
@@ -245,9 +314,12 @@ export async function runAgent(
   }
   const forms = Object.values(initial).some(
     (view) =>
-      Array.isArray(view.controls) && view.controls.some((c) => record(c) && c.submit === true),
+      view.dialog === undefined &&
+      Array.isArray(view.controls) &&
+      view.controls.some((c) => record(c) && c.submit === true),
   )
   const pageGuide = [
+    dialogs.size && dialogGuide,
     rows.size &&
       'For a row action, copy the exact row title paired with that tool in the latest view of its window. Never use a position or a title from another control. If asked to remove a row, call its removal tool after it appears. Reporting a shorter list cannot remove rows. Read results from the observation directly. Never change sort order unless requested.',
     observedAll &&
@@ -270,6 +342,7 @@ export async function runAgent(
   // Keep full snapshots in the audit record. Repeating every button name
   // three times in the prompt can obscure the result of a text operation.
   function present(tool: string, output: ObjectValue) {
+    if (webPrefix.test(tool) && output.dialog !== undefined) return output
     if (desktopPrefix.test(tool) && Array.isArray(output.controls) && output.controls.length > 8) {
       // The catalog already describes the buttons. Retain fields and
       // disabled controls; avoid burying the result under another keypad.
@@ -322,7 +395,6 @@ export async function runAgent(
     },
   ]
   const steps: Step[] = []
-  const pending = new Map<string, string>()
   let checkedInitial = false
   let checkedPending = false
   let reviewedWindows = false
@@ -359,6 +431,31 @@ export async function runAgent(
         })
         continue
       }
+      const pendingDialogs = Object.fromEntries(
+        [...dialogs].map(([prefix, dialog]) => [prefix + 'read', dialog]),
+      )
+      // A draft is a legitimate end state. Review an early stop once per
+      // open dialog, without selecting a button or retrying a prior action.
+      if (!done && !observedAll && [...dialogs.keys()].some((p) => !reviewedDialogs.has(p))) {
+        for (const prefix of dialogs.keys()) reviewedDialogs.add(prefix)
+        onEvent?.(structuredClone({ type: 'review', pendingDialogs }))
+        messages.push({
+          role: 'user',
+          content:
+            'Review the original request: ' +
+            goal +
+            '\nStill open: ' +
+            JSON.stringify(
+              Object.fromEntries(Object.keys(pendingDialogs).map((k) => [k, latest.get(k)])),
+            ) +
+            '\n' +
+            Object.keys(pendingDialogs)
+              .map((k) => dialogHint(latest.get(k)!))
+              .join('\n') +
+            ' Do not repeat prior changes. You can finish with the current state.',
+        })
+        continue
+      }
       if (
         !done &&
         !reviewedWindows &&
@@ -369,6 +466,7 @@ export async function runAgent(
           .filter(
             ([prefix, names]) =>
               names.size > 1 &&
+              !dialogs.has(prefix) &&
               !steps.some((s) => s.tool.startsWith(prefix) && s.tool !== prefix + 'read'),
           )
           .map(([prefix]) => prefix + 'read')
@@ -381,7 +479,7 @@ export async function runAgent(
               'Review the user request: ' +
               goal +
               '\nThese applications were observed but have had NO edits or presses: ' +
-              JSON.stringify(untouched.map((k) => present(k, rowViews.get(k) ?? initial[k]!))) +
+              JSON.stringify(untouched.map((k) => present(k, latest.get(k) ?? initial[k]!))) +
               '. If the original request requires work there, continue with their tools. Otherwise leave them alone. Never claim to have changed them.',
           })
           continue
@@ -410,6 +508,7 @@ export async function runAgent(
       if (
         !done &&
         !reviewedRows &&
+        !dialogs.size &&
         rows.size &&
         steps.some((s) => s.output.applied === true) &&
         !steps.some((s) => rows.has(s.tool)) &&
@@ -471,6 +570,7 @@ export async function runAgent(
         steps,
         ...(active.size ? { initial } : {}),
         ...(pendingForms.length ? { pendingForms } : {}),
+        ...(dialogs.size ? { pendingDialogs } : {}),
       }
     }
     const tool = record(choice) ? choice.tool : undefined
@@ -497,10 +597,13 @@ export async function runAgent(
     if (done) throw new Error('LIVE_AGENT_LIMIT')
     onEvent?.(structuredClone({ type: 'call', tool, input }))
     const output = await invoke(client, tool, input)
+    let hint = ''
     for (const prefix of active.keys())
       if (tool.startsWith(prefix)) {
+        const wasDialog = dialogs.has(prefix)
         update(prefix, output)
-        if (tool === prefix + 'read') continue
+        if (webPrefix.test(prefix)) hint = dialogHint(output)
+        if (tool === prefix + 'read' || wasDialog || dialogs.has(prefix)) continue
         pending.delete(prefix)
         if (
           output.applied !== true ||
@@ -509,7 +612,13 @@ export async function runAgent(
         )
           continue
         const ready = output.controls.flatMap((c) =>
-          record(c) && c.submit === true && typeof c.tool === 'string' ? [c.tool] : [],
+          record(c) &&
+          c.submit === true &&
+          typeof c.tool === 'string' &&
+          c.disabled !== true &&
+          allowed(c.tool)
+            ? [c.tool]
+            : [],
         )
         if (ready.length === 1) pending.set(prefix, ready[0]!)
       }
@@ -526,6 +635,7 @@ export async function runAgent(
               ? 'No edit was applied. Observation: '
               : 'Tool succeeded. Observation: ') +
           JSON.stringify(present(tool, output)) +
+          hint +
           '\n' +
           (steps.length === maxSteps
             ? 'Action limit reached. Report completed actions and any remaining work.'
@@ -534,9 +644,23 @@ export async function runAgent(
               '\nAlready called: ' +
               steps
                 .filter((s) => s.output.applied !== false || s.output.dispatched === true)
-                .map((s) => s.tool)
+                .map((s) =>
+                  output.dialog && s.output.dialog && Object.keys(s.input).length
+                    ? s.tool + '(' + JSON.stringify(s.input).slice(0, 256) + ')'
+                    : s.tool,
+                )
                 .join(', ') +
-              '. Continue only if needed, otherwise answer now.'),
+              (output.dialogEffect === 'opened' &&
+              steps
+                .slice(0, -1)
+                .some(
+                  (s) =>
+                    s.tool === tool &&
+                    s.input.row === input.row &&
+                    s.output.dialogEffect === 'opened',
+                )
+                ? '. The dialog is open again. For a verification step read the latest control values, including blanks, and answer immediately. Only edit if the user explicitly requested additional changes.'
+                : '. Continue only if needed, otherwise answer now.')),
       },
     )
   }

@@ -299,3 +299,65 @@ test('native form navigation remains blocked without an application preventDefau
   )
   assert.deepEqual(requests, [['GET', '/view']])
 })
+
+test('dialog form submit and reset are scoped to a native modal, without navigation or hidden controls', async (t) => {
+  const { act, find, read, requests } = await fixture(
+    t,
+    `
+  <form id="external" method="dialog"><button>Outside</button></form>
+  <button id="start">Open</button>
+  <dialog aria-label="Pick one">
+    <form method="dialog">
+      <label>Color<select><option></option><option>Blue</option><option>Gold</option></select></label>
+      <button type="reset">Clear</button><button>Confirm</button>
+    </form>
+    <button type="reset" form="external">Reset outside</button>
+    <button form="external">Submit outside</button>
+    <form method="dialog" action="/"><button>Destination</button></form>
+    <form method="dialog"><button formmethod="post">Override</button></form>
+    <form method="dialog"><input type="hidden"><button>Has hidden</button></form>
+    <form method="post"><button>Post</button></form>
+  </dialog>
+  <script>
+  const d=document.querySelector('dialog')
+  document.getElementById('start').onclick=()=>d.showModal()
+  d.querySelector('button').onclick=()=>d.close()
+  </script>`,
+  )
+  assert.deepEqual(
+    (await read()).controls.map((c) => c.label),
+    ['Open'],
+  )
+  await act('Open')
+  const view = await read()
+  assert.deepEqual(
+    view.controls.map((c) => c.label),
+    ['Color', 'Clear', 'Confirm'],
+  )
+  assert.doesNotMatch(view.text, /Blue|Gold/)
+  assert.deepEqual((await find('Color')).options, ['Blue', 'Gold'])
+  await act('Color', 'Blue')
+  await act('Confirm')
+  assert.equal((await read()).dialog, undefined)
+  await act('Open')
+  assert.equal((await find('Color')).value, 'Blue')
+  await act('Color', 'Gold')
+  await act('Clear')
+  await act('Open')
+  assert.equal((await find('Color')).value, '')
+  assert.deepEqual(requests, [['GET', '/view']])
+})
+
+test('a submit handler changing dialog submission into navigation stays denied', async (t) => {
+  const { act, requests } = await fixture(
+    t,
+    `
+  <dialog><form method="dialog"><button>Done</button></form></dialog>
+  <script>
+   document.querySelector('dialog').showModal()
+   document.forms[0].onsubmit=()=>{document.forms[0].method='post'}
+  </script>`,
+  )
+  await assert.rejects(act('Done'), /LIVE_WEB_DENIED/)
+  assert.deepEqual(requests, [['GET', '/view']])
+})

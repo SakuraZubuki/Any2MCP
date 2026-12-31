@@ -192,6 +192,23 @@ function restrict() {
   // Local JS forms may update the interface in a submit handler. An actual
   // form navigation is never an admissible action, even on a loopback page.
   addEventListener('submit', (event) => {
+    // A native dialog form closes its owner locally. Recheck the form
+    // and submitter after application handlers, including any overrides.
+    const form = event.target
+    const dialog = form instanceof HTMLFormElement && form.closest('dialog:modal')
+    if (
+      dialog &&
+      form instanceof HTMLFormElement &&
+      form.method === 'dialog' &&
+      !form.matches('[action],[target],[enctype],[novalidate]') &&
+      form.closest('dialog') === dialog &&
+      event.submitter &&
+      form.contains(event.submitter) &&
+      !event.submitter.matches(
+        '[formaction],[formtarget],[formmethod],[formenctype],[formnovalidate]',
+      )
+    )
+      return
     if (!event.defaultPrevented) {
       blocked = true
       event.preventDefault()

@@ -2,7 +2,7 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.30.0 私有原型**　[动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.31.0 私有原型**　[弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 先试自己的应用
 
@@ -14,6 +14,18 @@ npm run connect -- /path/to/my-app.html
 ```
 
 使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许在离线副本中尝试操作，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+
+## 看 AI 如何使用一个之前没接过的网页
+
+> 先把落日民谣的负责人改为顾言，场地改为小剧场并保存。然后编辑春日序曲的负责人，填入乔远，再点取消。核对两条排期。
+
+用这个[排期应用](examples/dialogs/schedule.html)试试。生成器会在隔离页面里发现编辑入口，试用弹窗中的字段和按钮，再生成专属 MCP Server。可以用自己的 AI 客户端连接，也可以使用已配好的[本机模型](docs/live.md)直接跑上述任务。
+
+```sh
+npm run connect -- examples/dialogs/schedule.html
+```
+
+[实测与复验](docs/dialogs.md)包含保存一条、取消另一条、保留草稿、重开 [MDN 原版弹窗](docs/dialog-sources.md)核对选中值，以及把排期里的信息写到另一个网页。模型自主选择操作，验收程序独立核对每次动作和最终页面。
 
 ## 让 AI 在变化的页面里找到正确的记录
 

@@ -12,7 +12,7 @@ import {
   settle,
   stateKey,
   valid,
-  rowEffect,
+  initialFocus,
   type Evidence,
   type Profile,
   type Step,
@@ -21,7 +21,7 @@ import {
 type Target = Parameters<typeof board>[1]
 type Node = { view: Surface; path: Step[] }
 type Candidate = { path: Step[]; control: Control; variant?: true }
-type Finding = { before: Surface; after: Surface; action: Evidence }
+type Finding = { before: Surface; after: Surface; action: Evidence; opener?: Control }
 type Reason = Profile['skipped'][number]['reason']
 
 // Each attempt starts in an independent, disconnected browser context. Never
@@ -37,11 +37,16 @@ async function trial(
     let view = await settle(b)
     requireWeb(digest(view) === initial, 'UNSTABLE')
     try {
-      for (const step of path.slice(0, -1)) view = await perform(b, view, step)
+      let focus = initialFocus(view)
+      for (const step of path.slice(0, -1)) {
+        const result = await perform(b, view, step, focus)
+        view = result.after
+        focus = result.focus
+      }
       const last = path.at(-1)!
       const c = view.controls.find((c) => c.key === last.key)
       if (!c || c.disabled) return 'unavailable'
-      const after = await perform(b, view, last)
+      const { after, effect, returned } = await perform(b, view, last, focus)
       // Describe a learned text transformation only when we wrote the
       // original value ourselves. Never use the page's initial document.
       let example
@@ -70,12 +75,12 @@ async function trial(
         before: digest(view),
         after: digest(after),
         textChanged: view.text !== after.text,
-        ...rowEffect(view, after, c),
+        ...effect,
         revealed: after.controls
           .filter((x) => !x.disabled && !view.controls.some((v) => v.key === x.key && !v.disabled))
           .map((x) => x.label),
       })
-      return { before: view, after, action }
+      return { before: view, after, action, opener: returned && focus?.origin?.control }
     } catch (e) {
       await b.check()
       if (e instanceof WebFailure && e.message === 'LIVE_WEB_UNVERIFIED') return 'no_effect'
@@ -151,8 +156,10 @@ function candidates(node: Node, known: Map<string, Evidence>) {
         for (const alternate of choices.slice(1)) add(c, [...node.path, alternate])
       if (
         !c.row &&
-        (c.kind === 'text' || c.kind === 'number') &&
-        (c.value === '' || c.value === undefined) &&
+        (node.view.dialog
+          ? c.kind === 'text' || c.kind === 'number' || (!fill.length && c.kind === 'select')
+          : (c.kind === 'text' || c.kind === 'number') &&
+            (c.value === '' || c.value === undefined)) &&
         node.path.length + fill.length < MAX_PATH - 1
       )
         fill.push(first)
@@ -193,6 +200,23 @@ export async function learn(
     seen.add(signature)
     queue.push({ view, path })
   }
+  async function repeat(path: Step[]) {
+    const id = digest(path)
+    if (attempted.has(id)) return 'unavailable' as const
+    if (path.length > MAX_PATH || attempted.size === MAX_PROBES) {
+      limited = true
+      return 'unavailable' as const
+    }
+    attempted.add(id)
+    const [a, b] = await Promise.all([
+      trial(browser, target, initial, path),
+      trial(browser, target, initial, path),
+    ])
+    if (typeof a !== 'string' && typeof b !== 'string' && digest(a.action) === digest(b.action))
+      return a
+    if (a === 'blocked' || b === 'blocked') return 'blocked' as const
+    return a === b && typeof a === 'string' ? a : ('unstable' as const)
+  }
   outer: while (queue.length) {
     const node = queue.shift()!
     const jobs = candidates(node, known)
@@ -202,28 +226,40 @@ export async function learn(
       if (prior && !alternate && (c.row ? !needsRow(c, prior) : path.at(-1)?.value === undefined))
         continue
       if (rejected.get(key)?.reason === 'blocked') continue
-      const id = digest(path)
-      if (attempted.has(id)) continue
+      if (attempted.has(digest(path))) continue
       if (attempted.size === MAX_PROBES) {
         limited = true
         break outer
       }
-      attempted.add(id)
-      const [a, b] = await Promise.all([
-        trial(browser, target, initial, path),
-        trial(browser, target, initial, path),
-      ])
-      if (typeof a === 'string' || typeof b === 'string' || digest(a.action) !== digest(b.action)) {
-        const reason =
-          a === 'blocked' || b === 'blocked'
-            ? 'blocked'
-            : a === b && typeof a === 'string'
-              ? a
-              : 'unstable'
-        if (!prior) rejected.set(key, { label: c.label, reason })
+      const a = await repeat(path)
+      if (typeof a === 'string') {
+        if (!prior) rejected.set(key, { label: c.label, reason: a })
         continue
       }
       if (digest(a.action.control) !== digest(describe(c))) continue
+      // A handler may open the right record but always save to the first.
+      // Verify closing a modified dialog separately on another learned row.
+      const opener = a.opener?.family && known.get(a.opener.family)
+      if (!prior && opener && opener.secondRow) {
+        const index = path.map((s) => s.key).lastIndexOf(a.opener!.key)
+        const alternate =
+          opener.path.at(-1)!.key === a.opener!.key ? opener.secondRow.path : opener.path
+        const other = await repeat([...alternate, ...path.slice(index + 1)])
+        if (
+          typeof other === 'string' ||
+          !other.opener ||
+          other.opener.key === a.opener!.key ||
+          other.action.dialogKey !== a.action.dialogKey ||
+          other.action.dialogEffect !== a.action.dialogEffect ||
+          digest(other.action.control) !== digest(a.action.control)
+        ) {
+          // Do not fall back to evidence from closing a pristine form.
+          rejected.set(key, { label: c.label, reason: 'blocked' })
+          continue
+        }
+        const { control, ...observation } = other.action
+        a.action.secondDialog = observation
+      }
       if (!prior) {
         known.set(key, a.action)
         rejected.delete(key)
@@ -232,7 +268,9 @@ export async function learn(
       } else if (
         needsRow(c, prior) &&
         a.action.otherRows &&
-        a.action.rowEffect === prior.rowEffect
+        a.action.rowEffect === prior.rowEffect &&
+        a.action.dialogEffect === prior.dialogEffect &&
+        a.action.dialogKey === prior.dialogKey
       ) {
         const { control, ...observation } = a.action
         prior.secondRow = observation

@@ -7,7 +7,8 @@ import {
   perform,
   profile,
   schemaFor,
-  rowEffect,
+  initialFocus,
+  verifyFocus,
   settle,
   toolNames,
   valid,
@@ -26,18 +27,31 @@ function failure(e: unknown): never {
 function session(
   b: Board,
   identity: Profile,
+  start: Surface,
   closeBrowser: () => Promise<void>,
   scope?: string[],
 ): LiveApp {
+  let focus = initialFocus(start)
   const names = toolNames(identity.actions)
   const learned = new Map(identity.actions.map((action) => [action.control.key, action]))
   const allowed = (key: string) => !scope?.length || scope.includes(names.get(key)!)
+  function inScope(e: Evidence) {
+    if (!allowed(e.control.key)) return false
+    // An editor might have been learned before a second record existed.
+    // Its close action must have separate evidence to operate across rows.
+    const family = focus?.origin?.control.family
+    if (!e.dialogEffect || e.dialogEffect === 'opened') return true
+    return (
+      family === e.dialogOpener && (!family || !learned.get(family)?.secondRow || !!e.secondDialog)
+    )
+  }
   function view(s: Surface) {
+    verifyFocus(s, focus)
     const controls = s.controls.map((c) => {
       const key = c.family ?? c.key
       const evidence = learned.get(key)
       const tool =
-        evidence && allowed(key) && available(c, evidence, s) ? names.get(key) : undefined
+        evidence && inScope(evidence) && available(c, evidence, s) ? names.get(key) : undefined
       return {
         label: c.label,
         ...(c.row ? { row: c.row } : {}),
@@ -50,6 +64,15 @@ function session(
     })
     return {
       title: s.title,
+      ...(s.dialog
+        ? {
+            dialog: {
+              kind: s.dialog.kind,
+              title: s.dialog.title,
+              ...(focus?.origin ? { row: focus.origin.control.row } : {}),
+            },
+          }
+        : {}),
       ...(s.highlights ? { highlights: s.highlights } : {}),
       text: s.text,
       controls,
@@ -103,7 +126,17 @@ function session(
       c.row &&
         'Use the exact row title shown for this tool in the current controls. Never use a position.',
       e.example && 'Observed text change: ' + JSON.stringify(e.example) + '.',
-      c.submit && 'Fill the fields first. This action is needed to save the form.',
+      e.dialogEffect === 'opened' && 'Opens a dialog. Inspect its controls before editing.',
+      e.dialogKey &&
+        e.dialogEffect !== 'opened' &&
+        'Available inside the dialog' +
+          (e.dialogTitle ? ' ' + JSON.stringify(e.dialogTitle) : '') +
+          '.',
+      e.dialogEffect === 'updated' && 'Closes the dialog. An edited row changed during trials.',
+      e.dialogEffect === 'unchanged' &&
+        'Closes the dialog. The original row remained unchanged during trials.',
+      e.dialogEffect === 'closed' && 'Closes the dialog. Verify the result separately.',
+      c.submit && !e.dialogKey && 'Fill the fields first. This action is needed to save the form.',
       c.hint && 'Hint: ' + JSON.stringify(c.hint) + '.',
       c.step && 'Step ' + c.step + '.',
       hints.length && 'Observed after ' + JSON.stringify(hints) + '.',
@@ -128,11 +161,12 @@ function session(
             'INPUT',
           )
           const before = await settle(b)
+          verifyFocus(before, focus)
           const matches = before.controls.filter(
             (x) => (x.family ?? x.key) === c.key && x.row === input.row,
           )
           const current = matches.length === 1 ? matches[0] : undefined
-          if (!current || !available(current, e, before))
+          if (!current || !inScope(e) || !available(current, e, before))
             return {
               applied: false,
               reason: 'Control unavailable. Check current tools.',
@@ -144,15 +178,27 @@ function session(
           )
             return { applied: false, reason: 'Already set.', ...view(before) }
           try {
-            const after = await perform(b, before, { key: current.key, value })
-            const effect = rowEffect(before, after, current)
-            if (c.row) requireWeb(effect && effect.rowEffect === e.rowEffect, 'ROW_EFFECT')
+            const origin = focus?.origin
+            const {
+              after,
+              effect,
+              focus: next,
+              returned,
+            } = await perform(b, before, { key: current.key, value }, focus)
+            requireWeb(effect.rowEffect === e.rowEffect, 'ROW_EFFECT')
+            const unchanged = effect.dialogEffect === 'unchanged' && e.dialogEffect === 'updated'
+            requireWeb(
+              effect.dialogKey === e.dialogKey &&
+                (unchanged || effect.dialogEffect === e.dialogEffect),
+              'DIALOG_EFFECT',
+            )
+            focus = next
             const lines = (s: Surface) =>
               s.text
                 .split(/\n+/)
                 .map((x) => x.trim())
                 .filter(Boolean)
-            const prior = new Set(lines(before))
+            const prior = new Set(lines(returned ? origin!.before : before))
             const addedLines = lines(after).filter(
               (line) => !prior.has(line) && !after.controls.some((x) => x.label === line),
             )
@@ -169,7 +215,12 @@ function session(
                 : []
             return {
               applied: true,
-              ...(current.row ? { row: current.row, ...effect } : {}),
+              ...(current.row
+                ? { row: current.row, rowEffect: effect.rowEffect, otherRows: effect.otherRows }
+                : {}),
+              ...returned,
+              ...(effect.dialogEffect ? { dialogEffect: effect.dialogEffect } : {}),
+              ...(unchanged ? { reason: 'Dialog closed. No row change was observed.' } : {}),
               ...(changedValues.length ? { changedValues } : {}),
               ...(addedLines.length ? { addedLines } : {}),
               ...view(after),
@@ -240,7 +291,7 @@ export async function openExplorer(
       b = await board(browser, source)
     }
     requireWeb(digest(await settle(b)) === identity.initial, 'CHANGED')
-    return session(b, identity, close, scope)
+    return session(b, identity, start, close, scope)
   } catch (e) {
     await close()
     failure(e)

@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>演出排期 · 回声音乐节</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+        color: #24223b;
+        background: #f5f5fa;
+        --accent: #6546bc;
+        --line: #e8e7f0;
+        --muted: #68667b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      body {
+        padding: clamp(24px, 6vh, 72px) 32px 36px;
+      }
+      main {
+        margin: auto;
+        max-width: 1016px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      svg {
+        display: block;
+        flex: none;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 40px;
+        padding: 0 16px;
+        font-size: 15px;
+        font-weight: 600;
+        background: white;
+        border: 1px solid #dcdbe8;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f1effa;
+      }
+      button:active {
+        background: #e3def3;
+      }
+      :focus-visible {
+        outline: 3px solid #997ce4;
+        outline-offset: 3px;
+      }
+      header {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border-radius: 24px;
+        color: #fff;
+        padding: 33px 42px 35px;
+        background: linear-gradient(110deg, #2d2258, #49348a 67%, #6745ac);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 16px;
+        letter-spacing: 0.09em;
+        font-weight: 600;
+      }
+      .brand svg {
+        color: #ffca83;
+      }
+      h1 {
+        margin: 19px 0 8px;
+        font-size: 40px;
+        line-height: 1.2;
+        letter-spacing: 0.04em;
+      }
+      header p {
+        font-size: 15px;
+        line-height: 1.55;
+        color: #e3dcff;
+      }
+      .cover {
+        position: absolute;
+        z-index: -1;
+        right: 0;
+        top: 0;
+        height: 100%;
+        width: auto;
+      }
+      .roster {
+        border-radius: 20px;
+        background: white;
+        margin-top: 26px;
+        border: 1px solid #e2e1ec;
+        box-shadow: 0 9px 26px -18px #29234f24;
+      }
+      table {
+        border-spacing: 0;
+        table-layout: fixed;
+        width: 100%;
+        text-align: left;
+      }
+      th,
+      td {
+        padding: 0 14px;
+        line-height: 1.5;
+      }
+      thead th {
+        height: 56px;
+        color: var(--muted);
+        font-weight: 500;
+        background: #fafafd;
+        font-size: 14px;
+      }
+      thead th:first-child {
+        border-top-left-radius: 20px;
+        width: 19%;
+        padding-left: 56px;
+      }
+      thead th:nth-child(2) {
+        width: 25%;
+      }
+      thead th:nth-child(3) {
+        width: 19%;
+      }
+      thead th:last-child {
+        border-top-right-radius: 20px;
+        width: 17%;
+      }
+      tr > :last-child {
+        text-align: center;
+      }
+      tbody th,
+      tbody td {
+        height: 91px;
+        border-top: 1px solid var(--line);
+      }
+      tbody th {
+        font-size: 18px;
+        font-weight: 650;
+      }
+      .lead {
+        overflow-wrap: anywhere;
+      }
+      tbody tr:hover {
+        background: #fbfaff;
+      }
+      tbody tr:last-child td:last-child {
+        border-bottom-right-radius: 20px;
+      }
+      tbody tr:last-child td:first-child {
+        border-bottom-left-radius: 20px;
+      }
+      .start {
+        position: relative;
+        padding-left: 56px;
+      }
+      time {
+        font:
+          600 18px/1.45 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      .start::before,
+      .start::after {
+        content: '';
+        position: absolute;
+      }
+      .start::before {
+        background: #e0dbf8;
+        left: 33px;
+        top: -1px;
+        bottom: 0;
+        width: 2px;
+      }
+      tr:first-child .start::before {
+        top: 50%;
+      }
+      tr:last-child .start::before {
+        bottom: 50%;
+      }
+      .start::after {
+        left: 29px;
+        top: calc(50% - 5px);
+        width: 10px;
+        height: 10px;
+        background: #896ed6;
+        border-radius: 50%;
+        box-shadow: 0 0 0 4px white;
+      }
+      .venue {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 76px;
+        padding: 5px 13px;
+        border-radius: 20px;
+        font-size: 14px;
+        font-weight: 550;
+      }
+      [data-venue='主舞台'] {
+        color: #5a389c;
+        background: #eee8fe;
+      }
+      [data-venue='小剧场'] {
+        color: #156457;
+        background: #ddf5ed;
+      }
+      [data-venue='露台'] {
+        color: #8d470a;
+        background: #ffeed6;
+      }
+      [data-venue='排练厅'] {
+        color: #2c559f;
+        background: #e3eeff;
+      }
+      .edit {
+        color: var(--accent);
+        border-color: #dcd4f3;
+      }
+      .edit::before {
+        content: '';
+        width: 16px;
+        height: 16px;
+        background: currentColor;
+        clip-path: polygon(
+          0 77%,
+          64% 13%,
+          88% 37%,
+          24% 100%,
+          0 100%,
+          0 77%,
+          10% 81%,
+          10% 90%,
+          19% 90%,
+          75% 34%,
+          65% 24%,
+          10% 81%,
+          0 77%,
+          64% 13%,
+          76% 1%,
+          82% 0,
+          100% 18%,
+          99% 24%,
+          88% 37%,
+          64% 13%
+        );
+      }
+      .edit:hover,
+      .save {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+      .edit:active,
+      .save:hover {
+        color: white;
+        background: #513599;
+        border-color: #513599;
+      }
+      .foot {
+        color: var(--muted);
+        font-size: 14px;
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        margin: 21px 4px 0;
+        line-height: 1.65;
+      }
+      .foot[data-saved] {
+        color: #156457;
+      }
+      dialog {
+        padding: 0;
+        width: min(440px, calc(100% - 32px));
+        max-width: none;
+        max-height: calc(100dvh - 32px);
+        background: white;
+        color: inherit;
+        border: 0;
+        border-radius: 22px;
+        box-shadow: 0 22px 88px #140d3860;
+      }
+      dialog::backdrop {
+        background: #1e193a82;
+        backdrop-filter: blur(3px);
+      }
+      form {
+        padding: 30px;
+      }
+      h2 {
+        font-size: 25px;
+        line-height: 1.3;
+      }
+      .current {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 19px 0 23px;
+        padding: 15px 17px;
+        border-radius: 12px;
+        background: #f3f0fd;
+        color: #493581;
+      }
+      .current strong {
+        font-size: 18px;
+      }
+      .current time {
+        font-size: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 18px 0 8px;
+        font-size: 15px;
+      }
+      input,
+      select {
+        display: block;
+        width: 100%;
+        height: 46px;
+        padding: 0 12px;
+        border: 1px solid #d0cedf;
+        border-radius: 10px;
+        font-size: 16px;
+        background: white;
+      }
+      input:focus,
+      select:focus {
+        outline: 3px solid #eae4ff;
+        outline-offset: 0;
+        border-color: #8163d4;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 28px;
+        gap: 12px;
+      }
+      .actions button {
+        min-width: 96px;
+        min-height: 43px;
+      }
+      @media (max-width: 860px) {
+        body {
+          padding-inline: 22px;
+        }
+        thead th:first-child,
+        .start {
+          padding-left: 40px;
+        }
+        .start::before {
+          left: 21px;
+        }
+        .start::after {
+          left: 17px;
+        }
+        th,
+        td {
+          padding-inline: 8px;
+        }
+        .edit {
+          padding-inline: 11px;
+        }
+        .cover {
+          right: -57px;
+        }
+      }
+      @media (max-width: 665px) {
+        body {
+          padding: 17px 14px 26px;
+        }
+        header {
+          padding: 23px 22px;
+          border-radius: 18px;
+        }
+        .brand {
+          font-size: 14px;
+          gap: 7px;
+        }
+        .brand svg {
+          width: 22px;
+        }
+        h1 {
+          margin: 12px 0 7px;
+          font-size: 30px;
+        }
+        header p {
+          font-size: 13px;
+        }
+        .cover {
+          right: -88px;
+        }
+        .roster {
+          margin-top: 17px;
+        }
+        table,
+        tbody {
+          display: block;
+        }
+        thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          clip-path: inset(50%);
+          overflow: hidden;
+        }
+        tbody tr {
+          display: grid;
+          grid-template-columns: 73px minmax(0, 1fr) auto;
+          grid-template-areas: 'time title edit' 'venue lead edit';
+          gap: 7px 13px;
+          align-items: center;
+          padding: 18px;
+          text-align: left;
+        }
+        tbody tr:first-child {
+          border-radius: 20px 20px 0 0;
+        }
+        tbody tr:last-child {
+          border-radius: 0 0 20px 20px;
+        }
+        tbody tr + tr {
+          border-top: 1px solid var(--line);
+        }
+        tbody tr > *,
+        tbody tr .start {
+          height: auto;
+          padding: 0;
+          border-top: 0;
+        }
+        tbody th {
+          grid-area: title;
+          font-size: 17px;
+        }
+        .start {
+          grid-area: time;
+        }
+        .start::before,
+        .start::after {
+          display: none;
+        }
+        .start time {
+          font-size: 17px;
+        }
+        .place {
+          grid-area: venue;
+        }
+        .venue {
+          font-size: 12px;
+          min-width: 60px;
+          padding: 3px 8px;
+        }
+        .lead {
+          grid-area: lead;
+          font-size: 14px;
+          color: var(--muted);
+        }
+        .lead::before {
+          content: '负责人 ';
+          font-size: 12px;
+        }
+        .operation {
+          grid-area: edit;
+        }
+        .foot {
+          font-size: 13px;
+          margin: 16px 2px 0;
+        }
+        form {
+          padding: 23px;
+        }
+        .actions button {
+          flex: 1;
+        }
+      }
+      @media (max-width: 460px) {
+        .cover {
+          height: 85%;
+          top: 0;
+          right: -100px;
+        }
+        tbody tr {
+          grid-template-columns: 62px minmax(0, 1fr) auto;
+          padding: 17px 14px;
+          gap: 6px 10px;
+        }
+        .edit {
+          min-height: 42px;
+          font-size: 14px;
+          padding-inline: 12px;
+        }
+      }
+      @media (max-width: 375px) {
+        .cover {
+          right: -121px;
+        }
+        .edit::before {
+          display: none;
+        }
+        .lead::before {
+          content: none;
+        }
+        .actions button {
+          min-width: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+            <path
+              d="M2 11v6m6-11v16M14 2v24m6-19v14m6-11v8"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-width="3.5"
+            />
+          </svg>
+          回声音乐节
+        </div>
+        <h1 id="schedule-title">演出排期</h1>
+        <p>共 4 场演出，按开场时间排列</p>
+        <svg class="cover" viewBox="0 0 472 200" aria-hidden="true" fill="none">
+          <path fill="#7a5bba" d="M64 200 292 0h180v200Z" />
+          <path fill="#b8a2ed" d="M260 200 472 16v184Z" />
+          <g transform="translate(292 121) rotate(-23)">
+            <circle r="131" fill="#15122d" />
+            <g stroke="#342d55">
+              <circle r="124" />
+              <circle r="117" />
+              <circle r="110" />
+              <circle r="103" />
+              <circle r="96" />
+              <circle r="89" />
+              <circle r="82" />
+              <circle r="75" />
+              <circle r="68" />
+            </g>
+            <path
+              d="M-123-12a124 124 0 0 1 56-92L-34-54a64 64 0 0 0-29 48Z"
+              fill="#9282dc"
+              opacity=".24"
+            />
+            <path
+              d="M123 12a124 124 0 0 1-56 92L34 54a64 64 0 0 0 29-48Z"
+              fill="#9282dc"
+              opacity=".24"
+            />
+            <circle r="57" fill="#ffac89" />
+            <path d="M-56-10a57 57 0 0 1 110-8L0 0Z" fill="#ffd183" />
+            <circle r="18" stroke="#222039" stroke-width="2" />
+            <circle r="7" fill="#15122d" />
+          </g>
+          <path
+            d="M53 119c35 0 35 0 35-35 0 35 0 35 35 35-35 0-35 0-35 35 0-35 0-35-35-35Z"
+            fill="#ffd48b"
+          />
+          <path
+            d="M138 59c19 0 19 0 19-19 0 19 0 19 19 19-19 0-19 0-19 19 0-19 0-19-19-19Z"
+            fill="#eee5ff"
+          />
+          <path
+            d="M386 160c29 0 29 0 29-29 0 29 0 29 29 29-29 0-29 0-29 29 0-29 0-29-29-29Z"
+            fill="#fff0d7"
+          />
+        </svg>
+      </header>
+
+      <section class="roster" aria-labelledby="schedule-title">
+        <table aria-labelledby="schedule-title">
+          <thead>
+            <tr>
+              <th scope="col">开场</th>
+              <th scope="col">演出项目</th>
+              <th scope="col">负责人</th>
+              <th scope="col">场地</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="start"><time>14:00</time></td>
+              <th scope="row">春日序曲</th>
+              <td class="lead">林青</td>
+              <td class="place"><span class="venue">主舞台</span></td>
+              <td class="operation"><button type="button" class="edit">编辑</button></td>
+            </tr>
+            <tr>
+              <td class="start"><time>15:30</time></td>
+              <th scope="row">弦乐四重奏</th>
+              <td class="lead">陈雨</td>
+              <td class="place"><span class="venue">小剧场</span></td>
+              <td class="operation"><button type="button" class="edit">编辑</button></td>
+            </tr>
+            <tr>
+              <td class="start"><time>17:00</time></td>
+              <th scope="row">落日民谣</th>
+              <td class="lead">赵宁</td>
+              <td class="place"><span class="venue">露台</span></td>
+              <td class="operation"><button type="button" class="edit">编辑</button></td>
+            </tr>
+            <tr>
+              <td class="start"><time>19:30</time></td>
+              <th scope="row">星光合唱</th>
+              <td class="lead">周岚</td>
+              <td class="place"><span class="venue">主舞台</span></td>
+              <td class="operation"><button type="button" class="edit">编辑</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <div class="foot">
+        <svg
+          aria-hidden="true"
+          width="17"
+          height="17"
+          viewBox="0 0 20 20"
+          stroke="currentColor"
+          stroke-width="1.7"
+          fill="none"
+          stroke-linecap="round"
+        >
+          <circle cx="10" cy="10" r="8.3" />
+          <path d="M10 9v5M10 6v.2" />
+        </svg>
+        <p id="notice" role="status">修改只保留在当前页面，刷新后恢复初始排期。</p>
+      </div>
+    </main>
+
+    <dialog aria-labelledby="edit-title" aria-describedby="event-name">
+      <form method="dialog">
+        <h2 id="edit-title">编辑排期</h2>
+        <div class="current"><strong id="event-name"></strong><time id="event-time"></time></div>
+        <label for="lead">负责人</label>
+        <input
+          id="lead"
+          type="text"
+          required
+          maxlength="24"
+          pattern=".*\S.*"
+          autocomplete="off"
+          autofocus
+        />
+        <label for="venue">场地</label>
+        <select id="venue">
+          <option>主舞台</option>
+          <option>小剧场</option>
+          <option>露台</option>
+          <option>排练厅</option>
+        </select>
+        <div class="actions">
+          <button id="cancel" type="button">取消</button>
+          <button class="save" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      const dialog = document.querySelector('dialog')
+      const form = dialog.querySelector('form')
+      const lead = document.querySelector('#lead')
+      const venue = document.querySelector('#venue')
+      const nameDisplay = document.querySelector('#event-name')
+      const timeDisplay = document.querySelector('#event-time')
+      const notice = document.querySelector('#notice')
+      let editing = null
+
+      for (const row of document.querySelectorAll('tbody tr')) {
+        const badge = row.querySelector('.venue')
+        badge.dataset.venue = badge.textContent
+        row.querySelector('.edit').addEventListener('click', () => {
+          editing = row
+          nameDisplay.textContent = row.querySelector('th').textContent
+          timeDisplay.textContent = row.querySelector('time').textContent
+          lead.value = row.querySelector('.lead').textContent
+          venue.value = badge.textContent
+          dialog.showModal()
+          lead.select()
+        })
+      }
+
+      document.querySelector('#cancel').addEventListener('click', () => dialog.close())
+      dialog.addEventListener('close', () => {
+        if (!dialog.open) editing = null
+      })
+      form.addEventListener('submit', () => {
+        const badge = editing.querySelector('.venue')
+        editing.querySelector('.lead').textContent = lead.value.trim()
+        badge.textContent = venue.value
+        badge.dataset.venue = venue.value
+        notice.parentElement.dataset.saved = ''
+        notice.textContent =
+          '已保存「' + nameDisplay.textContent + '」的排期。本次修改仅在当前页面有效。'
+      })
+    </script>
+  </body>
+</html>

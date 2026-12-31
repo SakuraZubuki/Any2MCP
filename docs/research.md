@@ -6,6 +6,10 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 模态窗口里的可用动作
+
+[W3C 的模态对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)要求模态框打开时底层内容不可交互。[MDN 的 dialog 说明](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog)区分普通打开、模态打开和在对话框内提交表单。原生模态状态可以通过 [`:modal`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:modal) 识别。我们在每次观察时重算当前作用范围，只处理一层模态框。[MDN 实验](dialog-sources.md)表明，即使两个按钮都关闭同一弹窗，重开时的字段值也可能不同。需要独立核验后续状态。
+
 ### 让 AI 根据软件反馈自主行动
 
 [VS Code 扩展 API](https://code.visualstudio.com/api/references/vscode-api)提供了查看当前编辑器、选择文本、列举和执行命令的入口。[扩展测试文档](https://code.visualstudio.com/api/working-with-extensions/testing-extension)介绍了在独立应用实例中运行扩展测试。我们让一次 MCP 连接持有同一份临时编辑器文档，只有候选清单内且在当前版本试用通过的变换会被暴露。

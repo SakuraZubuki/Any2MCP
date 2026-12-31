@@ -115,6 +115,44 @@ try {
   } finally {
     await rowClient.close()
   }
+  const dialogs = await runAsync(
+    'live-explore',
+    join(root, 'examples/dialogs/schedule.html'),
+    '--confirm-open',
+    '--confirm-edit',
+    '--out',
+    'dialogs',
+  )
+  assert.deepEqual(
+    dialogs.identity.actions
+      .filter((a) => a.secondDialog)
+      .map((a) => a.dialogEffect)
+      .sort(),
+    ['unchanged', 'updated'],
+  )
+  const dialogConfig = JSON.parse(await readFile(join(temp, 'dialogs/mcp.json'), 'utf8'))
+  const dialogClient = new Client({ name: 'installed-dialogs', version: pkg.version })
+  try {
+    await dialogClient.connect(new StdioClientTransport(Object.values(dialogConfig.mcpServers)[0]))
+    const read = async (name, args = {}) => {
+      const result = await dialogClient.callTool({ name, arguments: args })
+      assert.ok(!result.isError)
+      return result.structuredContent
+    }
+    const start = await read('web_read')
+    const edit = start.controls.find((c) => c.row === '星光合唱').tool
+    const modal = await read(edit, { row: '星光合唱' })
+    assert.equal(modal.dialog.row, '星光合唱')
+    const tool = (label) => modal.controls.find((c) => c.label === label).tool
+    assert.equal((await read(edit, { row: '春日序曲' })).applied, false)
+    await read(tool('负责人'), { value: '李晨' })
+    const saved = await read(tool('保存'))
+    assert.equal(saved.dialogEffect, 'updated')
+    assert.equal(saved.otherRows, 3)
+    assert.match((await read('web_read')).text, /星光合唱\s+李晨\s+主舞台/)
+  } finally {
+    await dialogClient.close()
+  }
   const demos = [
     ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(
       /^```json\n([\s\S]*?)\n```$/gm,
