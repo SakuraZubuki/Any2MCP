@@ -207,10 +207,10 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
 
 const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
 test(
-  'a local model chains two operations from an automatically generated keypad catalog',
+  'a local model chains generated keypad operations and hands verified results to an editor',
   {
     skip: base.skip || !port,
-    timeout: 480000,
+    timeout: 600000,
   },
   async (t) => {
     assert.match(port, /^[1-9]\d{0,4}$/)
@@ -269,6 +269,65 @@ test(
       assert.equal(JSON.parse(await readFile(join(out, 'desktop.json'), 'utf8')).text, expected)
       assert.equal(await readFile(join(out, 'desktop.txt'), 'utf8'), expected)
       assert.ok(result.answer.includes(expected))
+    }
+
+    const editor = '/usr/bin/mousepad'
+    const menu = { ...discovery, menu: ['Edit'] }
+    const preview = await createLive('desktop', editor, {
+      ...menu,
+      out: join(root, 'editor-preview'),
+    })
+    assert.equal(preview.operationProposal.kind, 'editor')
+    assert.deepEqual(preview.operationProposal.controls.map((c) => c.title).sort(), [
+      'Document',
+      'Edit › Convert › Strip Trailing Spaces',
+      'Edit › Duplicate Line / Selection',
+      'Edit › Increase Indent',
+      'Edit › Move › Line Down',
+      'Edit › Move › Line Up',
+    ])
+    const other = join(root, 'editor')
+    const verified = await createLive('desktop', editor, {
+      ...menu,
+      confirmEdit: true,
+      confirmTrials: true,
+      approveOperations: preview.operationProposal.approval,
+      out: other,
+    })
+    for (const [action, word, left, right, expected] of [
+      ['multiply', '乘以', '26', '13', '338'],
+      ['divide', '除以', '135', '5', '27'],
+    ]) {
+      const out = join(root, 'pipe-' + action)
+      const result = await operate(bundle, {
+        pin,
+        with: other,
+        withPin: verified.pin,
+        linuxImage,
+        confirmOpen: true,
+        confirmEdit: true,
+        confirmShare: true,
+        pipeResult: true,
+        endpoint: 'http://127.0.0.1:' + port,
+        model: 'local-operator',
+        maxSteps: '2',
+        out,
+        goal: `先用第一个软件计算 ${left} ${word} ${right}，再把计算器返回的数字原样传入第二个编辑器，让它重复最后一行。只执行这两个操作。`,
+      })
+      assert.deepEqual(
+        result.steps.map((s) => s.tool),
+        ['first_desktop_' + action, 'second_desktop_duplicate_last_line'],
+      )
+      const [calculation, edit] = result.steps
+      assert.deepEqual(calculation.input, { left, right })
+      assert.equal(calculation.output.text, expected)
+      assert.equal(await readFile(join(out, 'desktop.txt'), 'utf8'), expected)
+      assert.equal(result.binding.handoffSha256, hash(expected))
+      assert.deepEqual(edit.input, { value: expected })
+      const text = expected + '\n' + expected
+      assert.equal(edit.output.text, text)
+      assert.equal(await readFile(join(out, 'other-desktop.txt'), 'utf8'), text)
+      assert.equal(result.answer, text)
     }
   },
 )

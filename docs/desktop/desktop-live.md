@@ -4,11 +4,16 @@
 
 ## Linux 虚拟桌面
 
-在仓库根目录执行 `npm ci --ignore-scripts` 和 `npm run build`。以下示例在本机 Docker 中运行真实 GTK 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
+先完成[仓库构建](../../README.md#从桌面软件开始)。以下示例在本机 Docker 中运行真实 GTK 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
 
 ```sh
 docker build -t any2mcp-gtk:0.40 - < examples/desktop-live/Dockerfile
 IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
+```
+
+现在可直接[发现计算器或编辑器操作](#无需示范的操作发现)。若想手选单个控件，可先试用 Mousepad。
+
+```sh
 node dist/cli.js analyze /usr/bin/mousepad --linux-image "$IMG"
 npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 ```
@@ -89,7 +94,11 @@ Sky
 Bay 3'
 ```
 
-`--pipe-text` 将操作选择交给模型，客户端负责传值。原文和交接文本均限 1 至 512 个 UTF-16 码元。命令行参数及本地记录会含原文。第一个窗口、工具结果和导出文件须一致，才会传给第二个窗口。预期 `desktop.txt` 依次是 Sky、Moss、Bay 3 三行，`other-desktop.txt` 还要多一行 Bay 3。`session.json` 的 `binding` 保存输入和交接内容摘要。省略该选项时，模型自行填参数，可能增删文字。参见[复验命令](../validation.md#桌面软件)。
+预期 `desktop.txt` 依次是 Sky、Moss、Bay 3 三行，`other-desktop.txt` 还要多一行 Bay 3。
+
+若要把计算器结果交给编辑器，把 `A` 和 `PIN_A` 换成[已验证的 Galculator 服务](#无需示范的操作发现)和对应指纹，换新输出目录。将上面的 `--pipe-text` 及其原文换成 `--pipe-result`，将目标改为“先用第一个软件计算 26 乘以 13，再把计算器返回的数字原样传入第二个编辑器，让它重复最后一行”。两个文件应分别为一行和两行 `338`。
+
+两种模式互斥。模型一次选定每个软件各一个操作，使用 `--pipe-result` 时还要提供首个任务的参数。客户端核对窗口、工具结果和导出文件后，直接把原文交给编辑器。交接内容不会发回模型。输入编辑器的文本限 1 至 512 个 UTF-16 码元。本地记录含明文，`session.json` 的 `binding` 保存输入和交接内容摘要。不指定模式时模型可自由选择步骤和传值，可能额外编辑。参见[复验命令](../validation.md#桌面软件)。
 
 ### 复验新版编辑器
 

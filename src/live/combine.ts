@@ -9,6 +9,7 @@ type Selection = Grant & {
   withPin?: string
   confirmShare?: boolean
   pipeText?: string
+  pipeResult?: boolean
 }
 export type Window = {
   textResult?: boolean
@@ -24,6 +25,13 @@ function textService({ source }: Manifest) {
   return source.type === 'desktop' && (source.learnText || source.discoverText)
 }
 
+function taskService({ source }: Manifest) {
+  return (
+    source.type === 'desktop' &&
+    !!(source.task || (source.operationApproval && !source.discoverText))
+  )
+}
+
 function liveWindow(client: Client, m: Manifest): Window {
   const { source } = m
   const kind =
@@ -34,10 +42,7 @@ function liveWindow(client: Client, m: Manifest): Window {
     client,
     kind,
     code: kind === 'code',
-    ...(source.type === 'desktop' &&
-    (source.task || (source.operationApproval && !source.discoverText))
-      ? { taskResult: true }
-      : {}),
+    ...(taskService(m) ? { taskResult: true } : {}),
     ...(textService(m) ? { textResult: true } : {}),
   }
 }
@@ -116,15 +121,20 @@ export async function connected<T>(
     confirmStore,
     readOnly: o.readOnly,
   }
-  if (other === undefined && withPin === undefined && !confirmShare)
+  if (other === undefined && withPin === undefined && !confirmShare) {
+    if (o.pipeText !== undefined || o.pipeResult) throw Error('LIVE_PIPE_SCOPE')
     return withLive(bundle, pin, grant, (client, m) => run(client, liveWindow(client, m)))
+  }
   if (!other || !withPin || confirmShare !== true) throw new Error('LIVE_CONFIRM_SHARE')
   // Verify both revisions and both permission sets before opening any window.
   const left = await realpath(bundle)
   const right = await realpath(other)
   const a = await loadLive(left, pin, grant)
   const b = await loadLive(right, withPin, grant)
-  if (o.pipeText !== undefined && (!textService(a) || !textService(b)))
+  if (
+    (o.pipeText !== undefined && (!textService(a) || !textService(b))) ||
+    (o.pipeResult && (!taskService(a) || !textService(b)))
+  )
     throw Error('LIVE_PIPE_SCOPE')
   if (left === right || pin === withPin) throw new Error('LIVE_DUPLICATE_APPLICATION')
   return withLive(left, pin, grant, (first) =>

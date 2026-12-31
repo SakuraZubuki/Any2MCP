@@ -25,6 +25,7 @@ type RunOptions = Grant & {
   withPin?: string
   confirmShare?: boolean
   pipeText?: string
+  pipeResult?: boolean
   trace?: boolean
 }
 // Each window is read directly from its own MCP client, outside the model
@@ -138,8 +139,9 @@ export async function operate(bundle: string, o: RunOptions) {
     onEvent: o.trace ? (event: unknown) => console.error(JSON.stringify(event)) : undefined,
   }
   const port = agentPort(options)
+  const piping = o.pipeText !== undefined || o.pipeResult
   if (
-    o.pipeText !== undefined &&
+    piping &&
     (!o.with ||
       !o.withPin ||
       !o.confirmShare ||
@@ -147,7 +149,9 @@ export async function operate(bundle: string, o: RunOptions) {
       !o.confirmOpen ||
       o.readOnly ||
       options.maxSteps < 2 ||
-      !textInput.safeParse({ value: o.pipeText }).success)
+      (o.pipeResult
+        ? o.pipeText !== undefined
+        : !textInput.safeParse({ value: o.pipeText }).success))
   )
     throw Error('LIVE_PIPE_SCOPE')
   const dest = resolve(o.out)
@@ -163,13 +167,11 @@ export async function operate(bundle: string, o: RunOptions) {
   try {
     const result = await connected(bundle, o, async (peer, first, second) => {
       const info = { version: 1, pin: o.pin, model: o.model, goal: o.goal }
-      if (o.pipeText !== undefined) {
-        if (!first.textResult || !second?.textResult) throw Error('LIVE_PIPE_SCOPE')
-        const response = await pipeEditors(
-          peer,
-          { ...options, port, value: o.pipeText },
-          (which) =>
-            which === 'first' ? readBack(stage, first) : readBack(stage, second, first.kind),
+      if (piping) {
+        if (!second) throw Error('LIVE_PIPE_SCOPE')
+        const source = o.pipeResult ? { pipeResult: true as const } : { value: o.pipeText! }
+        const response = await pipeEditors(peer, { ...options, port, ...source }, (which) =>
+          which === 'first' ? readBack(stage, first) : readBack(stage, second, first.kind),
         )
         return { ...info, withPin: o.withPin, ...response }
       }
@@ -394,6 +396,10 @@ export function liveCommands(program: Command) {
     .requiredOption('--endpoint <origin>', 'local llama-server origin, http://127.0.0.1:PORT')
     .requiredOption('--model <name>')
     .requiredOption('--out <folder>', 'new folder for the transcript and application result')
+    .option(
+      '--pipe-result',
+      'plan exactly one learned desktop task followed by one learned text operation. Bind the checked result directly to the editor',
+    )
     .option(
       '--pipe-text <text>',
       'choose one operation per learned editor and pass the verified text verbatim',

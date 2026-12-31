@@ -33,11 +33,11 @@ node dist/cli.js live-web .any2mcp/todomvc/index.html \
 
 ## 3. 给出目标并观察运行
 
-在第二个终端从仓库根目录运行。已有其他 Live 目录时，替换 `bundle` 和目标内容。请使用已审核的版本指纹。示例从刚检查过的本地报告中读取指纹。
+在第二个终端从仓库根目录运行。已有其他服务时，替换 `bundle`、目标和输出目录。镜像内的桌面服务还要加上生成时的 `--linux-image "$IMG"`。请使用已审核的版本指纹。示例从刚检查过的本地报告中读取指纹。
 
 ```sh
 bundle=.any2mcp/todo-live
-pin=$(node -p "require('./$bundle/report.json').pin")
+pin=$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).pin" "$bundle/report.json")
 node dist/cli.js live-agent "$bundle" \
   --pin "$pin" --confirm-open --confirm-edit \
   --goal '在待办列表中新建「检查文档」和「整理截图」，只勾选完成「检查文档」，最后查看全部任务。' \
@@ -51,7 +51,7 @@ node dist/cli.js live-agent "$bundle" \
 
 | 文件           | 要核对的内容                                                                                                                       |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `session.json` | `goal` 是原始请求，`steps` 记录模型发起的工具调用、输入和观察，`answer` 是模型给出的答复，`final` 是命令结束前另行读取的应用状态。 |
+| `session.json` | `goal` 是原始请求，`steps` 记录工具调用、输入和观察，`answer` 是模型答复或[两步传值](desktop-live.md#跨窗口原样传值)的最终原文，`final` 是命令结束前另行读取的应用状态。 |
 | `page.png`     | 网页会话的最后一张截图。与 `final` 核对任务标题、勾选状态和筛选视图。                                                              |
 | `result.txt`   | VS Code 会话读回的最终文档。网页会话没有这个文件。                                                                                 |
 

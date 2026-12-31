@@ -86,6 +86,7 @@ try {
       .option('--confirm-store')
       .option('--read-only')
       .option('--pipe-text <text>')
+      .option('--pipe-result')
       .option('--with <bundle>')
       .option('--with-pin <digest>')
       .option('--confirm-share')
@@ -114,13 +115,14 @@ try {
       ...(options.confirmStore ? ['--confirm-store'] : []),
       ...(options.readOnly ? ['--read-only'] : []),
       ...(options.pipeText !== undefined ? ['--pipe-text', options.pipeText] : []),
+      ...(options.pipeResult ? ['--pipe-result'] : []),
       ...(options.with ? ['--with', options.with] : []),
       ...(options.withPin ? ['--with-pin', options.withPin] : []),
       ...(options.confirmShare ? ['--confirm-share'] : []),
       ...(options.maxSteps ? ['--max-steps', options.maxSteps] : []),
     ])
     const session = JSON.parse(await readFile(join(options.out, 'session.json'), 'utf8'))
-    console.log('模型回答', session.answer)
+    console.log(session.binding ? '传值结果' : '模型回答', session.answer)
     for (const view of [session.final, session.other])
       if (view?.text) console.log('实际回读', view.text)
     console.log('会话与回读文件', resolve(options.out))

@@ -69,7 +69,12 @@ CLI=./node_modules/.bin/any2mcp
 
 两组不同输入都须符合已知规则，大小写操作另测全大写和全小写。服务只公开 `desktop_read` 和通过验证的变换，每次调用传入 `value`。同一连接可从 `live://session/export/txt` 取回最近的已核验结果。断开后丢弃临时文档。
 
-连接两个已学编辑器时可给 `live-agent` 增加 `--pipe-text '原文'`，配合 `--with`、`--with-pin`、`--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个编辑器各做一个操作，模型只选工具。客户端核对第一个窗口、资源和操作结果后，把回读全文交给第二个。原文和交接文本都限 1 至 512 个 UTF-16 码元。终端参数和会话记录可能包含原文，只使用可公开的测试数据。输出目录中的 `desktop.txt`、`other-desktop.txt` 分别是两个窗口的副本。
+跨两个桌面服务传值时，给 `live-agent` 加上 `--with`、`--with-pin` 和 `--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个软件各做一个操作，并选择一种模式。
+
+- 两个已验证的编辑器用 `--pipe-text '原文'`。
+- 已验证的桌面任务接编辑器用 `--pipe-result`，例如“先算 135 除以 5，再让编辑器重复结果的末行”。模型选择工具并提供首个任务的参数。
+
+客户端核对窗口、资源和操作结果后，直接把回读全文交给第二个软件。编辑器输入限 1 至 512 个 UTF-16 码元。只用非敏感数据，命令行和记录可能含原文。两个窗口的结果分别保存在 `desktop.txt` 和 `other-desktop.txt`。
 
 ### 无示范生成一组操作
 

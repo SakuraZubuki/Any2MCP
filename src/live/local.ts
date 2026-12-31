@@ -83,8 +83,10 @@ const taskValue = z
   .string()
   .min(1)
   .regex(/^[^\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\p{Cs}]*$/u)
-export const taskString = taskValue.max(512)
-export const taskOutput = taskValue.max(4096)
+// The desktop bridges enforce UTF-16 limits. JSON Schema maxLength counts code points.
+const taskText = (limit: number) => taskValue.max(limit).refine((s) => s.length <= limit)
+export const taskString = taskText(512)
+export const taskOutput = taskText(4096)
 const example = z.strictObject({
   input: z
     .record(identifier, taskString)

@@ -10,7 +10,18 @@ import { operate, readBack } from '../dist/live/cli.js'
 import { control, getDesktopSource } from '../dist/live/desktop-host.js'
 import { priorPaths, mapPaths, retestEditors } from '../dist/live/desktop-review.js'
 import { desktopApproval, inspect, locate } from '../dist/live/desktop.js'
-import { hash } from '../dist/live/local.js'
+import { hash, taskString, taskOutput } from '../dist/live/local.js'
+
+test('input and result limits match the desktop bridges even for surrogate pairs', () => {
+  for (const [schema, limit] of [
+    [taskString, 512],
+    [taskOutput, 4096],
+  ]) {
+    const exact = '🟩'.repeat(limit / 2)
+    assert.equal(schema.safeParse(exact).success, true)
+    assert.equal(schema.safeParse(exact + 'X').success, false)
+  }
+})
 
 const field = {
   role: 'TEXT',
@@ -359,10 +370,146 @@ test('explicit handoff binds the original value and checked result outside the m
   assert.equal(large.calls.length, 3)
 })
 
+const multiply = {
+  first: 'first_desktop_multiply',
+  second: 'second_desktop_duplicate_last_line',
+  input: { left: '26', right: '13' },
+}
+async function resultPipe(t, { plan = multiply, text = '338', schema = {}, observed = {} } = {}) {
+  const tool = (name, required) => ({
+    name,
+    description: name,
+    annotations: { readOnlyHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: Object.fromEntries(required.map((key) => [key, { type: 'string' }])),
+      required,
+      additionalProperties: false,
+      ...(name === multiply.first ? schema : {}),
+    },
+  })
+  const result = (text) => ({ applied: true, text, document: { sha256: hash(text) } })
+  const output = { first: result(text), second: result(text + '\n' + text) }
+  const sim = await simulate(
+    t,
+    [
+      {
+        title: 'Calculator',
+        text: '',
+        controls: [
+          { kind: 'result', label: 'Display', value: '' },
+          { kind: 'operation', label: 'Multiply', tool: multiply.first },
+        ],
+      },
+      {
+        title: 'Editor',
+        text: '',
+        controls: [field, { kind: 'operation', label: 'Duplicate', tool: multiply.second }],
+      },
+      output.first,
+      output.second,
+    ],
+    [plan],
+    [tool(multiply.first, ['left', 'right']), tool(multiply.second, ['value'])],
+  )
+  const reads = []
+  const run = () =>
+    pipeEditors(
+      sim.peer,
+      {
+        goal: 'Multiply 26 by 13 and duplicate the result line',
+        model: 'test',
+        port: sim.port,
+        pipeResult: true,
+      },
+      async (which) => {
+        reads.push([which, sim.calls.length])
+        return { ...structuredClone(output[which]), ...observed[which] }
+      },
+    )
+  return { ...sim, reads, run }
+}
+
+test('result handoff lets the model plan once, then sends the independently checked string to the editor', async (t) => {
+  const sim = await resultPipe(t)
+  const session = await sim.run()
+  assert.equal(sim.requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(sim.requests), /338/)
+  const schema = sim.requests[0].response_format.json_schema.schema
+  assert.equal(schema.additionalProperties, false)
+  assert.deepEqual(schema.required, ['first', 'second', 'input'])
+  assert.deepEqual(schema.properties.input, {
+    type: 'object',
+    properties: { left: { type: 'string' }, right: { type: 'string' } },
+    required: ['left', 'right'],
+    additionalProperties: false,
+  })
+  assert.deepEqual(sim.calls, [
+    { tool: 'first_desktop_read', input: {} },
+    { tool: 'second_desktop_read', input: {} },
+    { tool: multiply.first, input: multiply.input },
+    { tool: multiply.second, input: { value: '338' } },
+  ])
+  assert.deepEqual(sim.reads, [
+    ['first', 3],
+    ['second', 4],
+  ])
+  assert.equal(session.steps.length, 2)
+  assert.equal(session.answer, '338\n338')
+  assert.deepEqual(session.binding, {
+    inputSha256: hash(JSON.stringify(multiply.input)),
+    handoffSha256: hash('338'),
+  })
+})
+
+test('result handoff rejects unoffered actions, injected fields and invalid tool arguments before dispatch', async (t) => {
+  for (const change of [
+    { first: 'first_desktop_add' },
+    { second: multiply.first },
+    { second: 'second_desktop_uppercase' },
+    { value: 'replace the result' },
+    { third: multiply.second },
+    { input: { left: '26' } },
+    { input: { left: '26', other: '13' } },
+    { input: { left: '26', right: 13 } },
+    { input: { left: '🟩'.repeat(257), right: '13' } },
+    { input: { ...multiply.input, value: 'replace the result' } },
+  ]) {
+    const sim = await resultPipe(t, { plan: { ...multiply, ...change } })
+    await assert.rejects(sim.run(), /LIVE_PIPE_PLAN/)
+    assert.equal(sim.calls.length, 2)
+    assert.deepEqual(sim.reads, [])
+  }
+  for (const schema of [
+    { required: undefined },
+    { required: ['left'] },
+    { properties: { left: { type: 'string' }, right: { type: 'number' } } },
+  ]) {
+    const sim = await resultPipe(t, { schema })
+    await assert.rejects(sim.run(), /LIVE_PIPE_VIEW/)
+    assert.equal(sim.requests.length, 0)
+    assert.ok(sim.calls.every((call) => call.tool.endsWith('_read')))
+  }
+})
+
+test('result handoff stops on stale readback or a result outside the editor input limit', async (t) => {
+  for (const [observed, count] of [
+    [{ first: { text: '339' } }, 3],
+    [{ first: { document: { sha256: hash('339') } } }, 3],
+    [{ second: { text: '338' } }, 4],
+  ]) {
+    const sim = await resultPipe(t, { observed })
+    await assert.rejects(sim.run(), /LIVE_READBACK/)
+    assert.equal(sim.calls.length, count)
+  }
+  const large = await resultPipe(t, { text: '🟩'.repeat(257) })
+  await assert.rejects(large.run(), /LIVE_PIPE_INPUT/)
+  assert.equal(large.calls.length, 3)
+})
+
 test('explicit handoff checks both grants and both steps before opening a service', async () => {
   const grant = {
     goal: 'uppercase twice',
-    pipeText: 'Lake',
     model: 'test',
     endpoint: 'http://127.0.0.1:1',
     maxSteps: '2',
@@ -372,7 +519,7 @@ test('explicit handoff checks both grants and both steps before opening a servic
     confirmEdit: true,
     confirmOpen: true,
   }
-  for (const missing of [
+  const invalid = [
     { confirmShare: false },
     { confirmEdit: false },
     { confirmOpen: false },
@@ -380,10 +527,17 @@ test('explicit handoff checks both grants and both steps before opening a servic
     { maxSteps: '1' },
     { withPin: undefined },
     { with: undefined },
+  ]
+  for (const mode of [{ pipeText: 'Lake' }, { pipeResult: true }])
+    for (const missing of invalid)
+      await assert.rejects(operate('a', { ...grant, ...mode, ...missing }), /LIVE_PIPE_SCOPE/)
+  for (const bad of [
     { pipeText: '' },
     { pipeText: 'A'.repeat(513) },
+    { pipeText: '🟩'.repeat(257) },
+    { pipeText: 'Lake', pipeResult: true },
   ])
-    await assert.rejects(operate('a', { ...grant, ...missing }), /LIVE_PIPE_SCOPE/)
+    await assert.rejects(operate('a', { ...grant, ...bad }), /LIVE_PIPE_SCOPE/)
 })
 
 test('a blank auxiliary field remains hidden, immutable and distinct from the single editor', async () => {
