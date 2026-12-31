@@ -1,5 +1,5 @@
 import { isWrite } from '../catalog.js'
-import { loadTools } from '../capability.js'
+import { loadTools, type Capability } from '../capability.js'
 import { resolveGrants } from '../grants.js'
 import { requireReadOnly } from '../generate/sources.js'
 import { prepareSpecRelations } from '../spec/relations.js'
@@ -27,10 +27,12 @@ export async function withPool<T>(
   policy: DiscoveryPolicy,
   stats: Counters,
   action: (edges: Edge[], tools: PoolTool[]) => Promise<T>,
+  checkScope?: (catalog: Capability[]) => void,
 ) {
   if (policy.only && new Set(policy.only).size !== policy.only.length)
     throw new Error('DISCOVER_ONLY_MISMATCH')
-  return withSources(request, directory, policy, stats, openPoolCatalog, action)
+  if (policy.flowPolicy !== undefined && !checkScope) throw new Error('DISCOVER_FLOW_POLICY')
+  return withSources(request, directory, policy, stats, openPoolCatalog, action, checkScope)
 }
 
 async function withSources<T>(
@@ -40,9 +42,11 @@ async function withSources<T>(
   stats: Counters,
   open: typeof openCatalog | typeof openPoolCatalog,
   action: (edges: Edge[], tools: PoolTool[]) => Promise<T>,
+  checkScope?: (catalog: Capability[]) => void,
 ) {
   requireReadOnly(policy)
-  if (!policy.confirmHandoffs) throw new Error('DISCOVER_HANDOFF_CONSENT')
+  if (!policy.confirmHandoffs && (policy.flowPolicy === undefined || !checkScope))
+    throw new Error('DISCOVER_HANDOFF_CONSENT')
   const grants = await resolveGrants(policy)
   const groups = new Set<string>()
   const unique = (key: string) => {
@@ -120,12 +124,16 @@ async function withSources<T>(
     await catalog?.stable()
     return result
   }
-  if (!names.length) return run()
+  if (!names.length) {
+    checkScope?.([])
+    return run()
+  }
   const existing = (await loadTools(directory)).filter((t) => names.includes(t.name))
   if (existing.some(isWrite)) throw new Error('DISCOVER_WRITE_FORBIDDEN')
   const tools = grants.authorize(existing, names)
   if (tools.length !== names.length || !names.every((n) => tools.some((t) => t.name === n)))
     throw new Error('DISCOVER_CATALOG_SCOPE')
+  checkScope?.(tools)
   return withClient(directory, grants.scope(tools), async (client) =>
     run(await open(client, tools, stats, request.maxCalls)),
   )

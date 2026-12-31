@@ -1,3 +1,4 @@
+import { bindings, checkBindingCatalog, checkBindingFields } from './bindings.js'
 import { isDeepStrictEqual as same } from 'node:util'
 import type { z } from 'zod'
 import type { Capability } from '../capability.js'
@@ -8,6 +9,7 @@ import { matchesDirection, unitQuestions } from './conversions.js'
 import { invocationId, producer, structuralKey } from './occurrences.js'
 import { inputDomain } from './domains.js'
 
+type Bindings = NonNullable<Training['bindings']>
 type Graph = z.infer<typeof workflowDefinition>
 type Step = Graph['steps'][number]
 type Wire = Step['args'][string]
@@ -43,15 +45,19 @@ function* product<T>(
     yield* product(options, i + 1, row)
   }
 }
-function assignments(op: Operation, columns: Columns, steps: Step[]) {
+function assignments(op: Operation, columns: Columns, steps: Step[], policy?: Bindings) {
   const choices = op.inputs.required.map((key): [string, Wire[]] => {
     const spec = op.inputs.properties[key]!
     const wires: Wire[] = []
     for (const [ref, values] of columns) {
-      if (op.from && !op.from.includes(producer(ref, steps))) continue
+      if (op.from || policy) {
+        const source = producer(ref, steps)
+        if (op.from && !op.from.includes(source)) continue
+        if (policy && !policy.arguments[op.name]![key]!.includes(source)) continue
+      }
       if (values.every((v) => compatible(spec, v))) wires.push(ref)
     }
-    if (spec.type === 'string')
+    if (!policy && spec.type === 'string')
       for (const constant of spec.enum ?? [])
         if (/^[A-Za-z0-9_-]{1,64}$/.test(constant) && compatible(spec, constant))
           wires.push({ constant })
@@ -59,12 +65,17 @@ function assignments(op: Operation, columns: Columns, steps: Step[]) {
   })
   return product(choices)
 }
-function results(columns: Columns, expected: Columns) {
+function results(columns: Columns, expected: Columns, steps: Step[], policy?: Bindings) {
   return product(
     [...expected].map(([field, goal]): [string, string[]] => [
       field,
       [...columns]
-        .filter(([key, data]) => !key.startsWith('input.') && same(data, goal))
+        .filter(
+          ([key, data]) =>
+            !key.startsWith('input.') &&
+            (!policy || policy.outputs[field]!.includes(producer(key, steps))) &&
+            same(data, goal),
+        )
         .map(([key]) => key),
     ]),
   )
@@ -99,7 +110,19 @@ type Row = Training['training'][number]['input']
 // The ordinary path still aborts on the second explanation. Only an explicit
 // challenge searches the remainder of that same shortest level.
 async function search(client: WorkflowPeer, p: Training, tools: Capability[], enumerate: boolean) {
-  const initial = await client.listTools()
+  // infer and compareShortest can also be called directly. Snapshot the
+  // constraints before yielding to the peer, and never interpret malformed
+  // policy data as an omitted allowlist.
+  let policy: Bindings | undefined
+  const sources = p.sources.map(({ name, from }) => ({ name, from: from?.slice() }))
+  if (p.bindings !== undefined) {
+    const parsed = bindings.safeParse(p.bindings)
+    if (!parsed.success) throw new Error('GENERATE_INVALID_BINDINGS')
+    policy = parsed.data
+    checkBindingFields(policy, sources, p.training[0]!, p.maxUsesPerTool)
+  }
+  const page = await client.listTools()
+  const initial = policy ? structuredClone(page) : page
   const changed = () => new Error('GENERATE_CATALOG_CHANGED')
   if (initial.nextCursor !== undefined || initial.tools.length !== tools.length) throw changed()
   const ops: Operation[] = tools.map((t) => {
@@ -117,9 +140,20 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
       inputs: shape(tool.inputSchema, t.name),
       outputs: shape(tool.outputSchema, t.name),
       domain: inputDomain(t.contract),
-      from: p.sources.find((s) => s.name === t.name)?.from,
+      from: sources.find((s) => s.name === t.name)?.from,
     }
   })
+  const needed =
+    policy &&
+    checkBindingCatalog(
+      policy,
+      ops.map(({ name, inputs, outputs }) => {
+        if (inputs.required.length !== Object.keys(inputs.properties).length)
+          throw new Error('GENERATE_INVALID_BINDINGS')
+        return { name, inputs: inputs.required, outputs: outputs.required }
+      }),
+      sources,
+    )
   const stable = async () => {
     const page = await client.listTools()
     if (page.nextCursor !== undefined || !same(page.tools, initial.tools)) throw changed()
@@ -264,10 +298,10 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     let winningColumns: Columns | undefined
     for (const state of level)
       for (const op of ops) {
-        if (allowed && !allowed.has(op.name)) continue
+        if ((needed && !needed.has(op.name)) || (allowed && !allowed.has(op.name))) continue
         if (state.steps.filter((s) => s.tool === op.name).length >= uses) continue
         const id = invocationId(op.name, state.steps.length, uses)
-        for (const args of assignments(op, state.columns, state.steps)) {
+        for (const args of assignments(op, state.columns, state.steps, policy)) {
           tick()
           if (
             state.handoff &&
@@ -283,7 +317,17 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
           )
           const coversInputs = inputs.every((k) => refs.includes('input.' + k))
           const leaves = steps.filter((s) => !refs.some((ref) => ref.startsWith(s.id + '.')))
-          const canFinish = coversInputs && leaves.length <= expected.size
+          // At the final depth there is no remaining consumer. Do not call
+          // a leaf that is ineligible for every declared public output.
+          const canFinish =
+            coversInputs &&
+            leaves.length <= expected.size &&
+            (!policy ||
+              leaves.every((leaf) =>
+                Object.values(policy.outputs).some((refs) =>
+                  refs.some((ref) => ref.startsWith(leaf.tool + '.')),
+                ),
+              ))
           if (depth === limit && !canFinish) continue
           const traceStep = depth <= links ? depth - 1 : undefined
           const columns = await run(
@@ -307,7 +351,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
           }
           if (depth < limit) next.push({ steps, columns })
           if (!canFinish) continue
-          for (const outputs of results(columns, expected)) {
+          for (const outputs of results(columns, expected, steps, policy)) {
             tick()
             if (
               leaves.some((s) => !Object.values(outputs).some((ref) => ref.startsWith(s.id + '.')))

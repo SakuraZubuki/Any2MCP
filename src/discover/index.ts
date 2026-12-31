@@ -1,3 +1,4 @@
+import type { Capability } from '../capability.js'
 import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, resolve, join } from 'node:path'
 import { needsGraph } from './graph/request.js'
@@ -32,7 +33,7 @@ export async function discoverFrom(
     return null
   })
   if (exists) throw new Error('GENERATE_DESTINATION_EXISTS')
-  if (needsGraph(raw)) {
+  if (needsGraph(raw) || policy.flowPolicy !== undefined) {
     const result = await discoverGraph(raw, directory, policy)
     if (result.status === 'ambiguous') return result
     return finish(
@@ -43,6 +44,7 @@ export async function discoverFrom(
       result.check,
       result.evidence,
       result.signals,
+      result.identities,
     )
   }
   const lesson = parseDiscovery(raw)
@@ -99,11 +101,17 @@ async function finish<T extends object>(
   check: (inference: Awaited<ReturnType<typeof inferBundle>>) => void,
   discovery: T,
   checkSignals?: Parameters<typeof inferBundle>[3],
+  checkIdentities?: (tools: Capability[]) => void,
 ) {
   // Catalog names were independently approved before exploration. The
   // inferred project contains exactly those selected names plus internal
   // names for newly learned, content-bound adapters.
-  const prepare = await prepareSources(directory, project, { ...policy, only: undefined })
+  const resolveSources = await prepareSources(directory, project, { ...policy, only: undefined })
+  const prepare = async () => {
+    const prepared = await resolveSources()
+    checkIdentities?.(prepared.approved)
+    return prepared
+  }
   await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
   const work = await mkdtemp(join(dirname(dest), '.any2mcp-discover-'))
   try {

@@ -109,18 +109,43 @@ try {
   } finally {
     await visitor.close()
   }
+  const stockFile = join(root, 'examples/labels/stock.csv')
+  const pairRequest = JSON.parse(
+    await readFile(join(root, 'examples/branches/compare.json'), 'utf8'),
+  )
+  pairRequest.sources[0].snapshot = createHash('sha256')
+    .update(await readFile(stockFile))
+    .digest('hex')
+  await writeFile(join(temp, 'product.json'), JSON.stringify(pairRequest))
+  const scopePreview = request('preview-discovery', 'product.json')
+  assert.equal(scopePreview.sources[0].snapshot, pairRequest.sources[0].snapshot)
+  assert.deepEqual(scopePreview.policy.rules, [])
+  assert.doesNotMatch(JSON.stringify(scopePreview), /stockCount|A10|boxWidthCm/)
+  const consent = {
+    ...scopePreview.policy,
+    rules: [
+      { from: 'input.left', to: 1, argument: 'key' },
+      { from: 'input.right', to: 1, argument: 'key' },
+      { from: 1, field: 4, to: 'output.field' },
+      { from: 1, field: 2, to: 'output.label' },
+    ],
+  }
+  await writeFile(join(temp, 'allow.json'), JSON.stringify(consent))
   const branched = request(
     'discover',
-    join(root, 'examples/branches/compare.json'),
+    'product.json',
     '--allow-dataset',
-    join(root, 'examples/labels/stock.csv'),
-    '--confirm-handoffs',
+    stockFile,
+    '--flow-policy',
+    'allow.json',
     '--confirm-samples',
     '--out',
     'product-graph',
   )
   assert.equal(branched.verification.passed, 4)
   assert.equal(branched.discovery.topology, 'graph')
+  assert.equal(branched.discovery.flow.scope, scopePreview.scope)
+  assert.equal(branched.discovery.flow.rules, 4)
   assert.equal(branched.discovery.depth, 2)
   assert.equal(branched.discovery.bindings, 1)
   assert.ok(branched.discovery.mergedOrders > 0)
@@ -655,6 +680,7 @@ try {
         recordedRestore: true,
         discoveredDepth: discovered.discovery.depth,
         independentReads: branched.discovery.depth,
+        reviewedRules: branched.discovery.flow.rules,
         learnedFromObservations: learned.verification.passed,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,

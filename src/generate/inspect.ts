@@ -10,6 +10,7 @@ import { workflowPin } from '../workflows/serve.js'
 import { resolveGrants } from '../grants.js'
 import { invocationId, producer, structuralKey } from './occurrences.js'
 import { confirmDirections } from './conversions.js'
+import { checkBoundGraph } from './bindings.js'
 import { readProject, type Project } from './project.js'
 import { requireReadOnly, type Grants } from './sources.js'
 import { readLesson } from './lesson.js'
@@ -32,7 +33,7 @@ export async function destination(root: string, out: string) {
 }
 
 type Identity = Pick<Project, 'name' | 'sources'> &
-  Partial<Pick<Project, 'examples' | 'conversions' | 'maxUsesPerTool'>>
+  Partial<Pick<Project, 'examples' | 'conversions' | 'maxUsesPerTool' | 'bindings'>>
 export async function snapshot(root: string, project: Identity, recorded = false) {
   if (!(await lstat(root)).isDirectory()) throw new Error('REFRESH_BUNDLE')
   const file = join(root, project.name + '.json')
@@ -54,6 +55,7 @@ export async function snapshot(root: string, project: Identity, recorded = false
   if (!parsed.success) throw new Error('REFRESH_GRAPH')
   const graph = parsed.data
   const tools = await loadTools(join(root, 'tools'))
+  if (project.bindings) checkBoundGraph(project.bindings, graph, tools)
   const steps = graph.steps
   if (
     steps.length > (recorded ? 8 : 4) ||

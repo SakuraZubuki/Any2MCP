@@ -3,9 +3,18 @@ import type { DiscoveryPolicy } from '../request.js'
 import { withPool } from '../sources.js'
 import { counters } from '../route.js'
 import { parseGraph, type GraphRequest, type Row } from './request.js'
+import { matchObservations, observationQuestion, observationReport } from './observations.js'
+import { openFlow } from './flow.js'
 import { operations } from './operations.js'
 import { searchGraph, executeGraph, type Candidate } from './search.js'
-import { buildProject, describeGraph, verifyGraph, compareSignals } from './project.js'
+import type { Capability } from '../../capability.js'
+import {
+  checkIdentities,
+  buildProject,
+  describeGraph,
+  verifyGraph,
+  compareSignals,
+} from './project.js'
 import type { inferBundle } from '../../generate/index.js'
 
 function probesFor(r: GraphRequest, suggest: boolean) {
@@ -65,49 +74,76 @@ async function distinguish(candidates: Candidate[], request: GraphRequest, allow
 export async function discoverGraph(raw: unknown, directory: string, policy: DiscoveryPolicy) {
   const request = parseGraph(raw)
   const { q, training } = request
+  const observed = q.observations ?? []
+  const flow =
+    policy.flowPolicy === undefined ? undefined : await openFlow(policy.flowPolicy, request)
   const stats = { ...counters(), bindings: 0, memoHits: 0, mergedOrders: 0 }
-  return withPool(q, directory, policy, stats, async (edges, tools) => {
-    const ops = operations(edges, tools)
-    stats.edges = ops.length
-    const candidates = await searchGraph(
-      ops,
-      training,
-      { maxSteps: q.maxSteps, maxUsesPerTool: q.maxUsesPerTool },
-      stats,
-    )
-    const selectionCalls = stats.calls
-    if (candidates.length > 1) {
-      const suggestion = await distinguish(candidates, request, !!policy.suggestKeys)
-      return {
-        status: 'ambiguous' as const,
-        name: q.name,
-        topology: 'graph',
-        candidates: candidates.map(describeGraph),
-        ...suggestion,
-        selectionCalls,
+  return withPool(
+    q,
+    directory,
+    policy,
+    stats,
+    async (edges, tools) => {
+      const ops = operations(edges, tools)
+      stats.edges = ops.length
+      const candidates = await searchGraph(
+        ops,
+        training,
+        {
+          maxSteps: q.maxSteps,
+          maxUsesPerTool: q.maxUsesPerTool,
+          flow,
+          matches: observed.length ? (nodes) => matchObservations(nodes, observed) : undefined,
+        },
         stats,
+      )
+      const selectionCalls = stats.calls
+      if (candidates.length > 1) {
+        const suggestion = await distinguish(candidates, request, !!policy.suggestKeys)
+        return {
+          status: 'ambiguous' as const,
+          name: q.name,
+          topology: 'graph',
+          candidates: candidates.map(describeGraph),
+          observationQuestion: observationQuestion(candidates, training.length),
+          ...suggestion,
+          ...(flow ? { flow: flow.evidence() } : {}),
+          selectionCalls,
+          stats,
+        }
       }
-    }
-    const candidate = candidates[0]!
-    const validation = await executeGraph(candidate, request.check.input)
-    if (!validation || !same(validation.output, request.check.output))
-      throw new Error('DISCOVER_HOLDOUT_FAILED')
-    const { project, graph } = buildProject(request, candidate, validation.signals)
-    return {
-      status: 'selected' as const,
-      project,
-      signals: compareSignals(candidate, graph, validation.signals),
-      check: (inference: Awaited<ReturnType<typeof inferBundle>>) =>
-        verifyGraph(candidate, graph, inference),
-      evidence: {
-        topology: 'graph' as const,
-        ...stats,
-        selectionCalls,
-        training: training.length,
-        sourceHoldout: 1,
-        taskHoldout: 1,
-        graph,
-      },
-    }
-  })
+      const candidate = candidates[0]!
+      const validation = await executeGraph(candidate, request.check.input)
+      if (!validation || !same(validation.output, request.check.output))
+        throw new Error('DISCOVER_HOLDOUT_FAILED')
+      const { project, graph } = buildProject(
+        request,
+        candidate,
+        validation.signals,
+        !!flow || observed.length > 0,
+      )
+      return {
+        status: 'selected' as const,
+        project,
+        identities: (tools: Capability[]) => checkIdentities(candidate, graph, tools),
+        signals: compareSignals(candidate, graph, validation.signals),
+        check: (inference: Awaited<ReturnType<typeof inferBundle>>) =>
+          verifyGraph(candidate, graph, inference),
+        evidence: {
+          topology: 'graph' as const,
+          ...stats,
+          ...(observed.length
+            ? { observations: observationReport(candidate.nodes, observed) }
+            : {}),
+          ...(flow ? { flow: flow.evidence() } : {}),
+          selectionCalls,
+          training: training.length,
+          sourceHoldout: 1,
+          taskHoldout: 1,
+          graph,
+        },
+      }
+    },
+    flow?.checkScope,
+  )
 }

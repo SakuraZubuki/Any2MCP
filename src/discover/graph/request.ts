@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { parameter } from '../../json/contract.js'
 import { row } from '../../generate/project.js'
 import { schema } from '../request.js'
 import { isDeepStrictEqual as same } from 'node:util'
@@ -11,6 +12,26 @@ const request = schema.extend({
     .array(z.strictObject({ input: row, output: row }))
     .min(4)
     .max(12),
+  observations: z
+    .array(
+      z.strictObject({
+        name: parameter,
+        source: z.int().min(1).max(16).optional(),
+        values: z
+          .array(
+            z
+              .string()
+              .max(4096)
+              .refine((s) => !s.includes('\0') && Buffer.from(s).toString() === s)
+              .nullable(),
+          )
+          .min(2)
+          .max(10),
+      }),
+    )
+    .min(1)
+    .max(8)
+    .optional(),
   probes: z.array(row).max(32).default([]),
   maxUsesPerTool: z.int().min(1).max(4).default(1),
 })
@@ -19,7 +40,7 @@ const request = schema.extend({
 // explicitly opted in. Multi-field requests have no implicit step order.
 export function needsGraph(raw: unknown) {
   if (!raw || typeof raw !== 'object') return false
-  if ('topology' in raw) return true
+  if ('topology' in raw || 'observations' in raw) return true
   if (!('examples' in raw) || !Array.isArray(raw.examples)) return false
   const first = raw.examples[0]
   return [first?.input, first?.output].some(
@@ -40,6 +61,17 @@ export function parseGraph(raw: unknown) {
   )
     throw new Error('DISCOVER_NAMES')
   const training = examples.slice(0, -2)
+  const observations = q.observations ?? []
+  if (
+    new Set(observations.map((o) => o.name)).size !== observations.length ||
+    observations.some(
+      (o) =>
+        o.values.length !== training.length ||
+        (o.source ?? 1) > sources.length ||
+        new Set(o.values.filter((v) => v !== null)).size < 2,
+    )
+  )
+    throw new Error('DISCOVER_OBSERVATIONS')
   const fields = (side: 'input' | 'output') => {
     const keys = Object.keys(examples[0]![side]).sort()
     if (examples.some((e) => !same(Object.keys(e[side]).sort(), keys)))

@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -63,6 +63,8 @@
     "peer-upgrade": "npm run build && node examples/peer-upgrade/demo.mjs",
     "test:trial": "npm run build && node --test examples/trial/contract.test.mjs",
     "try-library": "npm run build && node examples/trial/library.mjs",
+    "observe-graph": "npm run build && node examples/observe-graph/window.mjs",
+    "scoped-graph": "npm run build && node examples/scoped-graph/demo.mjs",
     "branches": "npm run build && node examples/branches/window.mjs",
     "dispatch-graph": "npm run build && node examples/dispatch-graph/demo.mjs",
     "find-route": "npm run build && node examples/routes/window.mjs",

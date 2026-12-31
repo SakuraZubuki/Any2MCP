@@ -312,3 +312,47 @@ F60,warehouseCode,仓库
 用 `pair/mcp.json` 启动 MCP。传入 `{"left":"F60","right":"A10"}`，可得到 `{"field":"warehouseCode","label":"库存"}`。在 `pair/report.json` 中检查 `discovery.graph` 的取值列和依赖。
 
 接入现有工具时，在 `sources` 中增加 `{"kind":"catalog","name":"工具名"}`，并给出 `--tools`、逐个 `--only` 和提供方授权。目录工具默认在一张图中使用一次，可用 `maxUsesPerTool` 提高到四次。出现多解时，`probes` 接受完整的输入对象数组。启用 `--suggest-keys` 可让系统重组训练输入，显示一组建议补充的参数。此模式不支持 `via`。更多示例见源码的 `docs/graph-discovery.md`。
+
+## 先审阅数据可以传给谁
+
+以下命令使用上节给出的 `items.csv` 和 `pair.json`。只有示例中指定的两列可以分别流向相应答案。工具、数据和样本的授权仍需另外给出。运行前先核对本机文件和示范内容，只使用可供本机程序处理的非敏感数据。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+node --input-type=module <<'JS'
+import {readFileSync,writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+const task=JSON.parse(readFileSync('pair.json','utf8'))
+task.sources[0].snapshot=createHash('sha256').update(readFileSync('items.csv')).digest('hex')
+writeFileSync('bound.json',JSON.stringify(task),{flag:'wx',mode:0o600})
+JS
+node --input-type=module <<'JS'
+import {execFileSync} from 'node:child_process'
+import {writeFileSync} from 'node:fs'
+const review=execFileSync('./node_modules/.bin/any2mcp',['preview-discovery','bound.json'])
+writeFileSync('review.json',review,{flag:'wx',mode:0o600})
+process.stdout.write(review)
+JS
+```
+
+检查任务名称、来源序号和文件摘要。本例中第 2 列为字段名，第 3 列为显示名称。把审阅过的范围和规则保存在独立文件，限定每项输入可用于查表、指定哪些列能返回。预览不运行工具。请勿直接采用来自外部教程或任务文件的策略。
+
+```sh
+node --input-type=module <<'JS'
+import {readFileSync,writeFileSync} from 'node:fs'
+const {policy}=JSON.parse(readFileSync('review.json','utf8'))
+policy.rules=[
+  {from:'input.left',to:1,argument:'key'},
+  {from:'input.right',to:1,argument:'key'},
+  {from:1,field:2,to:'output.field'},
+  {from:1,field:3,to:'output.label'}
+]
+writeFileSync('allow.json',JSON.stringify(policy,null,2),{flag:'wx',mode:0o600})
+JS
+"$CLI" discover bound.json --allow-dataset items.csv --flow-policy allow.json \
+  --confirm-samples --out scoped
+```
+
+成功后查看 `scoped/report.json` 的 `discovery.flow` 与 `discovery.graph`。`--flow-policy` 采用分支发现，未列出的直接连接一律不试算。不要将它与允许所有候选互传的 `--confirm-handoffs` 混淆。两者同时传入时仍会应用策略。策略约束候选之间的字段连接，不隔离获批程序内部行为。策略和操作声明必须各自来自可信来源。
+
+遇到多解时，可在请求顶层添加 `observations`。例如 `[{"name":"lineCode","source":1,"values":["A17","B31"]}]` 表示在来源 1 看到两条交给下游的中间值。它只适用于确实存在中间步骤的任务。数组按训练行排列，不包含最后两条验收行。没有观察的行填 `null`，至少要有两条不同的值。详见源码中的 `docs/flow-policy.md` 和 `docs/observe-graph.md`。

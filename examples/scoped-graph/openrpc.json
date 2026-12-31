@@ -1,0 +1,27 @@
+{
+  "openrpc": "1.4.0",
+  "info": { "title": "Museum display text", "version": "1.0.0" },
+  "methods": [
+    {
+      "name": "formatPlaque",
+      "x-any2mcp-read-only": true,
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "title",
+          "required": true,
+          "schema": { "type": "string", "minLength": 1, "maxLength": 48 }
+        },
+        {
+          "name": "hall",
+          "required": true,
+          "schema": { "type": "string", "minLength": 1, "maxLength": 48 }
+        }
+      ],
+      "result": {
+        "name": "caption",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 120 }
+      }
+    }
+  ]
+}

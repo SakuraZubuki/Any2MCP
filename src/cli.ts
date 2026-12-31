@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { discover } from './discover/index.js'
+import { previewDiscovery } from './discover/graph/flow.js'
 import { exportProfiles } from './profiles.js'
 import { serveTeacher, teacherConfig } from './trace/index.js'
 import { teacherUI } from './trace/ui.js'
@@ -973,12 +974,23 @@ program
     })
     console.log(batchPin(rows))
   })
+cmd('preview-discovery <file>')
+  .description(
+    'Inspect graph source identities and build a deny-by-default flow policy template without invoking tools.',
+  )
+  .action(async (file, o) =>
+    console.log(JSON.stringify(await previewDiscovery(file, o.tools), null, 2)),
+  )
 runtime('discover <file>')
   .description('Find a unique read-only route from unordered sources and end-to-end examples.')
   .option('--allow-operation <id>', 'approve an OpenAPI array GET operation (repeatable)', add, [])
   .option('--confirm-read', 'approve reading the specified loopback sources')
   .requiredOption('--confirm-samples', 'allow replaying non-sensitive examples')
-  .requiredOption(
+  .option(
+    '--flow-policy <file>',
+    'only permit direct transfers named in a separately reviewed graph policy',
+  )
+  .option(
     '--confirm-handoffs',
     'allow approved catalog tools to receive trial intermediate values from any approved source',
   )

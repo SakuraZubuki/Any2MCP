@@ -73,7 +73,7 @@ npm run routes -- --out .any2mcp/mixed --live
 | [OpenAPI 数组](spec-relations.md) | `kind: spec`、`origin`、内嵌 JSON 对象 `document`、操作名数组 `candidates` | `--allow-origin`、`--confirm-read`，逐项 `--allow-operation` |
 | 已学习的只读工具 | `kind: catalog`、`name`，单个必需字符串输入，输出为必需字符串字段 | `--tools` 给定已审核目录，`--only` 逐项与声明对齐，再授权对应程序或来源 |
 
-所有模式必须批准 `--confirm-samples` 和 `--confirm-handoffs`。学习会真实调用候选工具，某个程序可能收到来自其他已批准来源、最终未采用的中间值。网页和 API 只接受 `http://127.0.0.1` 上的非特权端口。OpenAPI 只读取已审核、无需认证的无参数 GET 对象数组，整份返回在本机处理。声明、工具清单和浏览器表单本身都无法授权。
+线性模式必须批准 `--confirm-samples` 和 `--confirm-handoffs`。若要逐项限制中间值的去向，可改用[分支模式的独立授权文件](flow-policy.md)。学习会真实调用候选工具，某个程序可能收到来自其他已批准来源、最终未采用的中间值。网页和 API 只接受 `http://127.0.0.1` 上的非特权端口。OpenAPI 只读取已审核、无需认证的无参数 GET 对象数组，整份返回在本机处理。声明、工具清单和浏览器表单本身都无法授权。
 
 ## 怎样判断解释是否足够
 

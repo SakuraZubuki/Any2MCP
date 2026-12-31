@@ -1,5 +1,33 @@
 # 验证记录
 
+## v0.20.0
+
+本机环境为 macOS arm64、Node.js 20.20.2。原有 514 项和 [7 项参数约束测试](../test/generate-bindings.test.mjs)在一次完整测试中通过，另行加入并跑通 [9 项发现策略测试](../test/discover-flow.test.mjs)，共 530 项。针对发现、绑定、组合、消歧和刷新的 68 项复测全部通过，不重复计数。完整测试启用参考表格读取器和 VS Code 测试窗口。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+node examples/observe-graph/window.mjs --out .any2mcp/theatre --check
+node examples/observe-graph/compare.mjs --out .any2mcp/theatre-comparison
+node examples/scoped-graph/demo.mjs --out .any2mcp/museum
+npm run test:package
+```
+
+### 相同答案下的不同解释
+
+[剧场改签窗口](observe-graph.md)在给出原票金额前保留两套解释。填入第 1、2 行的结算金额后选择含费价列，发布后试算两组新输入，关闭窗口后另用 SDK 试算三组。删除必要规则、混填两边的金额、缺少票号或额外字段均不能得到成功结果。
+
+[对照脚本](../examples/observe-graph/compare.mjs)独立生成两套工具，检查任务请求、文件、WebAssembly 模块和策略文件逐字节相同。只有补入的原票金额不同。两套结果的任务摘要不同，且各自只保留选中的价格列。各跑 6 × 6 组输入，72 次返回都与单独编码的票价和费用表一致。4 个初始示例完全相同，32 个新组合中有 16 个金额不同。这只描述固定合成样本。
+
+### 试算时传给软件的字段
+
+[美术馆实验](scoped-graph.md)对比两种授权。两次发现学出相同的三步图。在未限制字段的合成对照组中，排版服务在发现及发布阶段收到 97 次请求，27 次含草稿标记。按 7 条允许的连接限定后，同阶段收到 13 次请求。后续新输入另收到 2 次，`refresh` 另收到 5 次。20 次都逐项核对了实际收到的作品名和展厅，未收到草稿。另有 7 项拒绝核验，无 RPC 请求。该结果只覆盖本机实验的指定服务。
+
+安装包验收确认独立 CLI 可以预览、加载四条规则并发布双键查询，另一个目录的 SDK 客户端验证结果。完整目录重新导出了 10 类、168 项独立配置，并逐项调用核验。配送任务对 12 笔额外货单通过验收。可复现命令见[目录说明](library.md)。
+
 ## v0.19.0
 
 在 macOS arm64、Node.js 20.20.2 上分两批运行测试。原有测试与新增的 [7 项目录测试](../test/discover-pool.test.mjs)合计 503 项，另有 [11 项分支发现测试](../test/discover-graph.test.mjs)，共 514 项通过，零失败或跳过。复现时可合并为下面的一次运行。需安装工作簿参考读取器、可信的 VS Code 和浏览器，编辑器测试会打开单独的测试窗口。

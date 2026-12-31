@@ -1,3 +1,4 @@
+import { bindings, checkBindingFields } from './bindings.js'
 import { checkDirections, conversions } from './conversions.js'
 import { parseJson } from '../strict-json.js'
 import { readFile } from 'node:fs/promises'
@@ -131,6 +132,7 @@ const project = z.strictObject({
   ]),
   examples: z.array(lessonExample).min(3).max(12),
   conversions,
+  bindings: bindings.optional(),
   maxUsesPerTool,
   maxSteps: z.int().min(1).max(4).default(3),
   maxCalls: z.int().min(1).max(512).default(128),
@@ -172,6 +174,7 @@ export function parseProject(value: unknown): Project {
     )
       throw new Error('GENERATE_DUPLICATE_INPUT')
   }
+  if (p.bindings) checkBindingFields(p.bindings, p.sources, p.examples[0]!, p.maxUsesPerTool)
   return p
 }
 export async function readEvidence(file: string) {

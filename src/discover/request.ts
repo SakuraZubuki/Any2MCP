@@ -33,7 +33,11 @@ export const schema = z.strictObject({
     .max(32)
     .default([]),
 })
-export type DiscoveryPolicy = Grants & { confirmHandoffs?: boolean; suggestKeys?: boolean }
+export type DiscoveryPolicy = Grants & {
+  confirmHandoffs?: boolean
+  suggestKeys?: boolean
+  flowPolicy?: string
+}
 export type Request = z.infer<typeof schema>
 export type Source = Request['sources'][number]
 export type Edge = {

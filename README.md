@@ -4,7 +4,20 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.19.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.20.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 当两种算法都能算对示范
+
+[剧场改签窗口](docs/observe-graph.md)给出四次改签的原票号、新票号和差额。由于每次新旧票的服务费相同，按票面价和按含费价计算都符合记录。系统会先停下来，请你补充两条实际见到的金额。需要 Node.js 20.19+、npm 和本机 Chrome 或 Playwright Chromium。
+
+```sh
+npm ci --ignore-scripts
+npm run observe-graph -- --out .any2mcp/theatre
+```
+
+确认后点击「比较计价方式」，选择「查看原票」。填入 `136` 和 `193`，点击「用观察值验证并生成」。试算 `OLD-05` 和 `NEW-05`，含费差额应为 64 元。生成的 `ticket_change` 配置在 `.any2mcp/theatre/bundle/mcp.json`。窗口使用合成数据，不会实际改签。
+
+想先限定某列可以交给哪个程序，请看[字段授权指南](docs/flow-policy.md)。[美术馆实验](docs/scoped-graph.md)用 CSV、本机 OpenRPC 和 ICU 转换器学习展牌制作，记录服务端真正收到的参数。限定字段后，带草稿标记的请求从 27 次降为零。额外试算的候选也受约束。
 
 ## 用两张表教会 Agent 核算余量
 

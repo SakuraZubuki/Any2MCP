@@ -61,7 +61,28 @@ export function describeGraph(c: Candidate) {
 }
 type Graph = ReturnType<typeof describeGraph>
 
-export function buildProject(lesson: GraphRequest, c: Candidate, checked: Map<string, string>) {
+function selectedBindings(graph: Graph) {
+  const slots: Record<string, Record<string, string[]>> = {}
+  for (const step of graph.steps) {
+    const inputs = (slots[step.tool] ??= {})
+    for (const [key, wire] of Object.entries(step.args)) {
+      const refs = (inputs[key] ??= [])
+      const ref = producer(wire, graph.steps)
+      if (!refs.includes(ref)) refs.push(ref)
+    }
+  }
+  const outputs = Object.fromEntries(
+    Object.entries(graph.outputs).map(([key, ref]) => [key, [producer(ref, graph.steps)]]),
+  )
+  return { arguments: slots, outputs }
+}
+
+export function buildProject(
+  lesson: GraphRequest,
+  c: Candidate,
+  checked: Map<string, string>,
+  restricted = false,
+) {
   const graph = describeGraph(c)
   const all = new Map<string, { kind: 'catalog'; name: string; from: string[] }>()
   const sources: unknown[] = []
@@ -114,6 +135,7 @@ export function buildProject(lesson: GraphRequest, c: Candidate, checked: Map<st
     name: lesson.q.name,
     sources,
     examples: lesson.q.examples,
+    ...(restricted ? { bindings: selectedBindings(graph) } : {}),
     maxSteps: graph.steps.length,
     maxUsesPerTool: graph.maxUsesPerTool,
   })
@@ -213,18 +235,20 @@ function selectedCorrectly(step: Graph['steps'][number], node: Node, cap: Capabi
     )
   return false
 }
+// Re-learning can select a different operation with equivalent samples.
+// Verify the prepared declarations *before* allowing any fresh MCP handoff.
+export function checkIdentities(chosen: Candidate, graph: Graph, selected: Capability[]) {
+  if (new Set(graph.steps.map((s) => s.tool)).size !== selected.length) throw changed()
+  for (const [i, step] of graph.steps.entries()) {
+    const cap = selected.find((t) => t.name === step.tool)
+    if (!cap || !selectedCorrectly(step, chosen.nodes[i]!, cap)) throw changed()
+  }
+}
 export function verifyGraph(
   chosen: Candidate,
   graph: Graph,
   { workflow, selected }: Awaited<ReturnType<typeof inferBundle>>,
 ) {
-  if (
-    !same(expressions(graph), expressions(workflow)) ||
-    new Set(graph.steps.map((s) => s.tool)).size !== selected.length
-  )
-    throw changed()
-  for (const [i, step] of graph.steps.entries()) {
-    const cap = selected.find((t) => t.name === step.tool)
-    if (!cap || !selectedCorrectly(step, chosen.nodes[i]!, cap)) throw changed()
-  }
+  if (!same(expressions(graph), expressions(workflow))) throw changed()
+  checkIdentities(chosen, graph, selected)
 }
