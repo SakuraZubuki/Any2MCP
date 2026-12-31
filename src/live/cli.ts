@@ -7,7 +7,9 @@ import { call } from '../client.js'
 import { desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
 import { createLive, serveLive, type Grant } from './index.js'
-import { localPort } from './agent-model.js'
+import { analyzeApplication } from './application.js'
+import { hash } from './local.js'
+import { record, localPort } from './agent-model.js'
 
 type RunOptions = Grant & {
   pin: string
@@ -26,7 +28,37 @@ type RunOptions = Grant & {
 export async function readBack(stage: string, { client, kind }: Window, previous?: Window['kind']) {
   const prefix = kind === previous ? 'other-' : ''
   const final = await call(client, kind + '_read', {})
-  if (kind === 'desktop') {
+  if (kind === 'native') {
+    if (!Array.isArray(final.artifacts)) throw Error('LIVE_READBACK')
+    for (const artifact of final.artifacts) {
+      if (
+        !record(artifact) ||
+        typeof artifact.extension !== 'string' ||
+        !['docx', 'odt', 'pdf'].includes(artifact.extension) ||
+        artifact.uri !== 'live://session/export/' + artifact.extension
+      )
+        throw Error('LIVE_READBACK')
+      const { contents } = await client.readResource({ uri: artifact.uri as string })
+      const part = contents[0]
+      if (
+        contents.length !== 1 ||
+        !part ||
+        part.uri !== artifact.uri ||
+        part.mimeType !== artifact.mediaType ||
+        !('blob' in part) ||
+        typeof part.blob !== 'string'
+      )
+        throw Error('LIVE_READBACK')
+      const bytes = Buffer.from(part.blob, 'base64')
+      if (!bytes.length || bytes.length !== artifact.bytes || hash(bytes) !== artifact.sha256)
+        throw Error('LIVE_READBACK')
+      await writeFile(join(stage, prefix + 'result.' + artifact.extension), bytes, {
+        flag: 'wx',
+        mode: 0o600,
+      })
+    }
+    await save(join(stage, prefix + 'native.json'), final)
+  } else if (kind === 'desktop') {
     if (!desktopState(final)) throw new Error('LIVE_READBACK')
     await save(join(stage, prefix + 'desktop.json'), final)
   } else if (kind === 'code') {
@@ -94,6 +126,26 @@ export function liveCommands(program: Command) {
       .command(name)
       .option('--confirm-open', 'allow opening and inspecting the approved application session')
       .option('--confirm-edit', 'allow the approved editing actions during this session')
+  base('analyze <app>')
+    .description(
+      'Inspect macOS app declarations offline. With --out, test a supported native interface and generate a verified MCP server.',
+    )
+    .option('--out <folder>', 'new native MCP service directory')
+    .option('--confirm-trials', 'allow isolated interface checks on synthetic input')
+    .option(
+      '--only <action>',
+      'limit trials and tools to one named action (repeatable)',
+      repeat,
+      [],
+    )
+    .action(async (target, o) => {
+      if (!o.out && (o.confirmOpen || o.confirmTrials || o.confirmEdit || o.only.length))
+        throw Error('LIVE_NATIVE_OUT')
+      const result = o.out
+        ? await createLive('native', target, o)
+        : await analyzeApplication(target)
+      console.log(JSON.stringify(result, null, 2))
+    })
   for (const [family, argument, description] of [
     ['code', 'text-file', 'Generate an MCP server for a private live VS Code document.'],
     ['web', 'url-or-html', 'Generate an MCP server by learning a local task-list application.'],

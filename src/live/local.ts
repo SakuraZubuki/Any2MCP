@@ -62,7 +62,10 @@ export const desktopSource = z.strictObject({
   trials: z.boolean(),
 })
 export type DesktopSource = z.infer<typeof desktopSource>
+export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
+export type NativeSource = z.infer<typeof nativeSource>
 export const source = z.discriminatedUnion('type', [
+  nativeSource,
   desktopSource,
   z.strictObject({ type: z.literal('code'), file: absolute, digest }),
   z.strictObject({

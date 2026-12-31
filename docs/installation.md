@@ -21,6 +21,17 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 安装时不会启动学习、读取用户目录或修改 MCP 客户端配置。
 
+## 检查 macOS 应用并试用本机接口
+
+`./node_modules/.bin/any2mcp analyze /System/Applications/TextEdit.app` 只读取应用包中的公开声明。只有经过支持的执行器试用后才会生成原生接口服务。例如已安装可信的 LibreOffice 时，替换下方路径。
+
+```sh
+./node_modules/.bin/any2mcp analyze /Applications/LibreOffice.app \
+  --out writer --confirm-open --confirm-trials --confirm-edit --only export_odt
+```
+
+核对 `writer/report.json` 后用 `writer/mcp.json` 连接。`export_odt` 接收 `text`，在临时目录导出并回读。用同一个 MCP 连接读取结果中的资源 URI。断开后文件不再可取。试用会运行真实软件，应用升级后应重新生成。
+
 ## 从 macOS 原生窗口生成工具
 
 在图形会话中使用有辅助功能权限的终端和系统 Swift 工具。选择可信、已退出、允许读取窗口所有内容的单窗口应用。把示例路径替换为测试应用的实际位置。先生成只读服务，查看 `preview/report.json` 的 `identity.candidates`，再单独批准控件。以下第二条命令仅适用于窗口里有对应英文标签的应用。

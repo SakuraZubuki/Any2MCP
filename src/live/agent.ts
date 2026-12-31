@@ -1,3 +1,4 @@
+import { checkText } from '../lsp/text.js'
 import { Replacement } from './agent-replace.js'
 import { DocumentQuery, finder } from './agent-query.js'
 import { DocumentChoices, opener } from './agent-documents.js'
@@ -138,7 +139,19 @@ function grammar(
   return typeof schema.type === 'string' ? { type: schema.type } : {}
 }
 
-async function catalog(client: Peer) {
+// For a single JSON value embedded in the request, the language server
+// should operate on the user's bytes. A model retyping a nested object
+// can lose braces, alter numbers or change the positions of its symbols.
+function jsonLiteral(goal: string) {
+  const start = goal.search(/[\[{]/)
+  const end = Math.max(goal.lastIndexOf('}'), goal.lastIndexOf(']'))
+  if (start < 0 || end < start) return
+  const text = goal.slice(start, end + 1)
+  return checkText('json', text) ? text : undefined
+}
+
+async function catalog(client: Peer, goal: string) {
+  const literal = jsonLiteral(goal)
   const { tools, nextCursor } = await client.listTools()
   // Two desktop manifests may each list 64 controls plus their reader.
   // Keep the previous ceiling for all other catalogs.
@@ -156,6 +169,16 @@ async function catalog(client: Peer) {
     const { name, description, inputSchema } = t
     const validator = new AjvJsonSchemaValidator()
     const input = { ...inputSchema, additionalProperties: false }
+    if (
+      literal &&
+      /^(?:first_|second_)?lsp_json_(?:format|symbols|folds)$/.test(name) &&
+      record(input.properties?.text) &&
+      input.properties.text.type === 'string'
+    )
+      input.properties = {
+        ...input.properties,
+        text: { ...input.properties.text, enum: [literal] },
+      }
     const validate = validator.getValidator(input as Parameters<typeof validator.getValidator>[0])
     return {
       name,
@@ -287,7 +310,7 @@ export async function runAgent(
     maxSteps > 32
   )
     throw new Error('LIVE_AGENT_OPTIONS')
-  const { tools: allTools, validators, actions, observers, stored } = await catalog(client)
+  const { tools: allTools, validators, actions, observers, stored } = await catalog(client, goal)
   const { blocked, removals, intents } = await savedScope(stored, goal, port, model)
   const tools = allTools.filter((t) => !blocked.has(t.name))
   if (stored.length) onEvent?.({ type: 'scope', intents })

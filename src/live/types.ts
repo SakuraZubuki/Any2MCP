@@ -3,6 +3,7 @@ export type LiveApp = {
   identity: Record<string, unknown>
   tools: LiveTool[]
   saveData?: () => Promise<boolean>
+  exports?: Array<{ extension: string; mediaType: string; read: () => Buffer }>
   screenshot?: () => Promise<Buffer>
   close: () => Promise<void>
 }

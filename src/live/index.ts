@@ -13,6 +13,7 @@ import { VERSION } from '../version.js'
 import { identifier } from '../primitives.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
+import { getNativeSource, openApplication } from './application.js'
 import { openDesktop, getDesktopSource } from './desktop.js'
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
@@ -71,6 +72,7 @@ async function open(
   scope?: string[],
   workspace?: WebData,
 ): Promise<LiveApp> {
+  if (s.type === 'native') return openApplication(s, !!expected, scope)
   if (s.type === 'desktop') return openDesktop(s, expected, scope)
   if (s.type === 'code') {
     const initial = await readCode(s.file)
@@ -128,10 +130,11 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   return m
 }
 function readName(s: Source) {
+  if (s.type === 'native') return 'native_read'
   return s.type === 'desktop' ? 'desktop_read' : s.type === 'code' ? 'code_read' : 'web_read'
 }
 export async function createLive(
-  family: 'code' | 'web' | 'explore' | 'desktop',
+  family: 'code' | 'web' | 'explore' | 'desktop' | 'native',
   target: string,
   o: Create,
 ) {
@@ -154,9 +157,11 @@ export async function createLive(
   )
     throw new Error('LIVE_DESTINATION_EXISTS')
   const s =
-    family === 'desktop'
-      ? await getDesktopSource(target, o)
-      : await getSource(family, target, o.asset, o.page)
+    family === 'native'
+      ? await getNativeSource(target, o)
+      : family === 'desktop'
+        ? await getDesktopSource(target, o)
+        : await getSource(family, target, o.asset, o.page)
   const visible = family !== 'code' && !!o.visible
   const app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
   let m: Manifest
@@ -197,7 +202,9 @@ export async function createLive(
     if (m.storeId) await initializeData(temp, pin)
     await save(join(temp, 'mcp.json'), {
       mcpServers: {
-        ['any2mcp_' + family + (m.explore || s.type === 'desktop' ? '_' + pin.slice(0, 8) : '')]:
+        ['any2mcp_' +
+        family +
+        (m.explore || s.type === 'desktop' || s.type === 'native' ? '_' + pin.slice(0, 8) : '')]:
           transport(dest, pin, m.edit, m.storeId),
       },
     })
@@ -345,6 +352,20 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
         },
       )
     }
+    for (const output of app.exports ?? [])
+      server.registerResource(
+        'export_' + output.extension,
+        'live://session/export/' + output.extension,
+        { mimeType: output.mediaType },
+        async (uri) => {
+          if (busy) throw Error('LIVE_BUSY')
+          return {
+            contents: [
+              { uri: uri.href, mimeType: output.mediaType, blob: output.read().toString('base64') },
+            ],
+          }
+        },
+      )
     const capture = app.screenshot
     if (capture)
       server.registerResource(

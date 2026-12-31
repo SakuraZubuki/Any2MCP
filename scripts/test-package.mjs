@@ -57,6 +57,41 @@ try {
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  const native = []
+  if (process.env.ANY2MCP_NATIVE_OFFICE_APP) {
+    const app = process.env.ANY2MCP_NATIVE_OFFICE_APP
+    assert.deepEqual(request('analyze', app).verified, [])
+    const report = request(
+      'analyze',
+      app,
+      '--confirm-open',
+      '--confirm-trials',
+      '--confirm-edit',
+      '--only',
+      'export_odt',
+      '--out',
+      'writer',
+    )
+    assert.deepEqual(report.actions, ['native_read', 'export_odt'])
+    const config = JSON.parse(await readFile(join(temp, 'writer/mcp.json'), 'utf8'))
+    const client = new Client({ name: 'installed-writer', version: pkg.version })
+    try {
+      await client.connect(new StdioClientTransport(Object.values(config.mcpServers)[0]))
+      const result = await client.callTool({
+        name: 'export_odt',
+        arguments: { text: '打包复验\nStation 72' },
+      })
+      assert.equal(result.structuredContent.verified, 'text')
+      const file = await client.readResource({ uri: result.structuredContent.uri })
+      assert.equal(
+        createHash('sha256').update(Buffer.from(file.contents[0].blob, 'base64')).digest('hex'),
+        result.structuredContent.sha256,
+      )
+      native.push('export_odt')
+    } finally {
+      await client.close()
+    }
+  }
   // No site-specific metadata is supplied to the installed generator.
   const field = 'Notes'
   await writeFile(
@@ -1181,6 +1216,7 @@ try {
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,
+        native,
         liveTeaching: true,
         recordedRestore: true,
         discoveredDepth: discovered.discovery.depth,

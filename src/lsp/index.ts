@@ -53,14 +53,18 @@ async function witness(session: Session, language: Language, operation: Operatio
 }
 
 type Tool = { name: string; path: string; contract: LspContract }
-export async function discoverLsp(): Promise<{ tools: Tool[]; report: unknown }> {
+export async function discoverLsp(
+  only?: readonly string[],
+): Promise<{ tools: Tool[]; report: unknown }> {
   const tools: Tool[] = []
   const report = []
   for (const language of languages) {
+    const selected = operations.filter((op) => !only || only.includes(address(language, op).name))
+    if (!selected.length) continue
     try {
       const observed = await withServer(language, async (session) => {
         const verified: Tool[] = []
-        for (const operation of operations) {
+        for (const operation of selected) {
           if (!session.available.includes(operation)) continue
           const witnessDigest = await witness(session, language, operation).catch(() => null)
           if (!witnessDigest) continue
