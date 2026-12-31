@@ -62,6 +62,8 @@ CLI=./node_modules/.bin/any2mcp
 
 审阅 `linux-view/report.json`。若只需操作空白文档，请在第二条命令中把输出目录换成 `linux-editor`，再追加 `--confirm-edit --confirm-trials --approve-visible 预览摘要 --allow-tool desktop_set_document`。预览摘要取自 `identity.approval`。会在新实例中执行两轮试验。仅支持临时会话，断开即丢弃文档。直接启动本机程序可能联网或接触文件。镜像模式禁止联网且不挂载宿主目录。
 
+默认不读取菜单。预览时加 `--menus` 查看顶层名称，换成 `--menu Edit` 只检查 Edit 分支。可在同一分支的生成命令中加 `--learn-text`。用 `--allow-tool` 按序指定空文档、可选的全选命令和文本变换命令。系统只在两组样本都能验证同一个变换时发布一个带 `value` 参数的工具和 `desktop_read`。结果可以从同一连接的 `live://session/export/txt` 取回，`live-agent` 另存为 `desktop.txt`。原应用文档仍会随会话丢弃。
+
 ## 让 AI 操作一个真实软件窗口
 
 `live-code` 可以把本机 macOS 稳定版 VS Code 的一份临时纯文本文档交给 AI 连续操作。下面的命令生成服务，核对可用命令并真实启动验证。使用新的输出目录。

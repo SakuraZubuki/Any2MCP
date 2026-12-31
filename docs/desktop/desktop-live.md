@@ -17,7 +17,27 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 2. `connect` 输入 `OPEN` 打开新实例，查看只读预览。核对 `Document` 后输入它的编号，再用 `TRIAL` 同意实际试写。按提示回车只生成服务。导入输出的 `mcp.json` 后，客户端可使用 `desktop_set_document` 填写空白文档，再用 `desktop_read` 核对。断开后文档丢弃。
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
-[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。Linux 暂不支持菜单、现有窗口或保存文档。参见[验证方式](../validation.md#桌面软件)。
+[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+
+## 从编辑器操作生成文本工具
+
+使用前面的镜像和 `IMG`，以下命令分别接入两款编辑器。核对列表再按提示输入编号。每次输入 `TRIAL` 会在两个新实例内用不同样本执行所选操作。不要在真实工作文档上试验。
+
+```sh
+npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --learn-text
+npm run connect -- /usr/bin/pluma --linux-image "$IMG" --menu Edit --learn-text
+```
+
+| 应用 | 按顺序选择 | 实测生成 |
+| --- | --- | --- |
+| Mousepad | Document → Edit › Duplicate Line / Selection | `desktop_duplicate_last_line` |
+| Pluma | Document → Edit › Select All → Edit › Change Case › All Upper Case | `desktop_uppercase` |
+
+把两份生成配置的 `mcpServers` 条目交给同一可信客户端。允许共享两个应用的数据后，可以让 AI 在 Mousepad 中复制原文末行，再把完整结果交给 Pluma 转为大写。每个服务只开放 `desktop_read` 和一个文本变换工具，参数 `value` 是待处理的原文，最多 512 个 UTF-16 码元。
+
+[学习器](../../src/live/desktop-text.ts)依据试验前后的文档内容识别变换。每次调用都重新操作编辑器并独立核对结果。支持大写、小写、大小写反转、删除行尾空白和复制末行五种核验规则。编辑器的语言规则可能不同，无法核验时终止会话。证据和顺序见 `report.json` 的 `identity.trials` 和 `identity.textOperation`。
+
+同一连接可读 `live://session/export/txt` 取得最后一次已核验的 UTF-8 文本。`live-agent` 在新任务目录保存 `desktop.txt`，两个桌面应用同时连接时第二份为 `other-desktop.txt`。这些是客户端保存的文本副本。参见[复验命令](../validation.md#桌面软件)。
 
 ## macOS 测试窗口
 
