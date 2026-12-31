@@ -28,6 +28,7 @@ type Options = {
   approveVisible?: string
   confirmTrials?: boolean
   learnText?: boolean
+  discoverText?: boolean
   only?: string[]
   asset?: string[]
   visible?: boolean
@@ -109,6 +110,15 @@ export async function getDesktopSource(target: string, options: Options) {
       (options.confirmTrials && menus.length && (selected.length === 2 || selected.length === 3)),
     'TEXT_SCOPE',
   )
+  ensureDesktop(
+    !options.discoverText ||
+      (!options.learnText &&
+        options.confirmTrials &&
+        menus.length &&
+        selected.length >= 2 &&
+        selected.length <= 7),
+    'TEXT_SCOPE',
+  )
   const linux = options.linuxImage !== undefined || process.platform === 'linux'
   if (linux) {
     ensureDesktop(!labels.length, 'SCOPE')
@@ -124,10 +134,13 @@ export async function getDesktopSource(target: string, options: Options) {
     ...(linux ? await inspectLinux(file, options.linuxImage) : { digest: await fingerprint(file) }),
     controls: labels.slice().sort(),
     ...(whole ? { approval: options.approveVisible } : {}),
-    ...(selected.length ? { selected } : {}),
+    ...(selected.length
+      ? { selected: options.discoverText ? [...selected].sort() : selected }
+      : {}),
     ...(options.menus || menus.length ? { menus } : {}),
     trials: !!options.confirmTrials,
     ...(options.learnText ? { learnText: true } : {}),
+    ...(options.discoverText ? { discoverText: true } : {}),
   })
 }
 

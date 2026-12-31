@@ -1,33 +1,17 @@
 import { z } from 'zod'
 import { hash } from './local.js'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
-import type { LiveApp } from './types.js'
+import type { LiveApp, LiveTool } from './types.js'
 
-// Independent postconditions, never a fallback implementation. Only the editor's
-// observed text may leave the application as a successful result.
-const checks = {
-  uppercase: (s: string) => s.toUpperCase(),
-  lowercase: (s: string) => s.toLowerCase(),
-  invert_case: (s: string) =>
-    Array.from(s, (c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join(''),
-  strip_trailing_spaces: (s: string) => s.replace(/[ \t]+(?=\n|$)/g, ''),
-  duplicate_last_line: (s: string) => s + '\n' + s.slice(s.lastIndexOf('\n') + 1),
-}
-type Operation = keyof typeof checks
-const samples = ['zEbRa 47  \n  aLPHa\t树   ', 'East 号  \n sUn 8 \nGReen 码  ']
-const evidence = z
-  .object({
-    sample: z.string(),
-    observed: z.string(),
-    states: z
-      .array(z.string().regex(/^[a-f0-9]{64}$/))
-      .min(3)
-      .max(4),
-  })
-  .strict()
-type Evidence = z.infer<typeof evidence>
+import {
+  checks,
+  findTextRoutes,
+  textResource,
+  type Evidence,
+  type Route,
+} from './desktop-text-search.js'
 const stamp = (v: DesktopView) => hash(JSON.stringify(v))
-const input = z.strictObject({
+export const textInput = z.strictObject({
   value: z
     .string()
     .min(1)
@@ -36,6 +20,7 @@ const input = z.strictObject({
 })
 
 type Binding = {
+  discover?: boolean
   start: DesktopView
   actions: string[]
   locate: (view: DesktopView, index: number) => DesktopControl | undefined
@@ -49,15 +34,26 @@ type Binding = {
   close: () => Promise<void>
 }
 
-// The order is approved by the operator. Infer meaning from effects, never
-// from the executable name, captions, menu language or guessed shortcuts.
+// Match every step to a reviewed control in the current window. Do not
+// derive an operation from captions or an application identifier.
 export async function learnDesktopText(
   b: Binding,
   expected?: Record<string, unknown>,
 ): Promise<LiveApp> {
   const { start, actions, locate } = b
+  const discover = b.discover === true
+  const fields = actions.map((_, i) => i).filter((i) => locate(start, i)?.kind === 'multiline')
+  const document = fields[0]!
+  check(
+    fields.length === 1 &&
+      new Set(actions).size === actions.length &&
+      actions.length >= 2 &&
+      (discover ? actions.length <= 7 : document === 0 && actions.length <= 3) &&
+      actions.every((_, i) => i === document || locate(start, i)?.kind === 'menu'),
+    'TEXT_SCOPE',
+  )
   const doc = (view: DesktopView) => {
-    const field = locate(view, 0)
+    const field = locate(view, document)
     check(
       field?.kind === 'multiline' &&
         !field.disabled &&
@@ -67,56 +63,49 @@ export async function learnDesktopText(
     )
     return field
   }
-  check(
-    (actions.length === 2 || actions.length === 3) &&
-      doc(start).value === '' &&
-      actions.slice(1).every((_, i) => locate(start, i + 1)?.kind === 'menu'),
-    'TEXT_SCOPE',
-  )
-  async function replay(view: DesktopView, value: string) {
+
+  check(doc(start).value === '', 'TEXT_SCOPE')
+  async function replay(view: DesktopView, path: number[], value: string, trial = false) {
     const states = [stamp(view)]
-    for (let i = 0; i < actions.length; i++) {
-      const target = locate(view, i)
-      check(target && !target.disabled, 'TEXT_CHANGED')
+    for (const [i, index] of path.entries()) {
+      const target = locate(view, index)
+      check(target, 'TEXT_CHANGED')
+      if (trial && discover && target.disabled && i === path.length - 1) {
+        const proof: Evidence = { sample: value, observed: value, states, disabled: true }
+        return { view, proof }
+      }
+      check(!target.disabled, 'TEXT_CHANGED')
       const { after, applied } = await b.perform(view, target, i === 0 ? value : undefined)
       const field = doc(after)
       if (i === 0) check(applied && field.value === value, 'TEXT_INPUT')
-      if (i === 1 && actions.length === 3)
+      if (i === 1 && path.length === 3)
         check(applied && field.value === value && field.selected === value, 'TEXT_SELECTION')
       states.push(stamp(after))
       view = after
     }
-    return { view, proof: { sample: value, observed: doc(view).value as string, states } }
-  }
-  const trials: Evidence[] = []
-  if (expected) {
-    const stored = z.array(evidence).length(samples.length).safeParse(expected.trials)
-    check(stored.success, 'TEXT_PROOF')
-    for (const [i, t] of stored.data.entries()) {
-      check(
-        t.sample === samples[i] &&
-          t.states.length === actions.length + 1 &&
-          t.states[0] === stamp(start) &&
-          new Set(t.states).size === t.states.length,
-        'TEXT_PROOF',
-      )
-      trials.push(t)
+    const field = doc(view)
+    const proof: Evidence = {
+      sample: value,
+      observed: field.value as string,
+      states,
+      ...(discover && field.selected === value && field.value === value ? { selected: true } : {}),
     }
-  } else {
-    let view = start
-    for (const value of samples) {
-      trials.push((await replay(view, value)).proof)
+    return { view, proof }
+  }
+  let view = start
+  const { routes, identity } = await findTextRoutes(
+    actions,
+    document,
+    discover,
+    stamp(start),
+    async (path, value) => {
+      const { proof } = await replay(view, path, value, true)
       view = await b.next()
-    }
-  }
-  const matched = (Object.keys(checks) as Operation[]).filter((op) =>
-    trials.every((t) => t.sample !== t.observed && checks[op](t.sample) === t.observed),
+      return proof
+    },
+    expected,
   )
-  check(matched.length === 1, 'TEXT_UNVERIFIED')
-  const operation = matched[0]!
-  const name = 'desktop_' + operation
-  const plan = actions.map((tool, i) => (i ? { tool } : { tool, argument: 'value' }))
-  const identity = { trials, textOperation: { name, plan, resource: 'live://session/export/txt' } }
+  const name = (route: Route) => 'desktop_' + route.operation
   let last: string | undefined
   let busy = false,
     closed = false
@@ -132,11 +121,25 @@ export async function learnDesktopText(
     return {
       title: view.title,
       text: field.value,
-      controls: [{ kind: field.kind, label: field.label, value: field.value, tool: name }],
+      controls: [
+        {
+          kind: field.kind,
+          label: field.label,
+          value: field.value,
+          ...(!discover ? { tool: name(routes[0]!) } : {}),
+        },
+        ...(discover
+          ? routes.map((r) => ({
+              kind: 'operation',
+              label: r.operation.replaceAll('_', ' '),
+              tool: name(r),
+            }))
+          : []),
+      ],
       ...(last !== undefined
         ? {
             document: {
-              uri: identity.textOperation.resource,
+              uri: textResource,
               sha256: hash(last),
               bytes: Buffer.byteLength(last),
             },
@@ -144,16 +147,16 @@ export async function learnDesktopText(
         : {}),
     }
   }
-  async function run(value?: string) {
+  async function run(route?: Route, value?: string) {
     check(!busy && !closed, 'SESSION')
     busy = true
     try {
       const before = await b.read()
       const current = result(before)
-      if (value === undefined) return current
+      if (!route || value === undefined) return current
       last = undefined
-      const { view, proof } = await replay(before, value)
-      check(proof.observed === checks[operation](value), 'TEXT_RESULT')
+      const { view, proof } = await replay(before, route.path, value)
+      check(proof.observed === checks[route.operation](value), 'TEXT_RESULT')
       last = proof.observed
       return { ...result(view), applied: true, changed: last !== value, states: proof.states }
     } catch (e) {
@@ -187,20 +190,24 @@ export async function learnDesktopText(
           return run()
         },
       },
-      {
-        name,
+      ...routes.map((route): LiveTool => ({
+        name: name(route),
         description:
           'Replace the temporary document with the exact supplied value and use the editor to ' +
-          operation.replaceAll('_', ' ') +
+          (route.operation === 'toggle_case'
+            ? 'convert all-lowercase text to uppercase, or mixed and uppercase text to lowercase'
+            : route.operation === 'invert_case'
+              ? 'invert the case of each letter'
+              : route.operation.replaceAll('_', ' ')) +
           '. Returns the observed text. The last checked result is at live://session/export/txt.',
-        inputSchema: input.shape,
+        inputSchema: textInput.shape,
         mutates: true,
         run: async (args) => {
-          const parsed = input.safeParse(args)
+          const parsed = textInput.safeParse(args)
           check(parsed.success, 'INPUT')
-          return run(parsed.data.value)
+          return run(route, parsed.data.value)
         },
-      },
+      })),
     ],
   }
 }

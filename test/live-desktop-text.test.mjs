@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { learnDesktopText } from '../dist/live/desktop-text.js'
-import { readBack } from '../dist/live/cli.js'
+import { simulate } from './live-model-peer.mjs'
+import { pipeEditors } from '../dist/live/agent-pipe.js'
+import { operate, readBack } from '../dist/live/cli.js'
 import { control, getDesktopSource } from '../dist/live/desktop-host.js'
 import { inspect, locate } from '../dist/live/desktop.js'
 import { hash } from '../dist/live/local.js'
@@ -115,7 +117,7 @@ test('only the learned operation is public and a changed output invalidates the 
   )
   const [a, b] = app.identity.trials
   assert.notEqual(a.sample, b.sample)
-  assert.equal(bridge.dispatches, 6)
+  assert.equal(bridge.dispatches, 12)
   const fresh = fixture()
   const live = await learnDesktopText(fresh, app.identity)
   assert.equal(fresh.dispatches, 0)
@@ -176,4 +178,209 @@ test('a text deliverable must agree with the independent control, digest and MCP
   assert.deepEqual(await readdir(dir), [])
   await check(snapshot)
   assert.equal(await readFile(join(dir, 'desktop.txt'), 'utf8'), text)
+})
+
+// No executable name or menu caption encodes the operation. The same
+// reviewed commands arrive in different orders, with one unrelated control.
+function discoveryFixture(actions = ['b', 'c', 'a', 'd', 'e']) {
+  const menuItems = ['a', 'b', 'd', 'e', 'f'].map((label, i) => ({ ...menu, label, path: [1, i] }))
+  const start = { title: 'Untitled', lines: [], controls: [field, ...menuItems] }
+  const seen = []
+  const bridge = {
+    start,
+    discover: true,
+    actions,
+    seen,
+    locate: (v, i) =>
+      v.controls.find((c) => c.label === (actions[i] === 'c' ? 'Draft' : actions[i])),
+    read: async () => view,
+    next: async () => (view = start),
+    close: async () => {},
+    perform: async (before, target, input) => {
+      const { value, selected } = before.controls[0]
+      const key = target.label
+      seen.push(key)
+      assert.notEqual(key, 'f')
+      let next = input ?? value
+      if (key === 'a') next = value.trimEnd() + '\n?'
+      if (key === 'd') next = value + '\n' + value.split('\n').at(-1)
+      if (key === 'b') {
+        if (!selected) next = value.replace(/^\w+/, (s) => s.toLowerCase())
+        else next = value === value.toLowerCase() ? value.toUpperCase() : value.toLowerCase()
+      }
+      view = {
+        ...start,
+        controls: [
+          { ...field, value: next, ...(key === 'e' ? { selected: value } : {}) },
+          ...menuItems,
+        ],
+      }
+      return { after: view, applied: true }
+    },
+  }
+  let view = start
+  return bridge
+}
+
+test('discovery identifies a prerequisite and discriminates toggle case from lowercase', async () => {
+  const first = await learnDesktopText(discoveryFixture())
+  const other = await learnDesktopText(discoveryFixture(['d', 'a', 'c', 'e', 'b']))
+  assert.deepEqual(first.identity, other.identity)
+  const { textOperations, discovery } = first.identity
+  const plans = Object.fromEntries(textOperations.map((o) => [o.name, o.plan.map((s) => s.tool)]))
+  assert.deepEqual(plans, {
+    desktop_toggle_case: ['c', 'e', 'b'],
+    desktop_duplicate_last_line: ['c', 'd'],
+  })
+  assert.ok(discovery.attempts.some((t) => t.outcome === 'word_case' && t.trials.length === 2))
+  assert.ok(discovery.attempts.some((t) => t.outcome === 'unverified'))
+  const fresh = discoveryFixture()
+  const live = await learnDesktopText(fresh, first.identity)
+  assert.deepEqual(fresh.seen, [])
+  const names = live.tools.map((t) => t.name).sort()
+  assert.deepEqual(names, ['desktop_duplicate_last_line', 'desktop_read', 'desktop_toggle_case'])
+  for (const [name, value, want] of [
+    ['desktop_toggle_case', 'abc', 'ABC'],
+    ['desktop_duplicate_last_line', 'A\nBb', 'A\nBb\nBb'],
+    ['desktop_toggle_case', 'Abc', 'abc'],
+  ]) {
+    const result = await live.tools.find((t) => t.name === name).run({ value })
+    assert.equal(result.text, want)
+    assert.equal(live.exports[0].read().toString(), want)
+  }
+  assert.deepEqual(fresh.seen, ['Draft', 'e', 'b', 'Draft', 'd', 'Draft', 'e', 'b'])
+})
+
+test('neither altered routes nor unapproved selection helpers can drive a session', async () => {
+  const restricted = await learnDesktopText(discoveryFixture(['b', 'c', 'd']))
+  assert.deepEqual(
+    restricted.tools.map((t) => t.name),
+    ['desktop_read', 'desktop_duplicate_last_line'],
+  )
+  const { identity } = await learnDesktopText(discoveryFixture())
+  for (const alter of [
+    (d) => (d.textOperations[0].plan[1].tool = 'f'),
+    (d) => d.discovery.attempts.pop(),
+    (d) => d.discovery.attempts[0].tools.reverse(),
+    (d) => d.discovery.attempts.at(-1).trials.pop(),
+    (d) => (d.discovery.attempts.at(-1).trials[2].observed = 'forged'),
+  ]) {
+    const bridge = discoveryFixture()
+    const changed = structuredClone(identity)
+    alter(changed)
+    await assert.rejects(learnDesktopText(bridge, changed), /DESKTOP_TEXT_(PROOF|UNVERIFIED)/)
+    assert.deepEqual(bridge.seen, [])
+  }
+})
+
+test('desktop discovery rejects conflicting or oversized authorizations before launch', async () => {
+  const opts = {
+    discoverText: true,
+    approveVisible: '1'.repeat(64),
+    allowTool: ['desktop_a', 'desktop_b'],
+    menu: ['Draft'],
+    confirmTrials: true,
+    confirmEdit: true,
+  }
+  for (const change of [
+    { learnText: true },
+    { menu: [] },
+    { only: ['desktop_read'] },
+    { confirmTrials: false },
+    { allowTool: ['desktop_a'] },
+    { allowTool: Array.from({ length: 8 }, (_, i) => 'desktop_' + i) },
+  ]) {
+    await assert.rejects(
+      getDesktopSource('/usr/bin/unknown', { ...opts, ...change }),
+      /DESKTOP_(TEXT_SCOPE|TRIAL_SCOPE)/,
+    )
+  }
+})
+
+test('explicit handoff binds the original value and checked result outside the model', async (t) => {
+  const first = 'first_desktop_duplicate_last_line',
+    second = 'second_desktop_uppercase'
+  const value = '  云 9\t\nCedar-42  '
+  const mid = value + '\nCedar-42  '
+  const result = (text) => ({ applied: true, text, document: { sha256: hash(text) } })
+  const views = [
+    { title: 'A', text: '', controls: [{ ...field, tool: first }] },
+    {
+      title: 'B',
+      text: '',
+      controls: [field, { kind: 'operation', label: 'uppercase', tool: second }],
+    },
+  ]
+  const fixture = async (plan, observed = mid) => {
+    const sim = await simulate(
+      t,
+      [...views, result(observed), result(observed.toUpperCase())],
+      [plan],
+      [first, second].map((name) => ({ name, annotations: { readOnlyHint: false } })),
+    )
+    const run = (read = observed) =>
+      pipeEditors(
+        sim.peer,
+        {
+          goal: 'duplicate the last line and then uppercase',
+          model: 'test',
+          port: sim.port,
+          value,
+        },
+        async (which) => result(which === 'first' ? read : read.toUpperCase()),
+      )
+    return { ...sim, run }
+  }
+  const exact = await fixture({ first, second })
+  const session = await exact.run()
+  assert.equal(exact.requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(exact.requests), /Cedar-42|云/)
+  assert.deepEqual(exact.calls.slice(2), [
+    { tool: first, input: { value } },
+    { tool: second, input: { value: mid } },
+  ])
+  assert.deepEqual(session.binding, { inputSha256: hash(value), handoffSha256: hash(mid) })
+  assert.equal(session.answer, mid.toUpperCase())
+  for (const choice of [
+    { first, second: 'stop' },
+    { first, second: first },
+    { first, second, value: 'override' },
+  ]) {
+    const bad = await fixture(choice)
+    await assert.rejects(bad.run(), /LIVE_PIPE_PLAN/)
+    assert.equal(bad.calls.length, 2)
+  }
+  const stale = await fixture({ first, second })
+  await assert.rejects(stale.run('wrong'), /LIVE_READBACK/)
+  assert.equal(stale.calls.length, 3)
+  const large = await fixture({ first, second }, 'X'.repeat(513))
+  await assert.rejects(large.run(), /LIVE_PIPE_INPUT/)
+  assert.equal(large.calls.length, 3)
+})
+
+test('explicit handoff checks both grants and both steps before opening a service', async () => {
+  const grant = {
+    goal: 'uppercase twice',
+    pipeText: 'Lake',
+    model: 'test',
+    endpoint: 'http://127.0.0.1:1',
+    maxSteps: '2',
+    with: 'b',
+    withPin: 'pin',
+    confirmShare: true,
+    confirmEdit: true,
+    confirmOpen: true,
+  }
+  for (const missing of [
+    { confirmShare: false },
+    { confirmEdit: false },
+    { confirmOpen: false },
+    { readOnly: true },
+    { maxSteps: '1' },
+    { withPin: undefined },
+    { with: undefined },
+    { pipeText: '' },
+    { pipeText: 'A'.repeat(513) },
+  ])
+    await assert.rejects(operate('a', { ...grant, ...missing }), /LIVE_PIPE_SCOPE/)
 })

@@ -3,7 +3,13 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { record } from './agent-model.js'
 import { loadLive, withLive, type Grant } from './index.js'
 
-type Selection = Grant & { pin: string; with?: string; withPin?: string; confirmShare?: boolean }
+type Selection = Grant & {
+  pin: string
+  with?: string
+  withPin?: string
+  confirmShare?: boolean
+  pipeText?: string
+}
 export type Window = {
   textResult?: boolean
   client: Client
@@ -13,7 +19,12 @@ export type Window = {
 type Peer = Pick<Client, 'listTools' | 'callTool'>
 type Manifest = Awaited<ReturnType<typeof loadLive>>
 
-function liveWindow(client: Client, { source }: Manifest): Window {
+function textService({ source }: Manifest) {
+  return source.type === 'desktop' && (source.learnText || source.discoverText)
+}
+
+function liveWindow(client: Client, m: Manifest): Window {
+  const { source } = m
   const kind =
     source.type === 'code' || source.type === 'desktop' || source.type === 'native'
       ? source.type
@@ -22,7 +33,7 @@ function liveWindow(client: Client, { source }: Manifest): Window {
     client,
     kind,
     code: kind === 'code',
-    ...(source.type === 'desktop' && source.learnText ? { textResult: true } : {}),
+    ...(textService(m) ? { textResult: true } : {}),
   }
 }
 
@@ -108,6 +119,8 @@ export async function connected<T>(
   const right = await realpath(other)
   const a = await loadLive(left, pin, grant)
   const b = await loadLive(right, withPin, grant)
+  if (o.pipeText !== undefined && (!textService(a) || !textService(b)))
+    throw Error('LIVE_PIPE_SCOPE')
   if (left === right || pin === withPin) throw new Error('LIVE_DUPLICATE_APPLICATION')
   return withLive(left, pin, grant, (first) =>
     withLive(right, withPin, grant, async (second) =>

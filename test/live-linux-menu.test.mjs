@@ -114,7 +114,7 @@ for (const [app, excluded] of [
   })
 }
 
-async function textService(root, app, commands) {
+async function textService(root, app, commands, { learnText = true } = {}) {
   const target = '/usr/bin/' + app
   const open = { confirmOpen: true, linuxImage, menu: ['Edit'] }
   const preview = await createLive('desktop', target, { ...open, out: join(root, 'preview') })
@@ -126,13 +126,52 @@ async function textService(root, app, commands) {
   const report = await createLive('desktop', target, {
     ...grant,
     out,
-    learnText: true,
+    learnText,
     approveVisible: preview.identity.approval,
     allowTool,
     confirmTrials: true,
   })
   return { out, report, allowTool, grant }
 }
+
+test(
+  'AT-SPI2 reads back the full L3afpad selection in an isolated Linux image',
+  { ...linux, skip: linux.skip || linuxImage === undefined },
+  async (t) => {
+    assert.match(linuxImage, /^sha256:[a-f0-9]{64}$/)
+    const root = await mkdtemp(join(tmpdir(), 'any2mcp-l3afpad-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const { out, report, allowTool, grant } = await textService(
+      root,
+      'l3afpad',
+      ['Edit › Select All'],
+      { learnText: false },
+    )
+    const [write, select] = allowTool
+    assert.deepEqual(report.actions, ['desktop_read', write, select])
+    assert.deepEqual(
+      report.identity.trials.filter((trial) => trial.changed).map((trial) => trial.name),
+      allowTool,
+    )
+    for (const value of ['三月 7 🌱\nCafé 12', 'Pier 3\n登船时间 08:15']) {
+      await withLive(out, report.pin, grant, async (client) => {
+        const { tools } = await client.listTools()
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), report.actions.slice().sort())
+        const read = async () => {
+          const view = await call(client, 'desktop_read', {})
+          const document = view.controls.find((control) => control.tool === write)
+          assert.equal(document.kind, 'multiline')
+          return { value: document.value, selected: document.selected }
+        }
+        assert.deepEqual(await read(), { value: '', selected: undefined })
+        assert.equal((await call(client, write, { value })).applied, true)
+        assert.deepEqual(await read(), { value, selected: undefined })
+        assert.equal((await call(client, select, {})).applied, true)
+        assert.deepEqual(await read(), { value, selected: value })
+      })
+    }
+  },
+)
 
 for (const [app, name, commands, cases] of [
   [
@@ -161,7 +200,7 @@ for (const [app, name, commands, cases] of [
     const { out, report, allowTool, grant } = await textService(root, app, commands)
     const uri = 'live://session/export/txt'
     const { textOperation, trials } = report.identity
-    assert.equal(trials.length, 2)
+    assert.equal(trials.length, name === 'desktop_uppercase' ? 4 : 2)
     assert.equal(textOperation.name, name)
     assert.equal(textOperation.resource, uri)
     assert.deepEqual(

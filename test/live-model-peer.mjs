@@ -44,5 +44,5 @@ export async function simulate(t, outputs, decisions, tools) {
       (item) => item.properties.tool?.enum ?? [],
     )
   const last = (round) => requests[round].messages.at(-1).content
-  return { run, calls, requests, events, names, last }
+  return { run, calls, requests, events, names, last, peer, port: endpoint.address().port }
 }

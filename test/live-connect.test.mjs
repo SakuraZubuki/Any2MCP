@@ -52,9 +52,15 @@ async function desktopPreview(t, override = {}) {
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
     const textOperation = args.includes('--learn-text') ? {resource:'live://session/export/txt'} : undefined
+    const textOperations = args.includes('--discover-text')
+      ? ['desktop_uppercase','desktop_lowercase'].map(name=>({name,plan:[],resource:'live://session/export/txt'}))
+      : undefined
+    const actions = ['desktop_read']
+    if (textOperation) actions.push('desktop_uppercase')
+    if (textOperations) actions.push(...textOperations.map(o=>o.name))
     console.log(JSON.stringify({pin:'${approval}', edit:args.includes('--confirm-edit'),
-      actions:textOperation ? ['desktop_read','desktop_uppercase'] : ['desktop_read'],
-      identity:{approval:'${approval}',candidates,menus,image,textOperation,...${JSON.stringify(override)}}}))`,
+      actions,identity:{approval:'${approval}',candidates,menus,image,textOperation,textOperations,
+        ...${JSON.stringify(override)}}}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -363,22 +369,19 @@ test('connect desktop requires explicit trials only for selected menu items', as
   ])
 })
 
+const textCandidates = [
+  { name: 'desktop_set_text', title: 'Editor', control: { kind: 'multiline', label: 'Editor' } },
+  ...['Uppercase', 'Select All', 'Lowercase', 'Invert', 'Trim', 'Duplicate', 'Indent'].map(
+    (label, i) => ({
+      name: 'desktop_menu_' + ['upper', 'all', 'lower', 'invert', 'trim', 'duplicate', 'indent'][i],
+      title: 'Edit › ' + label,
+      control: { kind: 'menu', groups: ['Edit'], label },
+    }),
+  ),
+]
+
 test('connect desktop learns text only after an ordered editor and menu selection plus TRIAL', async (t) => {
-  const run = await desktopPreview(t, {
-    menus: ['Edit'],
-    candidates: [
-      {
-        name: 'desktop_set_text',
-        title: 'Editor',
-        control: { kind: 'multiline', label: 'Editor' },
-      },
-      ...['Uppercase', 'Select All', 'Lowercase'].map((label, i) => ({
-        name: ['desktop_menu_upper', 'desktop_menu_all', 'desktop_menu_lower'][i],
-        title: 'Edit › ' + label,
-        control: { kind: 'menu', groups: ['Edit'], label },
-      })),
-    ],
-  })
+  const run = await desktopPreview(t, { menus: ['Edit'], candidates: textCandidates })
   const flags = ['--menu', 'Edit', '--learn-text']
   const preview = ['--menu=Edit']
   for (const [target, extra] of [
@@ -426,6 +429,75 @@ test('connect desktop learns text only after an ordered editor and menu selectio
         'desktop_menu_upper',
         '--confirm-trials',
         '--learn-text',
+      ],
+    ])
+  }
+})
+
+test('connect desktop limits automatic text discovery to explicitly approved choices in any order', async (t) => {
+  const run = await desktopPreview(t, {
+    menus: ['Edit'],
+    candidates: [
+      ...textCandidates,
+      { name: 'desktop_set_other', title: 'Other', control: { kind: 'multiline', label: 'Other' } },
+      { name: 'desktop_press_ok', title: 'OK', control: { kind: 'press', label: 'OK' } },
+      {
+        name: 'desktop_set_note',
+        title: 'Note',
+        control: { kind: 'multiline', label: 'Note', value: 'occupied' },
+      },
+    ],
+  })
+  const flags = ['--menu', 'Edit', '--discover-text']
+  const preview = ['--menu=Edit']
+  for (const [target, extra] of [
+    ['Board.app', ['--discover-text']],
+    ['Board.app', [...flags, '--menus']],
+    ['Board.app', [...flags, '--learn-text']],
+    ['index.html', flags],
+  ]) {
+    const invalid = await run('OPEN\n', extra, target)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [])
+    assert.doesNotMatch(invalid.stdout, /输入 OPEN/)
+  }
+  for (const selection of ['1', '2 3', '1 2 2', '2 9 1', '1 2 10', '2 11', '1 2 3 4 5 6 7 8']) {
+    const invalid = await run('OPEN\n' + selection + '\nTRIAL\n', flags)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [preview])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL|occupied/)
+  }
+  for (const input of ['OPEN\n\n\n', 'OPEN\n2 1\nTEST\n']) {
+    const declined = await run(input, flags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [preview])
+    assert.doesNotMatch(declined.stdout, /live:\/\/session/)
+  }
+  for (const [target, grant, choices] of [
+    ['Board.app', [], [2, 1]],
+    ['/usr/bin/Board', image, [4, 3, 7, 1, 6, 5, 2]],
+  ]) {
+    const result = await run(
+      'OPEN\n' + choices.join(' ') + '\nTRIAL\n\n',
+      [...grant, ...flags],
+      target,
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(
+      result.stdout.split('输入 TRIAL')[0],
+      /合成样本.*自动探索.*重新组合.*重复调用.*临时新实例/,
+    )
+    assert.match(result.stdout, /可用工具 desktop_read · desktop_uppercase · desktop_lowercase/)
+    assert.equal(result.stdout.match(/live:\/\/session\/export\/txt/g)?.length, 1)
+    assert.deepEqual(result.grants, [
+      [...grant, ...preview],
+      [
+        ...grant,
+        ...preview,
+        ...edit,
+        ...choices.flatMap((i) => ['--allow-tool', textCandidates[i - 1].name]),
+        '--confirm-trials',
+        '--discover-text',
       ],
     ])
   }

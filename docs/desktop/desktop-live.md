@@ -7,8 +7,8 @@
 在仓库根目录执行 `npm ci --ignore-scripts` 和 `npm run build`。以下示例在本机 Docker 中运行真实 GTK 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
 
 ```sh
-docker build -t any2mcp-gtk:0.38 - < examples/desktop-live/Dockerfile
-IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.38)
+docker build -t any2mcp-gtk:0.40 - < examples/desktop-live/Dockerfile
+IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
 node dist/cli.js analyze /usr/bin/mousepad --linux-image "$IMG"
 npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 ```
@@ -17,27 +17,42 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 2. `connect` 输入 `OPEN` 打开新实例，查看只读预览。核对 `Document` 后输入它的编号，再用 `TRIAL` 同意实际试写。按提示回车只生成服务。导入输出的 `mcp.json` 后，客户端可使用 `desktop_set_document` 填写空白文档，再用 `desktop_read` 核对。断开后文档丢弃。
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
-[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
 
 ## 从编辑器操作生成文本工具
 
-使用前面的镜像和 `IMG`，以下命令分别接入两款编辑器。核对列表再按提示输入编号。每次输入 `TRIAL` 会在两个新实例内用不同样本执行所选操作。不要在真实工作文档上试验。
+使用上述镜像，先核对 `Edit` 分支的预览，再按任意顺序选择 `Document` 和 1 至 6 个菜单项。输入 `TRIAL` 后，程序会在多个新实例中反复试写合成文本。只选择你允许反复执行的命令。
 
 ```sh
-npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --learn-text
-npm run connect -- /usr/bin/pluma --linux-image "$IMG" --menu Edit --learn-text
+npm run connect -- /usr/bin/geany --linux-image "$IMG" --menu Edit --discover-text
+npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --discover-text
 ```
 
-| 应用 | 按顺序选择 | 实测生成 |
+| 应用 | 除空白文档外，选取 Edit 分支中的菜单项 | 已验证的效果 |
 | --- | --- | --- |
-| Mousepad | Document → Edit › Duplicate Line / Selection | `desktop_duplicate_last_line` |
-| Pluma | Document → Edit › Select All → Edit › Change Case › All Upper Case | `desktop_uppercase` |
+| Geany | Commands › Duplicate Line or Selection、Commands › Move Line(s) Down、Format › Increase Indent、Select All、Format › Toggle Case of Selection | 复制首行、首行下移、首行缩进、整篇切换大小写 |
+| Mousepad | Duplicate Line / Selection、Move Line Up、Increase Indent、Convert › Strip Trailing Spaces | 复制末行、末行上移、末行缩进、删除行尾空白 |
+| Pluma | Select All、Change Case 下的 All Upper Case、All Lower Case、Invert Case | 大写、小写、逐字母反转大小写 |
 
-把两份生成配置的 `mcpServers` 条目交给同一可信客户端。允许共享两个应用的数据后，可以让 AI 在 Mousepad 中复制原文末行，再把完整结果交给 Pluma 转为大写。每个服务只开放 `desktop_read` 和一个文本变换工具，参数 `value` 是待处理的原文，最多 512 个 UTF-16 码元。
+[学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 不符合现有规则，不会发布。
 
-[学习器](../../src/live/desktop-text.ts)依据试验前后的文档内容识别变换。每次调用都重新操作编辑器并独立核对结果。支持大写、小写、大小写反转、删除行尾空白和复制末行五种核验规则。编辑器的语言规则可能不同，无法核验时终止会话。证据和顺序见 `report.json` 的 `identity.trials` 和 `identity.textOperation`。
+`report.json` 的 `identity.discovery.attempts` 保存试验记录，`identity.textOperations` 列出通过验证的操作和步骤。已有明确顺序时，可改用 `--learn-text` 依次选择空白文档、可选的全选命令和一个变换，查看 `identity.trials` 和 `identity.textOperation`。两种模式都只开放 `desktop_read` 和通过核验的变换。每次调用都会操作实际编辑器并核验全文。可从同一连接的 `live://session/export/txt` 取回最近的已核验结果。
 
-同一连接可读 `live://session/export/txt` 取得最后一次已核验的 UTF-8 文本。`live-agent` 在新任务目录保存 `desktop.txt`，两个桌面应用同时连接时第二份为 `other-desktop.txt`。这些是客户端保存的文本副本。参见[复验命令](../validation.md#桌面软件)。
+### 跨窗口原样传值
+
+启动[本机模型](live-agent.md#1-启动本机模型)，把 `A`、`B` 设为生成的 Geany 与 Mousepad 服务目录，核对两份报告的 `pin` 后执行。
+
+```sh
+node dist/cli.js live-agent "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" \
+  --confirm-open --confirm-edit --confirm-share --linux-image "$IMG" \
+  --endpoint http://127.0.0.1:18742 --model local-operator --out .any2mcp/lines \
+  --goal '请在第一个编辑器中把首行向下移动一行，接着让第二个编辑器将末行复制一次。' \
+  --pipe-text 'Moss
+Sky
+Bay 3'
+```
+
+`--pipe-text` 将操作选择交给模型，客户端负责传值。原文和交接文本均限 1 至 512 个 UTF-16 码元。命令行参数及本地记录会含原文。第一个窗口、工具结果和导出文件须一致，才会传给第二个窗口。预期 `desktop.txt` 依次是 Sky、Moss、Bay 3 三行，`other-desktop.txt` 还要多一行 Bay 3。`session.json` 的 `binding` 保存输入和交接内容摘要。省略该选项时，模型自行填参数，可能增删文字。参见[复验命令](../validation.md#桌面软件)。
 
 ## macOS 测试窗口
 

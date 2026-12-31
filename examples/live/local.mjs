@@ -85,6 +85,7 @@ try {
       .option('--confirm-edit')
       .option('--confirm-store')
       .option('--read-only')
+      .option('--pipe-text <text>')
       .option('--with <bundle>')
       .option('--with-pin <digest>')
       .option('--confirm-share')
@@ -112,6 +113,7 @@ try {
       ...(options.confirmEdit ? ['--confirm-edit'] : []),
       ...(options.confirmStore ? ['--confirm-store'] : []),
       ...(options.readOnly ? ['--read-only'] : []),
+      ...(options.pipeText !== undefined ? ['--pipe-text', options.pipeText] : []),
       ...(options.with ? ['--with', options.with] : []),
       ...(options.withPin ? ['--with-pin', options.withPin] : []),
       ...(options.confirmShare ? ['--confirm-share'] : []),

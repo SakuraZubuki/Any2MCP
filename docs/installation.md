@@ -62,7 +62,14 @@ CLI=./node_modules/.bin/any2mcp
 
 审阅 `linux-view/report.json`。若只需操作空白文档，请在第二条命令中把输出目录换成 `linux-editor`，再追加 `--confirm-edit --confirm-trials --approve-visible 预览摘要 --allow-tool desktop_set_document`。预览摘要取自 `identity.approval`。会在新实例中执行两轮试验。仅支持临时会话，断开即丢弃文档。直接启动本机程序可能联网或接触文件。镜像模式禁止联网且不挂载宿主目录。
 
-默认不读取菜单。预览时加 `--menus` 查看顶层名称，换成 `--menu Edit` 只检查 Edit 分支。可在同一分支的生成命令中加 `--learn-text`。用 `--allow-tool` 按序指定空文档、可选的全选命令和文本变换命令。系统只在两组样本都能验证同一个变换时发布一个带 `value` 参数的工具和 `desktop_read`。结果可以从同一连接的 `live://session/export/txt` 取回，`live-agent` 另存为 `desktop.txt`。原应用文档仍会随会话丢弃。
+默认不读取菜单。预览时用 `--menus` 查看顶层名称，换成 `--menu Edit` 只检查 Edit 分支。生成时保留分支、预览摘要与试写授权，用多个 `--allow-tool` 指定一个空白多行编辑器和获准菜单项。两种模式任选其一。
+
+- `--learn-text` 依次指定文档、可选的全选操作和一项变换。
+- `--discover-text` 无需排序。选择 1 至 6 个菜单项后，程序会在新实例内用合成文本多次试验，尝试直接执行或先全选。只批准可安全重复的操作。
+
+两组不同输入都须符合已知规则，大小写操作另测全大写和全小写。服务只公开 `desktop_read` 和通过验证的变换，每次调用传入 `value`。同一连接可从 `live://session/export/txt` 取回最近的已核验结果。断开后丢弃临时文档。
+
+连接两个已学编辑器时可给 `live-agent` 增加 `--pipe-text '原文'`，配合 `--with`、`--with-pin`、`--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个编辑器各做一个操作，模型只选工具。客户端核对第一个窗口、资源和操作结果后，把回读全文交给第二个。原文和交接文本都限 1 至 512 个 UTF-16 码元。终端参数和会话记录可能包含原文，只使用可公开的测试数据。输出目录中的 `desktop.txt`、`other-desktop.txt` 分别是两个窗口的副本。
 
 ## 让 AI 操作一个真实软件窗口
 

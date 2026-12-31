@@ -4,13 +4,15 @@ import { dirname, resolve, join } from 'node:path'
 import { save } from '../generate/deploy.js'
 import { publish } from '../publish.js'
 import { call } from '../client.js'
-import { desktopState, runAgent } from './agent.js'
+import { pipeEditors } from './agent-pipe.js'
+import { textInput } from './desktop-text.js'
+import { agentPort, desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
 import { createLive, reviewNative, serveLive, type Grant } from './index.js'
 import { analyzeLinux } from './linux.js'
 import { analyzeApplication } from './application.js'
 import { hash } from './local.js'
-import { record, localPort } from './agent-model.js'
+import { record } from './agent-model.js'
 
 type RunOptions = Grant & {
   pin: string
@@ -22,6 +24,7 @@ type RunOptions = Grant & {
   with?: string
   withPin?: string
   confirmShare?: boolean
+  pipeText?: string
   trace?: boolean
 }
 // Each window is read directly from its own MCP client, outside the model
@@ -76,7 +79,15 @@ export async function readBack(
         final.document.sha256 !== hash(final.text) ||
         final.document.bytes !== Buffer.byteLength(final.text) ||
         !Array.isArray(final.controls) ||
-        final.controls.length !== 1 ||
+        !final.controls
+          .slice(1)
+          .every(
+            (c) =>
+              record(c) &&
+              c.kind === 'operation' &&
+              typeof c.tool === 'string' &&
+              c.value === undefined,
+          ) ||
         !record(final.controls[0]) ||
         final.controls[0].kind !== 'multiline' ||
         final.controls[0].value !== final.text
@@ -118,7 +129,27 @@ export async function readBack(
   return final
 }
 export async function operate(bundle: string, o: RunOptions) {
-  localPort(o.endpoint)
+  const options = {
+    observeLivePages: true,
+    model: o.model,
+    endpoint: o.endpoint,
+    goal: o.goal,
+    maxSteps: Number(o.maxSteps),
+    onEvent: o.trace ? (event: unknown) => console.error(JSON.stringify(event)) : undefined,
+  }
+  const port = agentPort(options)
+  if (
+    o.pipeText !== undefined &&
+    (!o.with ||
+      !o.withPin ||
+      !o.confirmShare ||
+      !o.confirmEdit ||
+      !o.confirmOpen ||
+      o.readOnly ||
+      options.maxSteps < 2 ||
+      !textInput.safeParse({ value: o.pipeText }).success)
+  )
+    throw Error('LIVE_PIPE_SCOPE')
   const dest = resolve(o.out)
   if (
     await lstat(dest).catch((e) => {
@@ -131,20 +162,24 @@ export async function operate(bundle: string, o: RunOptions) {
   const stage = await mkdtemp(join(dirname(dest), '.any2mcp-live-run-'))
   try {
     const result = await connected(bundle, o, async (peer, first, second) => {
-      const response = await runAgent(peer, {
-        observeLivePages: true,
-        model: o.model,
-        endpoint: o.endpoint,
-        goal: o.goal,
-        maxSteps: Number(o.maxSteps),
-        onEvent: o.trace ? (event) => console.error(JSON.stringify(event)) : undefined,
-      })
+      const info = { version: 1, pin: o.pin, model: o.model, goal: o.goal }
+      if (o.pipeText !== undefined) {
+        if (!first.textResult || !second?.textResult) throw Error('LIVE_PIPE_SCOPE')
+        const response = await pipeEditors(
+          peer,
+          { ...options, port, value: o.pipeText },
+          (which) =>
+            which === 'first' ? readBack(stage, first) : readBack(stage, second, first.kind),
+        )
+        return { ...info, withPin: o.withPin, ...response }
+      }
+      const response = await runAgent(peer, options)
       if (!response.steps.length && !response.initial) throw new Error('LIVE_AGENT_NO_CALLS')
       const final = await readBack(stage, first)
       const shared = second
         ? { withPin: o.withPin, other: await readBack(stage, second, first.kind) }
         : {}
-      return { version: 1, pin: o.pin, model: o.model, goal: o.goal, ...response, final, ...shared }
+      return { ...info, ...response, final, ...shared }
     })
     await save(join(stage, 'session.json'), result)
     await publish(stage, dest)
@@ -257,6 +292,10 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--discover-text',
+          'discover verified text operations in fresh app sessions by recombining an approved blank editor and up to six menu items; trials can repeat commands',
+        )
+        .option(
           '--learn-text',
           'learn a verified text transformation from an approved empty document and ordered menu actions; expose only that transformation, readback and UTF-8 output',
         )
@@ -312,6 +351,10 @@ export function liveCommands(program: Command) {
     .requiredOption('--endpoint <origin>', 'local llama-server origin, http://127.0.0.1:PORT')
     .requiredOption('--model <name>')
     .requiredOption('--out <folder>', 'new folder for the transcript and application result')
+    .option(
+      '--pipe-text <text>',
+      'choose one operation per learned editor and pass the verified text verbatim',
+    )
     .option('--with <bundle>', 'also connect a second live app in the same model conversation')
     .option('--with-pin <digest>', 'review pin of the second bundle')
     .option(

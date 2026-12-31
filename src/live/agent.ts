@@ -290,6 +290,23 @@ async function invoke(client: Peer, tool: string, input: ObjectValue): Promise<O
   }
 }
 
+export function agentPort({ endpoint, model, goal, maxSteps }: Options) {
+  const port = localPort(endpoint)
+  if (
+    typeof model !== 'string' ||
+    !model.trim() ||
+    model.length > 160 ||
+    typeof goal !== 'string' ||
+    !goal.trim() ||
+    goal.length > 8192 ||
+    !Number.isInteger(maxSteps) ||
+    maxSteps < 1 ||
+    maxSteps > 32
+  )
+    throw new Error('LIVE_AGENT_OPTIONS')
+  return port
+}
+
 export async function runAgent(
   client: Peer,
   options: Options,
@@ -304,20 +321,8 @@ export async function runAgent(
   pendingForms?: string[]
   pendingDialogs?: Record<string, Dialog>
 }> {
-  const { endpoint, model, goal, maxSteps, onEvent } = options
-  const port = localPort(endpoint)
-  if (
-    typeof model !== 'string' ||
-    !model.trim() ||
-    model.length > 160 ||
-    typeof goal !== 'string' ||
-    !goal.trim() ||
-    goal.length > 8192 ||
-    !Number.isInteger(maxSteps) ||
-    maxSteps < 1 ||
-    maxSteps > 32
-  )
-    throw new Error('LIVE_AGENT_OPTIONS')
+  const { model, goal, maxSteps, onEvent } = options
+  const port = agentPort(options)
   const { tools: allTools, validators, actions, observers, stored } = await catalog(client, goal)
   const { blocked, removals, intents } = await savedScope(stored, goal, port, model)
   const tools = allTools.filter((t) => !blocked.has(t.name))

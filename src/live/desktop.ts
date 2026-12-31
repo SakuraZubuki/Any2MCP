@@ -286,10 +286,11 @@ export async function openDesktop(
       ...(start.menus ? { menus: start.menus } : {}),
     }
 
-    if (source.learnText) {
+    if (source.learnText || source.discoverText) {
       const app = await learnDesktopText(
         {
           start,
+          discover: !!source.discoverText,
           actions: chosen.map((c) => c.name),
           next,
           close,

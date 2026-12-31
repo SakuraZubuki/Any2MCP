@@ -91,6 +91,7 @@ export const desktopSource = z
     menus: desktopMenus.optional(),
     trials: z.boolean(),
     learnText: z.literal(true).optional(),
+    discoverText: z.literal(true).optional(),
   })
   .refine(
     (s) =>
@@ -109,6 +110,18 @@ export const desktopSource = z
         s.menus?.length &&
         !s.controls.length &&
         (s.selected?.length === 2 || s.selected?.length === 3)),
+  )
+  .refine(
+    (s) =>
+      !s.discoverText ||
+      (!s.learnText &&
+        s.trials &&
+        s.approval &&
+        s.menus?.length &&
+        !s.controls.length &&
+        s.selected &&
+        s.selected.length >= 2 &&
+        s.selected.length <= 7),
   )
 export type DesktopSource = z.infer<typeof desktopSource>
 export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
