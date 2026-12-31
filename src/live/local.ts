@@ -102,6 +102,9 @@ export const desktopLesson = z.strictObject({
   heldOut: z.array(example).min(1).max(2),
 })
 export type DesktopLesson = z.infer<typeof desktopLesson>
+export const taskExamples = desktopLesson.extend({ training: z.array(example).min(2).max(7) })
+const desktopTask = z.union([desktopLesson, taskExamples.extend({ discover: z.literal(true) })])
+export type DesktopTask = z.infer<typeof desktopTask>
 export const desktopSource = z
   .strictObject({
     type: z.literal('desktop'),
@@ -117,7 +120,7 @@ export const desktopSource = z
     learnText: z.literal(true).optional(),
     discoverText: z.literal(true).optional(),
     retainedFrom: digest.optional(),
-    task: desktopLesson.optional(),
+    task: desktopTask.optional(),
   })
   .refine(
     (s) =>

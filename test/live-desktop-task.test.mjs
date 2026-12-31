@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { learnDesktopTask } from '../dist/live/desktop-task.js'
-import { desktopLesson } from '../dist/live/local.js'
+import { desktopLesson, taskExamples } from '../dist/live/local.js'
 
 const form = desktopLesson.parse({
   name: 'label',
@@ -80,7 +80,7 @@ test('learned desktop task re-derives the plan without writing on reconnect or r
   assert.equal((await run.run({ n: '9' })).text, 'R9')
   assert.deepEqual(
     b.log.map((l) => l[0]),
-    [3, 0, 0, 9, 9],
+    [undefined, 3, 0, 0, 9, 9],
   )
   assert.equal(file.read().toString(), 'R9')
   assert.equal((await read.run({})).text, 'R9')
@@ -126,7 +126,7 @@ test('desktop task rejects mismatched proof or drift even when new repetitions w
   b.render = () => ['wrong']
   const app = await learnDesktopTask(b, form, identity)
   await assert.rejects(app.tools[1].run({ n: '8' }), /TASK_CHALLENGE/)
-  assert.deepEqual(b.log, [[3, 'Render']])
+  assert.deepEqual(b.log, [[], [3, 'Render']])
   assert.ok(b.closed)
 })
 
@@ -174,4 +174,153 @@ test('a wrong integer display cannot be replaced by the inferred answer', async 
   b.render = () => ['999']
   await assert.rejects(tool.run({ x: '2', y: '3' }), /TASK_RESULT/)
   assert.ok(b.closed)
+})
+
+const examples = {
+  ...form,
+  training: form.training.map(({ input, output }) => ({ input, output })),
+}
+const discovery = { ...taskExamples.parse(examples), discover: true }
+function withCommands(...commands) {
+  const b = application()
+  for (const label of commands) {
+    b.actions.push('press_' + label)
+    b.start.controls.push({ kind: 'press', label })
+  }
+  return b
+}
+
+test('task discovery keeps losing controls out of runtime calls and verifies proof on reconnect', async () => {
+  assert.equal(taskExamples.safeParse(form).success, false)
+  assert.equal(desktopLesson.safeParse(examples).success, false)
+  const host = () => {
+    const b = withCommands('Rose', 'Mint')
+    b.start.controls[1].disabled = true
+    b.render = ([n, op]) => [op === 'Mint' ? 'R' + n : 'other']
+    return b
+  }
+  const b = host()
+  const { identity } = await learnDesktopTask(b, discovery)
+  const { attempts, selected } = identity.task.search
+  assert.equal(selected, 3)
+  assert.equal(attempts.length, 4)
+  assert.equal(attempts[1].trials[0].disabled, true)
+  assert.deepEqual(
+    attempts.map((a) => a.trials.length),
+    [1, 1, 1, 2],
+  )
+  assert.deepEqual(
+    b.log.filter((l) => l[0] === 3),
+    [
+      [3, 'Mint'],
+      [3, 'Mint'],
+    ],
+  )
+  const live = host()
+  for (const mutate of [
+    (s) => {
+      s.selected = 0
+    },
+    (s) => s.attempts.pop(),
+    (s) => {
+      s.attempts[2].plan.steps[1].tool = 'another'
+    },
+    (s) => s.attempts[0].trials[0].states.pop(),
+    (s) => s.attempts[1].trials[0].matches.push('line:0'),
+  ]) {
+    const changed = structuredClone(identity)
+    mutate(changed.task.search)
+    await assert.rejects(learnDesktopTask(live, discovery, changed), /TASK_PROOF/)
+  }
+  const app = await learnDesktopTask(live, discovery, structuredClone(identity))
+  assert.equal((await app.tools[0].run({})).text, '')
+  assert.deepEqual(live.log, [[]])
+  assert.equal((await app.tools[1].run({ n: '6' })).text, 'R6')
+  assert.deepEqual(live.log, [[], [3, 'Mint'], [6, 'Mint'], [6, 'Mint']])
+})
+
+test('task discovery rejects tied paths before seeing a distinguishing challenge', async () => {
+  const b = withCommands('Twin')
+  b.render = ([n, op]) => [op === 'Twin' && n === 3 ? 'wrong' : 'R' + n]
+  await assert.rejects(learnDesktopTask(b, discovery), /TASK_AMBIGUOUS/)
+  assert.equal(
+    b.log.some(([n]) => n === 3),
+    false,
+  )
+})
+
+test('task discovery cannot switch to a longer path after a failed challenge', async () => {
+  const b = withCommands('Longer')
+  b.render = ([n, op, more]) => [more || (op === 'Render' && n !== 3) ? 'R' + n : 'other']
+  await assert.rejects(learnDesktopTask(b, discovery), /TASK_OUTPUT/)
+  assert.ok(b.log.every((steps) => steps.length <= 2))
+  assert.deepEqual(b.log.at(-1), [3, 'Render'])
+})
+
+test('task discovery fails closed on a drifting winner, invalid domain, or trial failure', async () => {
+  const b = application()
+  b.render = () => ['no']
+  await assert.rejects(learnDesktopTask(b, discovery), /TASK_NO_MATCH/)
+  const drift = application()
+  let seen = false
+  drift.render = ([n]) => {
+    if (n === 2) {
+      if (seen) return ['stale']
+      seen = true
+    }
+    return ['R' + n]
+  }
+  await assert.rejects(learnDesktopTask(drift, discovery), /TASK_OUTPUT/)
+  assert.equal(
+    drift.log.some(([n]) => n === 3),
+    false,
+  )
+  const invalid = application()
+  invalid.start.controls[0].max = 4
+  await assert.rejects(learnDesktopTask(invalid, discovery), /TASK_NO_MATCH/)
+  assert.deepEqual(invalid.log, [[]])
+  const failed = application()
+  failed.perform = async () => {
+    throw Error('DRIVER_STOP')
+  }
+  await assert.rejects(learnDesktopTask(failed, discovery), /DRIVER_STOP/)
+  assert.equal(failed.log.length, 1)
+})
+
+test('task discovery rejects direct echoes and does not publish a partial search', async () => {
+  const b = application()
+  const training = discovery.training.map(({ input }) => ({ input, output: input.n }))
+  await assert.rejects(learnDesktopTask(b, { ...discovery, training }), /TASK_ECHO/)
+  assert.deepEqual(b.log, [[]])
+  const wide = withCommands(...'abcdef')
+  wide.render = ([n, op, end]) => [op === 'Render' && end === 'Render' ? 'R' + n : 'other']
+  await assert.rejects(learnDesktopTask(wide, discovery), /TASK_LIMIT/)
+  assert.ok(wide.log.every((steps) => steps.length < 3))
+  assert.equal(
+    wide.log.some(([n]) => n === 3),
+    false,
+  )
+})
+
+test('task discovery finds opaque keypad actions and uses only training digits', async () => {
+  const b = application()
+  b.start.controls = [...'01234XYZ'].map((label) => ({ kind: 'press', label }))
+  b.actions = b.start.controls.map((c) => 'key_' + c.label)
+  b.render = ([a, op, c, end]) => (op === 'Y' && end === 'X' ? [String(+a - +c)] : [])
+  const row = (alpha, beta, output) => ({ input: { alpha, beta }, output })
+  const lesson = {
+    name: 'balance',
+    discover: true,
+    training: [row('2', '3', '1'), row('1', '4', '3')],
+    heldOut: [row('3', '1', '-2')],
+  }
+  const app = await learnDesktopTask(b, lesson)
+  assert.deepEqual(
+    app.identity.task.plan.steps.map((s) => s.input ?? s.tool),
+    ['beta', 'key_Y', 'alpha', 'key_X'],
+  )
+  assert.equal(Object.hasOwn(app.identity.task.plan.digits, '0'), false)
+  await assert.rejects(app.tools[1].run({ alpha: '0', beta: '3' }), /TASK_INPUT/)
+  assert.equal((await app.tools[1].run({ alpha: '4', beta: '2' })).text, '-2')
+  assert.deepEqual(b.log.at(-1), ['2', 'Y', '4', 'X'])
 })

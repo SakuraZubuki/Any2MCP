@@ -315,6 +315,10 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--discover-task <json>',
+          'infer steps from inputs and expected outputs alone. Repeatedly recombines approved controls and may try any input in any selected field. Use only disposable sessions',
+        )
+        .option(
           '--learn-task <json>',
           'learn one parameterized operation from approved demonstration steps and held-out results in disposable sessions',
         )

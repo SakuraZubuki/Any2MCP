@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { keypadCheck } from './agent-keypad.js'
 import { checkText } from '../lsp/text.js'
 import { Replacement } from './agent-replace.js'
@@ -28,6 +29,7 @@ const strict = (properties: ObjectValue, required: string[] = Object.keys(proper
 })
 const finalAnswer = strict({ answer: { type: 'string' } })
 const desktopPrefix = /^(?:first_|second_)?desktop_/
+const taskName = /^((?:first_|second_)?desktop_)task_[a-z][a-z0-9_]*$/
 const webPrefix = /^(?:first_|second_)?web_/
 
 const dialogGuide =
@@ -269,11 +271,25 @@ const instructions = [
 
 async function invoke(client: Peer, tool: string, input: ObjectValue): Promise<ObjectValue> {
   // A failed response might follow a successful UI edit. Never retry it.
+  let reason = 'LIVE_AGENT_TOOL_FAILED'
   try {
     const response = await client.callTool({ name: tool, arguments: input }, undefined, {
       timeout: 60000,
     })
-    if (response.isError) throw new Error()
+    if (response.isError) {
+      // Keep the task failure category without exposing application text.
+      const first = Array.isArray(response.content) ? response.content[0] : undefined
+      if (
+        taskName.test(tool) &&
+        first?.type === 'text' &&
+        typeof first.text === 'string' &&
+        /^DESKTOP_TASK_(?:CHALLENGE|RESET|CHANGED|VALUE|OUTPUT|REPEAT|RESULT|INPUT)$/.test(
+          first.text,
+        )
+      )
+        reason = first.text
+      throw new Error()
+    }
     if (record(response.structuredContent)) return response.structuredContent
     if (!Array.isArray(response.content) || response.content.length !== 1) throw new Error()
     const item = response.content[0]
@@ -286,7 +302,7 @@ async function invoke(client: Peer, tool: string, input: ObjectValue): Promise<O
     }
     return { text: item.text }
   } catch {
-    throw new Error('LIVE_AGENT_TOOL_FAILED')
+    throw new Error(reason)
   }
 }
 
@@ -600,6 +616,7 @@ export async function runAgent(
   let reviewedHops = 0
   let rowReview: Message[] | undefined
   let routeReview: RouteReview | undefined
+  let skippedTaskRepeats = 0
   let corrections = 0
   let rejectedKey = false
   let checkedDisplay: { reader: string; text: string } | undefined
@@ -831,6 +848,7 @@ export async function runAgent(
       return {
         answer: choice.answer.trim(),
         ...(checkedDisplay ? { checkedDisplay } : {}),
+        ...(skippedTaskRepeats ? { skippedTaskRepeats } : {}),
         steps,
         ...(hasInitial ? { initial } : {}),
         ...(stored.length ? { dataIntents: intents } : {}),
@@ -878,6 +896,39 @@ export async function runAgent(
       continue
     }
     rejectedKey = false
+    // A learned task already performed its own checks in fresh processes.
+    // If the model asks for the same current result, read it back instead of
+    // repeating the edits. Different inputs and raw controls remain available.
+    const prefix = taskName.exec(tool)?.[1]
+    const prior =
+      prefix && active.has(prefix)
+        ? steps
+            .slice()
+            .reverse()
+            .find((s) => s.tool === tool)
+        : undefined
+    if (
+      prefix &&
+      prior?.output.applied === true &&
+      (prior.output.verification === 'integer' || prior.output.verification === 'repeat') &&
+      isDeepStrictEqual(prior.input, input)
+    ) {
+      const reader = prefix + 'read'
+      if (++skippedTaskRepeats > 2 || !allowed(reader, {})) throw Error('LIVE_AGENT_TASK_REPEAT')
+      const current = await invoke(client, reader, {})
+      if (typeof current.text !== 'string' || !current.text || current.text !== prior.output.text)
+        throw Error('LIVE_AGENT_TASK_CHANGED')
+      update(prefix, current)
+      onEvent?.({ type: 'duplicate-task', tool, reader })
+      messages.push({
+        role: 'user',
+        content:
+          'That task with those inputs already succeeded. No new edit was made. Current result: ' +
+          JSON.stringify(current.text) +
+          '. Continue with any remaining operation or answer now.',
+      })
+      continue
+    }
     onEvent?.(structuredClone({ type: 'call', tool, input }))
     const output = await invoke(client, tool, input)
     let hint = ''

@@ -104,6 +104,36 @@ CLI=./node_modules/.bin/any2mcp
 - 每组试验均在新实例中运行两次。结果位置或参数绑定有歧义时停止。若学到唯一整数算式，每次调用另行核算窗口结果，输入为最多六位的非负整数，除法须整除。
 - 无法核算时，必须在示范顶层显式加 `"repeat":true`。每次连接首次调用会先复试一组留出答案，每个请求再在两个新实例中执行，要求各步视图与结果一致。这只能检验可重复性，无法排除两次得到同一错误结果。应用升级后须重新预览并生成。
 
+### 只给输入和期望结果
+
+没有操作步骤时使用 `--discover-task`。它会反复组合获准控件，可能把任意参数写到任意选中字段。仅限可丢弃、可重复执行且没有外部影响的环境，数据仍会明文保存。`training` 和 `heldOut` 都不接受 `steps`。例如要让 Gucharmap 调整预览字号，把下面的示范存为 `size.json`。
+
+```json
+{
+  "name": "preview_size",
+  "repeat": true,
+  "training": [
+    {"input":{"points":"11"},"output":"13.0"},
+    {"input":{"points":"17"},"output":"20.0"}
+  ],
+  "heldOut": [{"input":{"points":"29"},"output":"34.0"}]
+}
+```
+
+先用 `"$CLI" live-desktop /usr/bin/gucharmap --menu View --confirm-open --out size-view` 预览。在 `size-view/report.json` 里核对字号框、放大、缩小三个控件，将本次 `identity.approval` 赋给 `APPROVAL`。镜像模式使用 Dockerfile 的 `forms` 阶段，两次命令都加 `--linux-image "$IMAGE"`。
+
+```sh
+"$CLI" live-desktop /usr/bin/gucharmap --menu View --confirm-open --confirm-edit \
+  --confirm-trials --approve-visible "$APPROVAL" --discover-task size.json --out size \
+  --allow-tool desktop_menu_view_zoom_out --allow-tool desktop_set_font_size \
+  --allow-tool desktop_menu_view_zoom_in
+```
+
+核对 `size/report.json` 的 `identity.task.search` 和 `plan`。预期只需设置字号并放大一次。连接 `size/mcp.json`，用 `{"points":"32"}` 调用 `desktop_task_preview_size` 应读到 `38.0`。客户端只拿到核验过的任务和读取工具。`live-agent` 发现模型再次请求同一个任务的最近一组参数时，会先独立回读。若结果仍一致，跳过重复操作，在 `session.json` 中记录 `skippedTaskRepeats` 次数。结果不同则停止。直接通过 MCP 调用不合并请求。
+
+- 有输入框时，按参数名排序，尝试分配到不同字段并追加零至两个按钮或菜单动作。纯数字键盘用训练中出现的数字，多个参数需要能推断出唯一整数关系来确定输入顺序，运算键和结束键通过试验选择。
+- 搜索最多考察 36 个方案、60 轮训练试验、384 次控件操作。只有唯一的最短方案和唯一结果位置才能进入重复试验与留出验证。遇到歧义、超出搜索范围或无法稳定复现时不发布。可缩小授权范围、补充训练数据或改用 `--learn-task` 提供明确步骤。
+
 ### 升级后复验编辑器
 
 `review-desktop` 接受 0.39 起的 `--learn-text` 和 0.40 起的 `--discover-text` 服务。先用 `"$CLI" review-desktop "$OLD" --pin "$PIN" --app /usr/bin/mousepad --confirm-open` 只读预览。`OLD` 是旧服务目录，`PIN` 是原先核对过的摘要。镜像模式每次都要指定新镜像的 `--linux-image "$IMAGE"`。

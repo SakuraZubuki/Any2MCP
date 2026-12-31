@@ -1,9 +1,10 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
-import { hash, taskOutput, taskString, type DesktopLesson } from './local.js'
-import { expandTrace, inferTrace, type Trace } from './desktop-trace.js'
-import { inferRelation, matchesRelation } from './desktop-relation.js'
+import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } from './local.js'
+import { expandTrace, inferTrace, type Plan, type Trace } from './desktop-trace.js'
+import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
+import { findTask } from './desktop-task-search.js'
 import type { LiveApp } from './types.js'
 
 export type TaskBinding = {
@@ -31,12 +32,15 @@ const stamp = (view: DesktopView) => hash(JSON.stringify(view))
 const decimal = /^-?(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?$/
 const title = (c: DesktopControl) => [...(c.groups ?? []), c.label].join(' › ')
 
-function compile(b: TaskBinding, lesson: DesktopLesson) {
-  const controls = b.actions.map((name, i) => {
+function approved(b: TaskBinding) {
+  return b.actions.map((name, i) => {
     const c = b.locate(b.start, i)
     check(c, 'TASK_SCOPE')
     return { name, kind: c.kind, label: c.label, title: title(c), spec: c }
   })
+}
+type Controls = ReturnType<typeof approved>
+function tracePlan(controls: Controls, lesson: DesktopLesson) {
   const training: Trace[] = lesson.training.map((row) => ({
     ...row,
     steps: row.steps.map((step) => {
@@ -47,25 +51,40 @@ function compile(b: TaskBinding, lesson: DesktopLesson) {
       return typeof step === 'string' ? { tool } : { tool, value: step.value }
     }),
   }))
-  const samples = [...training, ...lesson.heldOut]
-  const vectors = samples.map((row) =>
-    JSON.stringify(Object.entries(row.input).sort(([a], [b]) => (a < b ? -1 : 1))),
-  )
-  check(
-    new Set(vectors).size === vectors.length && new Set(training.map((r) => r.output)).size > 1,
-    'TASK_EXAMPLES',
-  )
   const plan = inferTrace(training, controls)
   const used = new Set(training.flatMap((t) => t.steps.map((s) => s.tool)))
   check(
     controls.every((c) => used.has(c.name)),
     'TASK_SCOPE',
   )
+  return { plan, training }
+}
+
+function validate(lesson: DesktopTask) {
+  const { training, heldOut } = lesson
+  const keys = Object.keys(training[0]!.input).sort()
+  const vectors = [...training, ...heldOut].map(({ input }) => {
+    check(same(Object.keys(input).sort(), keys), 'TASK_INPUT')
+    return JSON.stringify(keys.map((k) => input[k]))
+  })
+  check(
+    new Set(vectors).size === vectors.length && new Set(training.map((r) => r.output)).size > 1,
+    'TASK_EXAMPLES',
+  )
+  for (const k of keys) {
+    check(new Set(training.map((r) => r.input[k])).size > 1, 'TASK_EXAMPLES')
+    if ('discover' in lesson) check(!training.every((r) => r.input[k] === r.output), 'TASK_ECHO')
+  }
   const relation = inferRelation(training)
   check(relation || lesson.repeat, 'TASK_CHECK')
+  return relation
+}
+
+function compile(controls: Controls, plan: Plan, relation: Relation | undefined) {
+  const names = controls.map((c) => c.name)
   const digits = Object.keys(plan.digits).sort().join('')
   const inputSchema: Record<string, z.ZodString> = {}
-  for (const key of Object.keys(training[0]!.input)) {
+  for (const key of new Set(plan.steps.flatMap((s) => (s.kind === 'fixed' ? [] : [s.input])))) {
     const steps = plan.steps.filter((s) => s.kind !== 'fixed' && s.input === key)
     let field = taskString
     if (steps.some((s) => s.kind === 'keys'))
@@ -94,7 +113,7 @@ function compile(b: TaskBinding, lesson: DesktopLesson) {
       input: args.data,
       steps,
       actions: steps.map(({ tool, value }) => {
-        const i = b.actions.indexOf(tool)
+        const i = names.indexOf(tool)
         const spec = controls[i]?.spec
         check(spec, 'TASK_SCOPE')
         if (spec.kind !== 'range') return { i, value }
@@ -111,33 +130,32 @@ function compile(b: TaskBinding, lesson: DesktopLesson) {
       }),
     }
   }
-  // Validate all bindings and the unseen challenge before dispatch. A failed
-  // challenge cannot select a different plan or switch to a weaker check.
-  const tests = samples.map((row, i) => {
-    const prepared = prepare(row.input)
-    if (i < training.length) check(same(prepared.steps, training[i]!.steps), 'TASK_TRACE')
-    if (relation) check(matchesRelation(relation, row.input, row.output), 'TASK_RELATION')
-    return { prepared, output: row.output }
-  })
-  return { plan, relation, inputSchema, prepare, tests }
+  return { inputSchema, prepare }
 }
+type Prepared = ReturnType<ReturnType<typeof compile>['prepare']>
 
 export async function learnDesktopTask(
   b: TaskBinding,
-  lesson: DesktopLesson,
+  lesson: DesktopTask,
   expected?: Record<string, unknown>,
 ): Promise<LiveApp> {
-  const { plan, relation, inputSchema, prepare, tests } = compile(b, lesson)
+  const controls = approved(b)
+  const relation = validate(lesson)
   const initial = stamp(b.start)
   const name = 'desktop_task_' + lesson.name
-  let fresh = true
-  async function replay(prepared: ReturnType<typeof prepare>) {
+  // The window used for catalog inspection can sit idle while a client
+  // chooses a tool. Its first edit may behave differently even if it still
+  // looks identical. Run every client task from a newly started process.
+  let fresh = !expected
+  async function replay(prepared: Prepared, exploring = false) {
     let view = fresh ? await b.read() : await b.next()
     fresh = false
     check(stamp(view) === initial, 'TASK_RESET')
     const states = [initial]
     for (const { i, value } of prepared.actions) {
       const target = b.locate(view, i)
+      if (exploring && target?.disabled)
+        return { view, states, readings: {} as Record<string, string>, disabled: true as const }
       check(target && !target.disabled, 'TASK_CHANGED')
       const { after } = await b.perform(view, target, value)
       // A push can change internal state without immediately changing a
@@ -160,6 +178,53 @@ export async function learnDesktopTask(
     check(same(view, independent), 'TASK_CHANGED')
     return { view: independent, states, readings: b.readings(independent) }
   }
+  const channels = (readings: Record<string, string>, output: string) =>
+    Object.keys(readings)
+      .filter((k) => readings[k] === output)
+      .sort()
+  const trace = 'discover' in lesson ? undefined : tracePlan(controls, lesson)
+  const found = trace
+    ? undefined
+    : await findTask(
+        controls,
+        lesson.training,
+        relation,
+        initial,
+        (candidate) => {
+          const { prepare } = compile(controls, candidate, relation)
+          // An out-of-range training assignment excludes that mapping before
+          // any dispatch. Driver failures during an actual probe must propagate.
+          try {
+            return lesson.training.map(({ input, output }) => {
+              const prepared = prepare(input)
+              return {
+                count: prepared.steps.length,
+                run: async () => {
+                  const { states, readings, disabled } = await replay(prepared, true)
+                  return disabled
+                    ? { states, matches: [], disabled }
+                    : { states, matches: channels(readings, output) }
+                },
+              }
+            })
+          } catch (e) {
+            if (e instanceof Error && e.message === 'DESKTOP_TASK_INPUT') return undefined
+            throw e
+          }
+        },
+        expected,
+      )
+  const plan = trace?.plan ?? found!.winner.plan
+  const { inputSchema, prepare } = compile(controls, plan, relation)
+  // Only the single winning plan sees held-out inputs. A failed challenge
+  // must never choose another plan or switch to weaker verification.
+  const tests = [...lesson.training, ...lesson.heldOut].map(({ input, output }, i) => {
+    const prepared = prepare(input)
+    if (trace && i < trace.training.length)
+      check(same(prepared.steps, trace.training[i]!.steps), 'TASK_TRACE')
+    if (relation) check(matchesRelation(relation, input, output), 'TASK_RELATION')
+    return { prepared, output }
+  })
   const proofs: Trial[][] = []
   const stored =
     expected &&
@@ -175,7 +240,10 @@ export async function learnDesktopTask(
     const pair: Trial[] = []
     for (let j = 0; j < 2; j++) {
       let proof: Trial
-      if (stored) {
+      const observation = found?.winner.trials[i]
+      if (!j && observation) {
+        proof = { ...observation, output: hash(output) }
+      } else if (stored) {
         const saved = stored.data?.proofs[i]?.[j]
         check(
           saved &&
@@ -187,24 +255,29 @@ export async function learnDesktopTask(
         proof = saved
       } else {
         const { states, readings } = await replay(prepared)
-        const channels = Object.keys(readings)
-          .filter((k) => readings[k] === output)
-          .sort()
-        check(channels.length, 'TASK_OUTPUT')
-        proof = { states, matches: channels, output: hash(output) }
+        const matches = channels(readings, output)
+        check(matches.length, 'TASK_OUTPUT')
+        proof = { states, matches, output: hash(output) }
       }
       check(!j || same(pair[0], proof), 'TASK_REPEAT')
       pair.push(proof)
     }
     proofs.push(pair)
-    const channels = pair[0]!.matches
-    if (!i) matches = channels
-    else matches = matches.filter((k) => channels.includes(k))
+    const observed = pair[0]!.matches
+    if (!i) matches = observed
+    else matches = matches.filter((k) => observed.includes(k))
     check(matches.length, 'TASK_OUTPUT')
   }
   const channel = matches[0]!
   const identity = {
-    task: { name, plan, channel, verification: relation ? { relation } : { repeat: true }, proofs },
+    task: {
+      name,
+      plan,
+      channel,
+      ...(found ? { search: found.search } : {}),
+      verification: relation ? { relation } : { repeat: true },
+      proofs,
+    },
   }
   if (expected) check(same(expected.task, identity.task), 'TASK_PROOF')
   else {
@@ -248,6 +321,7 @@ export async function learnDesktopTask(
     busy = true
     try {
       if (!prepared) return result(await b.read())
+      if (expected && !last) check(stamp(await b.read()) === initial, 'TASK_RESET')
       last = undefined
       // Two matching runs can both be wrong after a software change. Recheck
       // a known answer once on the first authorized write of a new session.

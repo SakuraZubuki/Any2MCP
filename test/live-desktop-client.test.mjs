@@ -462,3 +462,57 @@ test('an invalid numeric continuation never reaches the app, and a second displa
     )
   }
 })
+
+test('a repeated learned task reads the current result without applying the same edit twice', async (t) => {
+  const tool = 'desktop_task_label'
+  const task = (value) => ({ tool, input: { value } })
+  const state = (text) => ({
+    title: 'Example',
+    text,
+    controls: [
+      { kind: 'result', label: 'Output', value: text },
+      { kind: 'operation', label: 'Label', tool },
+    ],
+  })
+  let current = ''
+  const f = await fixture(
+    t,
+    [reader(), setter(tool)],
+    (name, input) => {
+      if (name === 'desktop_read') return state(current)
+      current = 'item ' + input.value
+      return { ...state(current), applied: true, verification: 'repeat' }
+    },
+    [task('A'), task('A'), task('B'), answer],
+  )
+  const result = await f.run('Use the label task once for A and once for B.')
+  assert.deepEqual(
+    result.steps.map((s) => s.output.text),
+    ['item A', 'item B'],
+  )
+  assert.equal(result.skippedTaskRepeats, 1)
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ['desktop_read', tool, 'desktop_read', tool],
+  )
+})
+
+test('a duplicate task stops if the independent application result has changed', async (t) => {
+  const tool = 'desktop_task_format'
+  const task = { tool, input: { value: 'Lake' } }
+  const controls = [{ kind: 'operation', label: 'Format', tool }]
+  const f = await fixture(
+    t,
+    [reader(), setter(tool)],
+    (name) =>
+      name === tool
+        ? { ...view('Editor', controls), text: 'LAKE', verification: 'repeat', applied: true }
+        : { ...view('Editor', controls), text: 'changed' },
+    [task, task, answer],
+  )
+  await assert.rejects(f.run('Format Lake.'), /LIVE_AGENT_TASK_CHANGED/)
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ['desktop_read', tool, 'desktop_read'],
+  )
+})

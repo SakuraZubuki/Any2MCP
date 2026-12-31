@@ -20,7 +20,7 @@ npm run verify
 | [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
 | [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
 
-[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。以下命令额外验证 Gcolor3 的数值框和颜色回读。
+[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。自动搜索另测 MATE 的干扰键、Pluma 的菜单组合、Gcolor3 的乱序字段与 Gucharmap 的字号调整。再用 Geany 验证模型思考期间窗口处于空闲状态、实际操作时从新实例开始的情形。Gcolor3、Gucharmap 和 Geany 的这三项测试需要含字符映射表的 `forms` 镜像。
 
 ```sh
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile

@@ -27,6 +27,7 @@ const command = new Command()
   .option('--learn-text', '配合 --menu 从空白编辑器和所选菜单命令学习文本变换')
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
   .option('--learn-task <json>', '从 JSON 示范和留出样本学习桌面任务，按需用 --menu 展开菜单')
+  .option('--discover-task <json>', '只提供输入和期望结果，自动组合获准控件来探索桌面任务')
   .option('--headless', '在后台操作网页')
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
@@ -44,9 +45,12 @@ const {
   learnText,
   discoverText,
   learnTask,
+  discoverTask,
 } = command.opts()
 const textFlag = learnText ? '--learn-text' : discoverText ? '--discover-text' : undefined
-const task = learnTask !== undefined
+const taskFile = discoverTask ?? learnTask
+const taskFlag = discoverTask !== undefined ? '--discover-task' : '--learn-task'
+const task = taskFile !== undefined
 const windowOnly = window || menus || menu.length > 0 || task
 const linuxPath = /^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/
 const unique = (names) => new Set(names.map((s) => s.normalize('NFC'))).size === names.length
@@ -158,8 +162,13 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
   )
   let instruction = '输入允许 AI 使用的控件编号'
   if (task) {
-    console.log('任务示范文件', pretty(learnTask))
-    console.log('只选示范用到的控件，每个选一次。按示范中的步骤执行，成功后仅开放任务和读取工具。')
+    console.log('任务示范文件', pretty(taskFile))
+    console.log(
+      discoverTask
+        ? '本次示范只有输入和期望结果。请选择允许反复组合试验的控件，顺序不限。'
+        : '只选示范用到的控件，每个选一次。按示范中的步骤执行。',
+    )
+    console.log('成功后仅开放任务和读取工具。')
     instruction = '输入 1 至 16 个不重复的编号，支持 press、menu、text、multiline 和 range'
   } else if (textFlag) {
     if (discoverText) {
@@ -213,7 +222,16 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
     if (task) {
       console.log('请仅使用非敏感的合成数据。示范和留出样本会以明文保存在服务目录。')
-      console.log('训练示范和留出验证都会执行两轮。每次试验和后续任务调用都使用新的应用进程。')
+      if (discoverTask) {
+        console.log('程序会反复重组所有选中控件，可能把任意输入参数填入任意选中字段。')
+        console.log(
+          '请确认每个控件都允许反复试验且没有外部副作用。留出样本仅在搜索结束后用于验证。',
+        )
+      }
+      console.log(
+        (discoverTask ? '' : '训练示范和留出验证都会执行两轮。') +
+          '每次试验和后续任务调用都使用新的应用进程。',
+      )
     } else if (discoverText)
       console.log(
         '将用合成样本自动探索，重新组合所选动作，可能重复调用。请仅授权无外部影响的临时新实例。',
@@ -231,7 +249,7 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL') return
     scope.push('--confirm-trials')
     if (textFlag) scope.push(textFlag)
-    if (task) scope.push('--learn-task', learnTask)
+    if (task) scope.push(taskFlag, taskFile)
   }
   return scope
 }
@@ -239,8 +257,10 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
 async function run() {
   const input = command.args[0]
   if (learnText && discoverText) throw Error('--learn-text 与 --discover-text 不能同时使用。')
-  if (task && textFlag) throw Error('--learn-task 不能与 ' + textFlag + ' 同时使用。')
-  if (task && !learnTask.trim()) throw Error('--learn-task 需要指定 JSON 示范文件。')
+  if (learnTask !== undefined && discoverTask !== undefined)
+    throw Error('--learn-task 与 --discover-task 不能同时使用。')
+  if (task && textFlag) throw Error(taskFlag + ' 不能与 ' + textFlag + ' 同时使用。')
+  if (task && !taskFile.trim()) throw Error(taskFlag + ' 需要指定 JSON 示范文件。')
   if (textFlag && !menu.length) throw Error(textFlag + ' 需要先用 --menu 指定桌面应用菜单。')
   const container = linuxImage !== undefined
   if (container) {
@@ -262,7 +282,7 @@ async function run() {
   if (desktop && (page.length || asset.length || headless))
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
   if (!desktop && windowOnly)
-    throw Error('--window、--menus、--menu 和 --learn-task 仅适用于桌面应用。')
+    throw Error('--window、--menus、--menu、--learn-task 和 --discover-task 仅适用于桌面应用。')
   if (menus && menu.length) throw Error('--menus 与 --menu 不能同时使用。')
   if (
     menu.length > 6 ||
@@ -347,8 +367,23 @@ async function run() {
   }
   console.log('本机 MCP 配置', join(dir, 'mcp.json'))
   console.log('可用工具', report.actions.join(' · '))
-  if (task && report.identity.task)
+  if (task && report.identity.task) {
+    const { search, plan, verification } = report.identity.task
+    if (search) {
+      const labels = new Map(report.identity.candidates.map((c) => [c.name, c.title]))
+      const path = plan.steps.map((step) =>
+        step.kind === 'keys'
+          ? '数字键输入 ' + step.input
+          : (step.kind === 'value' ? step.input + ' → ' : '') +
+            pretty(labels.get(step.tool) ?? step.tool),
+      )
+      console.log('从', search.attempts.length, '种实测方案中选出', path.join(' · '))
+      console.log(
+        verification.relation ? '每次核算整数结果。' : '每次执行两遍，结果一致仍可能有误。',
+      )
+    }
     console.log('UTF-8 结果资源', pretty('live://session/export/txt'))
+  }
   if (textFlag) {
     const { textOperation, textOperations = [] } = report.identity
     const operations = learnText && textOperation ? [textOperation] : textOperations

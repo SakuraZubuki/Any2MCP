@@ -10,6 +10,7 @@ import { z } from 'zod'
 import {
   desktopSource,
   desktopLesson,
+  taskExamples,
   jsonFile,
   desktopMenus,
   desktopSelection,
@@ -30,6 +31,7 @@ type Options = {
   approveVisible?: string
   confirmTrials?: boolean
   learnTask?: string
+  discoverTask?: string
   learnText?: boolean
   discoverText?: boolean
   only?: string[]
@@ -122,9 +124,11 @@ export async function getDesktopSource(target: string, options: Options) {
         selected.length <= 7),
     'TEXT_SCOPE',
   )
+  const taskFile = options.discoverTask ?? options.learnTask
   ensureDesktop(
-    options.learnTask === undefined ||
-      (options.confirmTrials &&
+    taskFile === undefined ||
+      ((options.discoverTask === undefined || options.learnTask === undefined) &&
+        options.confirmTrials &&
         whole &&
         selected.length &&
         selected.length <= 16 &&
@@ -133,9 +137,11 @@ export async function getDesktopSource(target: string, options: Options) {
     'TASK_SCOPE',
   )
   const task =
-    options.learnTask === undefined
+    taskFile === undefined
       ? undefined
-      : desktopLesson.parse(await jsonFile(options.learnTask))
+      : options.discoverTask !== undefined
+        ? { ...taskExamples.parse(await jsonFile(taskFile)), discover: true as const }
+        : desktopLesson.parse(await jsonFile(taskFile))
   const linux = options.linuxImage !== undefined || process.platform === 'linux'
   if (linux) {
     ensureDesktop(!labels.length, 'SCOPE')
@@ -152,7 +158,12 @@ export async function getDesktopSource(target: string, options: Options) {
     controls: labels.slice().sort(),
     ...(whole ? { approval: options.approveVisible } : {}),
     ...(selected.length
-      ? { selected: options.discoverText ? [...selected].sort() : selected }
+      ? {
+          selected:
+            options.discoverText || options.discoverTask !== undefined
+              ? [...selected].sort()
+              : selected,
+        }
       : {}),
     ...(options.menus || menus.length ? { menus } : {}),
     trials: !!options.confirmTrials,
