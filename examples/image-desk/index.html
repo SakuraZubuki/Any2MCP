@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>图像测量 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --ink: #152c34;
+      --steel: #53666b;
+      --teal: #006960;
+      --mint: #d9f4e7;
+      --line: #d9e2df;
+      --sub: #eff5f2;
+      --paper: #fff;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+      margin: 0;
+      background: #f1f4f0;
+      color: var(--ink);
+    }
+    main {
+      width: min(1140px, 94vw);
+      margin: auto;
+      padding-bottom: 32px;
+    }
+    header,
+    .bar,
+    .intro,
+    .row,
+    .pair,
+    .foot,
+    .select {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      justify-content: space-between;
+    }
+    header {
+      padding: 19px 2px;
+      border-bottom: 1px solid #cbd6d1;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 750;
+      font-size: 17px;
+      letter-spacing: -0.3px;
+    }
+    .logo {
+      display: inline-grid;
+      width: 30px;
+      height: 30px;
+      grid-template: 1fr 1fr / 1fr 1fr;
+      gap: 3px;
+      transform: rotate(-9deg);
+    }
+    .logo i {
+      background: var(--teal);
+      border-radius: 2px;
+    }
+    .logo i:last-child {
+      background: #e6a034;
+      transform: translate(2px, 2px);
+    }
+    .brand span {
+      color: var(--steel);
+      font-weight: 500;
+      font-size: 14px;
+      border-left: 1px solid #bccac6;
+      padding-left: 12px;
+      margin-left: 4px;
+    }
+    .off {
+      color: var(--teal);
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .off:before {
+      content: '';
+      display: inline-block;
+      border: 4px solid #19876a;
+      border-radius: 50%;
+      margin-right: 7px;
+    }
+    .intro {
+      margin: 24px 0;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3vw, 34px);
+      line-height: 1.25;
+      letter-spacing: -0.6px;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.25px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p,
+    small {
+      color: var(--steel);
+    }
+    small {
+      font-size: 13px;
+    }
+    code,
+    .num {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
+      align-items: start;
+      gap: 20px;
+    }
+    section,
+    aside {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 22px;
+      min-width: 0;
+      box-shadow: 0 3px 6px #253c3510;
+    }
+    .rail {
+      display: grid;
+      gap: 16px;
+      min-width: 0;
+    }
+    .bar {
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    .tag {
+      display: inline-block;
+      border-radius: 6px;
+      background: var(--mint);
+      color: var(--teal);
+      font-size: 13px;
+      padding: 3px 9px;
+      font-weight: 600;
+    }
+    button,
+    input,
+    select {
+      min-width: 0;
+      font: inherit;
+      color: inherit;
+      border: 1px solid #bbc9c7;
+      background: white;
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    button,
+    select,
+    input[type='checkbox'],
+    label[for='agree'] {
+      cursor: pointer;
+    }
+    button {
+      font-weight: 650;
+      color: var(--teal);
+      border: 1px solid #a6c9c3;
+      padding: 8px 14px;
+    }
+    button:hover:not(:disabled) {
+      background: var(--sub);
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    button.primary {
+      background: var(--teal);
+      color: white;
+      padding: 12px 18px;
+      border: none;
+      min-width: 165px;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #004d47;
+    }
+    :focus-visible {
+      outline: 3px solid #e4a033;
+      outline-offset: 2px;
+    }
+    #rows {
+      margin-top: 17px;
+    }
+    .row {
+      padding: 13px 0;
+      border-top: 1px solid var(--line);
+      justify-content: flex-start;
+    }
+    .preview {
+      width: 25%;
+      height: 66px;
+      object-fit: contain;
+      background: var(--sub);
+      border-radius: 7px;
+      padding: 6px;
+    }
+    .cell {
+      flex: auto;
+      min-width: 0;
+    }
+    .cell select {
+      font: 600 14px var(--mono);
+      width: 100%;
+      max-width: 240px;
+      padding: 6px;
+      border-color: var(--line);
+    }
+    .cell small {
+      display: block;
+      margin: 4px 0 0 5px;
+    }
+    .role {
+      font-size: 13px;
+      color: var(--steel);
+      flex: none;
+      min-width: 40px;
+      text-align: center;
+    }
+    .role.test {
+      background: #ffedcb;
+      color: #7e4608;
+      border-radius: 6px;
+      padding: 3px 6px;
+    }
+    .answer {
+      display: block;
+      font: 600 18px var(--mono);
+      width: 24%;
+      text-align: right;
+      padding: 12px 10px;
+    }
+    .answer::placeholder {
+      font:
+        400 14px system-ui,
+        sans-serif;
+      color: var(--steel);
+    }
+    .controls {
+      border-top: 1px solid var(--line);
+      padding: 14px 0;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .controls button {
+      padding: 6px 12px;
+      font-size: 14px;
+    }
+    .agree {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 12px;
+      background: var(--sub);
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    #agree {
+      flex: none;
+      accent-color: var(--teal);
+      width: 18px;
+      height: 18px;
+      margin: 2px 0;
+    }
+    .foot {
+      margin-top: 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .status {
+      overflow-wrap: anywhere;
+      flex: 1 1 175px;
+      min-width: 0;
+      font-size: 14px;
+    }
+    .error {
+      color: #a73520;
+      font-weight: 600;
+    }
+    #gallery {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 15px 0;
+      max-height: 325px;
+      overflow: auto;
+      padding: 3px;
+    }
+    #gallery button {
+      background: #f5f7f6;
+      padding: 7px 4px 5px;
+      border-color: transparent;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 5px;
+      align-items: center;
+    }
+    #gallery button[aria-pressed='true'] {
+      background: #e2f5ed;
+      border-color: var(--teal);
+      box-shadow: 0 0 0 1px var(--teal);
+    }
+    #gallery img {
+      width: 100%;
+      height: 40px;
+      object-fit: contain;
+    }
+    #gallery code {
+      font-weight: 500;
+      font-size: 12px;
+      color: var(--ink);
+      max-width: 100%;
+    }
+    .reference {
+      padding: 15px;
+      background: #173c42;
+      color: white;
+      border-radius: 11px;
+    }
+    .reference .bar {
+      margin-bottom: 9px;
+    }
+    .reference small {
+      color: #c2dad6;
+    }
+    .pair {
+      justify-content: flex-start;
+      align-items: stretch;
+      gap: 0;
+    }
+    .pair div {
+      display: grid;
+      padding-right: 15px;
+      min-width: 0;
+      flex: 1;
+    }
+    .pair div:last-child {
+      border-left: 1px solid #598388;
+      padding: 0 0 0 15px;
+    }
+    .pair strong {
+      color: #fff3ca;
+      font: 600 clamp(18px, 1.8vw, 23px)/1.6 var(--mono);
+      overflow-wrap: anywhere;
+    }
+    .note {
+      font-size: 14px;
+      margin-top: 9px;
+    }
+    #readers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 12px 0;
+    }
+    #readers code {
+      font-size: 13px;
+      background: var(--sub);
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    details {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--steel);
+    }
+    summary {
+      cursor: pointer;
+    }
+    details code {
+      display: block;
+      padding-top: 7px;
+    }
+    #trial {
+      margin-top: 24px;
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--sub);
+    }
+    .select {
+      align-items: stretch;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .select select {
+      flex: 1 1 115px;
+      font-family: var(--mono);
+    }
+    #large {
+      display: block;
+      width: 100%;
+      height: 135px;
+      object-fit: contain;
+      margin: 14px auto;
+    }
+    #output {
+      color: var(--teal);
+      font: 650 clamp(26px, 3.5vw, 42px)/1.3 var(--mono);
+      overflow-wrap: anywhere;
+    }
+    #answer {
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      margin-top: 12px;
+    }
+    #saved {
+      margin: 16px 0 0;
+      font-size: 14px;
+    }
+    #formula {
+      font-weight: 700;
+      font-size: 18px;
+      color: var(--teal);
+      margin: 18px 0 5px;
+    }
+    @media (max-width: 980px) {
+      .grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        gap: 12px;
+      }
+      section,
+      aside {
+        padding: 16px;
+      }
+      .row {
+        gap: 8px;
+      }
+      .preview {
+        width: 22%;
+      }
+      .cell small {
+        font-size: 12px;
+      }
+      .pair strong {
+        font-size: 17px;
+      }
+      #gallery {
+        gap: 6px;
+      }
+    }
+    @media (max-width: 820px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .preview {
+        width: 27%;
+      }
+      #gallery img {
+        height: 52px;
+      }
+    }
+    @media (max-width: 560px) {
+      .row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .preview,
+      .answer {
+        width: 100%;
+      }
+      .role {
+        text-align: left;
+        width: max-content;
+      }
+      .brand span {
+        display: none;
+      }
+      .foot button,
+      .select button {
+        width: 100%;
+      }
+      .pair strong {
+        font-size: 16px;
+      }
+      .pair div {
+        padding-right: 5px;
+      }
+      .pair div:last-child {
+        padding-left: 7px;
+      }
+      #gallery {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      #gallery img {
+        height: 35px;
+      }
+      .intro {
+        margin: 18px 0;
+      }
+      .bar {
+        gap: 6px;
+      }
+      section,
+      aside {
+        padding: 12px;
+      }
+      .reference {
+        padding: 12px;
+      }
+      .note {
+        font-size: 13px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          Any2MCP <span>图像实验室</span>
+        </div>
+        <div class="off">本机离线运行</div>
+      </header>
+      <div class="intro">
+        <div>
+          <h1>教 MCP 测量图片</h1>
+          <p>每张图填一个数。系统会推断你需要的是宽度、高度，还是像素总数。</p>
+        </div>
+      </div>
+      <div class="grid">
+        <section id="lesson">
+          <div class="bar">
+            <h2>写下示范答案</h2>
+            <span class="tag" id="count"></span>
+          </div>
+          <p class="note">选一种量法，每行都用它。看原图尺寸或点图库查数值，最后一张只用来验收。</p>
+          <div id="rows"></div>
+          <div class="controls">
+            <button id="add">＋ 添加示范</button><button id="remove">移除末行</button>
+          </div>
+          <div class="agree">
+            <input type="checkbox" id="agree" /><label for="agree" id="grant"></label>
+          </div>
+          <div class="foot">
+            <div role="status" class="status" id="status">填好每行后，请确认读取范围。</div>
+            <button id="learn" class="primary" disabled>推断并生成工具 →</button>
+          </div>
+        </section>
+        <section id="ready" hidden>
+          <div class="bar">
+            <h2>换一张图片试试</h2>
+            <span class="tag" id="verified"></span>
+          </div>
+          <p id="formula"></p>
+          <p id="explain"></p>
+          <div id="trial">
+            <label for="target">试算图片</label>
+            <div class="select">
+              <select id="target"></select
+              ><button class="primary" id="run">调用 measure →</button>
+            </div>
+            <img id="large" alt="所选原图缩略图" />
+            <div id="runStatus" role="status" class="status"></div>
+            <div id="answer" hidden>
+              <div class="bar">
+                <div>
+                  <small id="unit"></small>
+                  <div id="output"></div>
+                </div>
+                <span id="proof" class="tag"></span>
+              </div>
+              <code id="reply"></code>
+            </div>
+          </div>
+          <p id="saved">
+            已保存
+            <code>bundle/mcp.json</code
+            >。在本机客户端载入该文件可重新启动服务，请保留图片、清单和工具目录。
+          </p>
+          <details>
+            <summary>查看工具版本摘要</summary>
+            <code id="pin"></code>
+          </details>
+        </section>
+        <div class="rail">
+          <aside>
+            <div class="bar">
+              <h2>已选图库</h2>
+              <span class="tag" id="total"></span>
+            </div>
+            <div id="gallery"></div>
+            <div class="reference">
+              <div class="bar"><code id="picked"></code><small>原图参考值</small></div>
+              <div class="pair">
+                <div><small>宽 × 高</small><strong id="size"></strong></div>
+                <div><small>像素总数</small><strong id="pixels"></strong></div>
+              </div>
+            </div>
+            <p class="note">点缩略图查看原始尺寸。尺寸来自 PNG 文件头，图中内容不参与推断。</p>
+          </aside>
+          <aside>
+            <h3>只读权限</h3>
+            <div id="readers"></div>
+            <p class="note" id="scope"></p>
+            <details>
+              <summary>查看图片集合摘要</summary>
+              <code id="digest"></code>
+            </details>
+          </aside>
+        </div>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const element = (tag, text, className) => {
+        const node = document.createElement(tag)
+        if (text != null) node.textContent = text
+        if (className) node.className = className
+        return node
+      }
+      const statusText = (id, text, error = false) => {
+        $(id).textContent = text
+        $(id).classList.toggle('error', error)
+      }
+      window.init = ({ images, readers, sourceDigest, synthetic }) => {
+        const library = new Map(images.map((item) => [item.id, item]))
+        const selected = new Map()
+        let busy = false,
+          ready = false,
+          used = [],
+          field
+        const rows = () => Array.from($('rows').children)
+        const choices = (select, image) => {
+          for (const entry of images) select.add(new Option(entry.id, entry.id))
+          select.value = image
+        }
+        const pick = (id) => {
+          const item = library.get(id)
+          for (const [key, button] of selected)
+            button.setAttribute('aria-pressed', String(key === id))
+          $('picked').textContent = id
+          $('size').textContent = item.width + ' × ' + item.height
+          $('pixels').textContent = String(item.width * item.height)
+        }
+        const query = (id) => {
+          if (busy) return
+          pick(id)
+          if (!ready) return
+          $('target').value = id
+          $('answer').hidden = true
+          $('output').textContent = $('reply').textContent = ''
+          $('large').src = library.get(id).url
+          statusText(
+            'runStatus',
+            used.includes(id)
+              ? '这张图已用于示范或验收，可再次核对。'
+              : '这张图没有参与学习和验收。',
+          )
+        }
+        $('digest').textContent = sourceDigest
+        $('total').textContent = images.length + ' 张' + (synthetic ? ' · 合成样例' : ' · 自选图片')
+        for (const item of images) {
+          const b = element('button')
+          const img = element('img')
+          img.alt = ''
+          img.src = item.url
+          b.append(img, element('code', item.id))
+          b.onclick = () => query(item.id)
+          $('gallery').append(b)
+          selected.set(item.id, b)
+        }
+        for (const reader of readers) $('readers').append(element('code', reader))
+        $('scope').textContent =
+          '只允许按清单编号读取尺寸。' +
+          (readers.length > 1
+            ? readers.length + ' 个本机工具必须给出相同尺寸。'
+            : '当前只使用一个本机工具。') +
+          '图片有变化时停止调用。'
+        $('grant').textContent =
+          '同意用 ' +
+          readers.join('、') +
+          ' 测量这 ' +
+          images.length +
+          ' 张图片，验证示范并生成本机只读工具。'
+        const update = () => {
+          const entries = rows()
+          const ids = entries.map((r) => r.querySelector('select').value)
+          $('count').textContent = entries.length - 1 + ' 组学习 · 1 组验收'
+          $('add').disabled = busy || entries.length >= Math.min(12, images.length)
+          $('remove').disabled = busy || entries.length <= 3
+          $('agree').disabled = busy
+          entries.forEach((r, i) => {
+            const test = i === entries.length - 1
+            r.querySelector('.role').textContent = test ? '验收' : '示范 ' + (i + 1)
+            r.querySelector('.role').classList.toggle('test', test)
+            const select = r.querySelector('select')
+            for (const option of select.options)
+              option.disabled = ids.includes(option.value) && select.value !== option.value
+            r.querySelector('input').disabled = select.disabled = busy
+          })
+          const valid = entries.every((r) => /^[1-9]\d{0,14}$/.test(r.querySelector('input').value))
+          $('learn').disabled = busy || !$('agree').checked || !valid
+          if (!busy)
+            statusText(
+              'status',
+              !valid
+                ? '每行填写一个正整数。'
+                : !$('agree').checked
+                  ? '请确认允许的图片和读取工具。'
+                  : '将单独核对最后一行。',
+            )
+        }
+        const add = () => {
+          const entries = rows()
+          const first = images.find((v) =>
+            entries.every((r) => r.querySelector('select').value !== v.id),
+          )
+          if (!first || entries.length >= 12) return
+          const r = element('div', null, 'row')
+          const preview = element('img', null, 'preview')
+          preview.alt = ''
+          const cell = element('div', null, 'cell')
+          const select = element('select')
+          select.setAttribute('aria-label', '第 ' + (entries.length + 1) + ' 张图')
+          choices(select, first.id)
+          const size = element('small', null, 'num')
+          const input = element('input', null, 'answer')
+          input.maxLength = 15
+          input.inputMode = 'numeric'
+          input.autocomplete = 'off'
+          input.placeholder = '填数值'
+          function show() {
+            const item = library.get(select.value)
+            preview.src = item.url
+            size.textContent = item.width + ' × ' + item.height + ' px'
+            input.setAttribute('aria-label', item.id + ' 的答案')
+            input.value = ''
+          }
+          select.onchange = () => {
+            show()
+            pick(select.value)
+            update()
+          }
+          input.oninput = update
+          input.onfocus = () => pick(select.value)
+          show()
+          cell.append(select, size)
+          r.append(preview, cell, element('span', null, 'role'), input)
+          $('rows').append(r)
+          update()
+        }
+        for (let n = 0; n < (images.length >= 5 ? 4 : 3); n++) add()
+        pick(images[0].id)
+        $('add').onclick = add
+        $('remove').onclick = () => {
+          if (rows().length > 3) $('rows').lastChild.remove()
+          update()
+        }
+        $('agree').onchange = update
+        $('learn').onclick = async () => {
+          if (busy || ready) return
+          busy = true
+          update()
+          statusText('status', '正在核对集合、测量示范并单独验收…')
+          const examples = rows().map((r) => ({
+            input: { image: r.querySelector('select').value },
+            output: { amount: r.querySelector('input').value },
+          }))
+          const result = await window.train({ approved: $('agree').checked, examples })
+          busy = false
+          if (result.error) {
+            update()
+            statusText('status', result.error, true)
+            return
+          }
+          used = examples.map((e) => e.input.image)
+          field = result.field
+          $('verified').textContent = result.training + ' 组学习 · 1 组验收通过'
+          const labels = { width: '图片宽度', height: '图片高度', pixels: '像素总数' }
+          $('formula').textContent = 'measure 学会了读取' + labels[field]
+          $('explain').textContent =
+            '传入已授权的图片编号 image，返回 amount 字符串。' +
+            (field === 'pixels' ? '像素总数等于原图宽度乘以高度。' : '单位为像素。')
+          $('unit').textContent = labels[field] + (field === 'pixels' ? '' : ' · px')
+          $('pin').textContent = result.pin
+          const target = images.find((v) => !used.includes(v.id)) || images[0]
+          choices($('target'), target.id)
+          ready = true
+          query(target.id)
+          $('lesson').hidden = true
+          $('ready').hidden = false
+          window.scrollTo(0, 0)
+        }
+        $('target').onchange = () => query($('target').value)
+        $('run').onclick = async () => {
+          if (busy || !ready) return
+          const image = $('target').value
+          query(image)
+          busy = $('run').disabled = $('target').disabled = true
+          statusText('runStatus', '正在启动本机 MCP 并重新读取图片…')
+          const result = await window.ask({ image })
+          busy = $('run').disabled = $('target').disabled = false
+          if (result.error) {
+            statusText('runStatus', result.error, true)
+            return
+          }
+          statusText('runStatus', image + (used.includes(image) ? ' · 重复核对' : ' · 新图片'))
+          $('output').textContent = result.amount
+          $('proof').textContent = '与原图核对一致'
+          $('reply').textContent = JSON.stringify(result)
+          $('answer').hidden = false
+        }
+      }
+    </script>
+  </body>
+</html>

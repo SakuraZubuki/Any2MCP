@@ -21,6 +21,8 @@ import { discoverCalc } from './calc/index.js'
 import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
+import { snapshot as imageCollection } from './raster/collection.js'
+import { discoverReaders, learnImage } from './raster/index.js'
 import { learnWasm } from './wasm/index.js'
 import { importRpc } from './rpc/index.js'
 import { learnDataset, learnDatasetExamples } from './dataset/index.js'
@@ -59,6 +61,7 @@ import { discoverPacks } from './toolpacks/index.js'
 import { discoverDesktop } from './desktop/index.js'
 import {
   learned,
+  capability,
   loadTools,
   saveTool,
   fromLocalTool,
@@ -127,6 +130,13 @@ const runtime = (name: string) =>
       add,
       [],
     )
+    .option(
+      '--allow-images <file>',
+      'approve one reviewed PNG collection manifest (repeatable)',
+      add,
+      [],
+    )
+    .option('--allow-reader <name>', 'approve one native image reader (repeatable)', add, [])
     .option('--allow-wasm <file>', 'approve one reviewed pure numeric module (repeatable)', add, [])
     .option('--allow-dataset <file>', 'grant one reviewed data snapshot (repeatable)', add, [])
     .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
@@ -325,6 +335,82 @@ cmd('learn-filter <profile>')
     const { program, candidates, training, heldOut, selected } = spec.contract
     console.log(
       JSON.stringify({ file: saved, program, candidates, training, heldOut, selected }, null, 2),
+    )
+  })
+program
+  .command('review-images <file>')
+  .description(
+    'Validate one local PNG manifest and print a snapshot digest without starting a reader.',
+  )
+  .action(async (file) => {
+    const { sourceDigest, items } = await imageCollection(file)
+    let bytes = 0
+    for (const image of items.values()) bytes += image.bytes.length
+    console.log(
+      JSON.stringify({ sourceDigest, images: items.size, bytes, authorization: 'none' }, null, 2),
+    )
+  })
+program
+  .command('discover-readers')
+  .description('Measure selected local readers on a built-in PNG, without a user collection.')
+  .requiredOption('--reader <name>', 'magick, exiftool, sips or tesseract (repeatable)', add, [])
+  .requiredOption('--confirm-images', 'start the selected trusted local readers')
+  .action(async (o) => console.log(JSON.stringify(await discoverReaders(o.reader), null, 2)))
+cmd('learn-image <file>')
+  .description('Infer PNG measurements or printed text from a reviewed local collection.')
+  .requiredOption('--name <name>')
+  .requiredOption('--examples <file>')
+  .requiredOption('--reader <name>', 'magick, exiftool, sips or tesseract (repeatable)', add, [])
+  .requiredOption('--confirm-images', 'approve this collection and these local programs')
+  .option('--expect-images <digest>', 'require the snapshot reviewed in the preview')
+  .option('--previous <file>', 'revalidate a reviewed raster manifest in a new directory')
+  .option('--pin <digest>', 'expect this previous tool fingerprint')
+  .action(async (file, o) => {
+    await ensureVacant(o.tools, o.name)
+    if ((o.previous === undefined) !== (o.pin === undefined)) throw new Error('RASTER_PIN')
+    const previous =
+      o.previous === undefined ? undefined : capability.parse(await reviewedExamples(o.previous))
+    if (
+      previous &&
+      (previous.evidence.fingerprint !== o.pin || previous.contract.provider !== 'raster')
+    )
+      throw new Error('RASTER_PIN')
+    const old = previous?.contract.provider === 'raster' ? previous.contract : undefined
+    const { name, contract } = await learnImage(
+      file,
+      o.name,
+      await reviewedExamples(o.examples),
+      o.reader,
+      o.expectImages,
+      old,
+    )
+    const tool = learned({ name, origin: 'file:raster', path: '/' + name, contract })
+    const saved = await saveTool(o.tools, tool)
+    const { fields, engines, training, heldOut, sourceDigest } = contract
+    console.log(
+      JSON.stringify(
+        {
+          file: saved,
+          name,
+          readers: engines.map((e) => e.reader),
+          fields,
+          training,
+          heldOut,
+          sourceDigest,
+          fingerprint: tool.evidence.fingerprint,
+          authorization: 'none',
+          ...(old
+            ? {
+                previous: o.pin,
+                changedSource: old.sourceDigest !== sourceDigest,
+                changedReaders: JSON.stringify(old.engines) !== JSON.stringify(engines),
+                added: contract.members.length - old.members.length,
+              }
+            : {}),
+        },
+        null,
+        2,
+      ),
     )
   })
 cmd('learn-wasm <file>')
@@ -864,7 +950,12 @@ runtime('config')
   .action(async (o) => {
     const instance = await runtimeFor(o.tools, o)
     await instance.server.close().finally(instance.stop)
-    const options = 'pin' in instance ? { ...o, pin: instance.pin } : o
+    const options =
+      'pin' in instance
+        ? { ...o, pin: instance.pin }
+        : 'revision' in instance
+          ? { ...o, pin: instance.revision }
+          : o
     console.log(
       JSON.stringify(
         { mcpServers: { any2mcp: transportOptions(resolve(o.tools), options) } },

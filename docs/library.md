@@ -30,6 +30,23 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
+## 在 170 项操作中加入图片工具
+
+```sh
+npm run library -- --out .any2mcp/images-library --with-lsp --with-office --with-units --with-calc --with-images
+```
+
+`--with-images` 使用[四个本机读取器](raster-engine.md)和八张合成标签，先从三张示范[学习](../examples/library/images.mjs)宽、高、像素数与纸面编号，再导出 `measure` 和 `read_mark`。此开关需要 macOS 的 sips、ImageMagick 7、ExifTool 与 Tesseract 英文模型。其余可选开关可独立省略。
+
+本机完整目录包含 11 类、170 项。测量配置只有三个尺寸读取器，识别配置只给 Tesseract，两者使用同一份图片清单。其他 168 项没有图集权限。每项均通过各自的配置实际调用。复现窗口验收时用独立核对过的目录摘要替换下面的占位符。去掉 `--check` 可手动试用。
+
+```sh
+npm run try-library -- --library .any2mcp/images-library --pin 目录摘要 \
+  --with-lsp --with-office --with-units --with-calc --with-images --check
+```
+
+对照没有图片工具的 168 项目录，运费流程的候选输入过滤次数从 264 增至 270，实际调用仍为 470 次。两个目录选中的工具、计划、任务指纹及 12 份新包裹的运费相同。授予的图片能力没有传给运费服务。
+
 ## 从 168 项操作中自动选择
 
 ```sh

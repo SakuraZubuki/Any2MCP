@@ -1,4 +1,6 @@
 {
+  "measure": "测量图片宽度、高度与像素总数。可选 label1 至 label8",
+  "read_mark": "读取合成图片中的单行编号。可选 label1 至 label8，请核对原图",
   "calc_abs": "取绝对值",
   "calc_add": "两数相加",
   "calc_double": "数值加倍",

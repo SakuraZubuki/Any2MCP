@@ -6,6 +6,12 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 图片是输入，识别结果是待检验的观察
+
+[W3C PNG 第三版](https://www.w3.org/TR/png-3/)规定关键数据块的顺序，允许连续的 IDAT 块，也定义了可选元数据。项目仅接收其中一个子集。先校验 CRC 和图像头，再使用 [Node.js zlib](https://nodejs.org/api/zlib.html) 的解压长度上限和实际消耗的压缩字节数，检查图像是否与声明的扫描行长度一致。[格式测试](../test/raster.test.mjs)包含拆分流、截断、尾随数据和过量解压输出。
+
+[Tesseract 的质量指南](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)区分页面分割模式，单行模式适用于单行输入。由此选择固定布局的合成标签，并把[程序探测](raster-engine.md)与[新样本识别](raster.md#未筛选样本实验)分开验收。尺寸可以由三种真实程序及图像头交叉核对，单行识别仍需另一份业务答案。固定程序和模型只能帮助复现错误，不能排除错误。
+
 ### 工具的行为说明与字段使用权限
 
 [MCP 的工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)把工具行为标注列为可选元数据，并要求客户端对不可信服务器的标注保持不信任。[W3C ODRL 信息模型](https://www.w3.org/TR/odrl-model/)展示了如何给规则附加适用条件。这里借鉴“给一项许可附加条件”的思路，不实现 ODRL 解析器。

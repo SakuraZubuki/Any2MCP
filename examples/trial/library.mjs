@@ -12,6 +12,7 @@ import { requireReadOnly } from '../../dist/generate/sources.js'
 import { resolveGrants } from '../../dist/grants.js'
 import { trialCatalog, trialWindow } from './app.mjs'
 import { demoPacks } from '../studio/permissions.mjs'
+import { readers } from '../raster/task.mjs'
 import { example } from '../library/validate.mjs'
 
 export async function openLibrary(directory, policy, options = {}, action) {
@@ -65,6 +66,8 @@ export function demoPolicy(root, pin, opts) {
     allowUnits: !!opts.withUnits,
     allowLsp: opts.withLsp ? ['json', 'css', 'html'] : [],
     allowDataset: [join(root, 'packages.csv')],
+    allowImages: opts.withImages ? [join(root, 'images.json')] : [],
+    allowReader: opts.withImages ? [...readers] : [],
     allowPeer: [fileURLToPath(new URL('../peer/service.mjs', import.meta.url))],
     allowPeerTool: ['delivery_zone', 'freight_cost'],
   }
@@ -96,6 +99,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .description('Try a reviewed examples/library catalog in a local browser.')
     .requiredOption('--library <path>')
     .requiredOption('--pin <digest>')
+    .option('--with-images')
     .option('--with-office')
     .option('--with-calc')
     .option('--with-units')

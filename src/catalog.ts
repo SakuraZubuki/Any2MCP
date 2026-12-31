@@ -16,6 +16,8 @@ export interface Policy {
   allowLsp?: string[]
   allowPeer?: string[]
   allowPeerTool?: string[]
+  allowImages?: string[]
+  allowReader?: string[]
   allowWasm?: string[]
   allowRpc?: string[]
   allowNative?: string[]
@@ -42,6 +44,12 @@ export function access(tool: Capability) {
       return { flag: '--allow-lsp', value: spec.language } as const
     case 'peer':
       return { flag: '--allow-peer-tool', value: tool.name } as const
+    case 'raster':
+      return {
+        flag: '--allow-images',
+        value: 'REVIEWED_IMAGE_COLLECTION',
+        readers: spec.engines.map((e) => e.reader),
+      } as const
     case 'wasm':
       return { flag: '--allow-wasm', value: 'REVIEWED_WASM_FILE' } as const
     case 'rpc':
@@ -94,6 +102,7 @@ export function authorizedTools(
   datasets: ReadonlyMap<string, { sourceDigest: string; format: string }> = new Map(),
   wasm: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   peers: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
+  images: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -118,6 +127,12 @@ export function authorizedTools(
             t.contract.provider === 'peer' &&
             policy.allowPeerTool?.includes(grant.value) &&
             peers.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
+          )
+        case '--allow-images':
+          return (
+            t.contract.provider === 'raster' &&
+            images.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest &&
+            grant.readers.every((r) => policy.allowReader?.includes(r))
           )
         case '--allow-wasm':
           return (
@@ -182,6 +197,9 @@ export function catalog(tools: Capability[], query = '') {
       const args = [
         ...('origin' in grant ? ['--allow-origin', grant.origin] : []),
         ...(grant.flag === '--allow-peer-tool' ? ['--allow-peer', 'REVIEWED_MCP_ENTRY'] : []),
+        ...(grant.flag === '--allow-images'
+          ? grant.readers.flatMap((r) => ['--allow-reader', r])
+          : []),
         grant.flag,
         ...('value' in grant ? [grant.value] : []),
         ...(effect === 'write' ? ['--allow-write', t.name] : []),
@@ -200,6 +218,7 @@ export function catalog(tools: Capability[], query = '') {
         fingerprint: t.evidence.fingerprint,
         ...(c.provider === 'native' ||
         c.provider === 'dataset' ||
+        c.provider === 'raster' ||
         c.provider === 'wasm' ||
         c.provider === 'peer'
           ? { sourceDigest: c.sourceDigest }

@@ -28,6 +28,10 @@ export function example({ provider, name }) {
             : assert.match(r.text, expected),
       ]
     }
+    case 'raster':
+      if (name === 'read_mark') return [{ image: 'label7' }, same({ serial: '8927' })]
+      assert.equal(name, 'measure')
+      return [{ image: 'label5' }, same({ wide: '320', tall: '146', area: '46720' })]
     case 'calc': {
       const [input, expected] = calc[name]
       return [input, same(expected)]
@@ -100,6 +104,15 @@ export async function verifyProfiles(records, read) {
     const cfg = await read('profiles/' + record.file)
     const service = cfg.mcpServers['a2m_' + name]
     const [input, check] = example(record)
+    const permissions = (flag) => service.args.filter((_, i) => service.args[i - 1] === flag)
+    const needed =
+      record.provider !== 'raster'
+        ? []
+        : name === 'read_mark'
+          ? ['tesseract']
+          : ['magick', 'exiftool', 'sips']
+    assert.deepEqual(permissions('--allow-reader'), needed)
+    assert.equal(permissions('--allow-images').length, needed.length ? 1 : 0)
     return using(service, async ({ client, call }) => {
       assert.deepEqual(
         (await client.listTools()).tools.map((t) => t.name),

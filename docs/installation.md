@@ -356,3 +356,35 @@ JS
 成功后查看 `scoped/report.json` 的 `discovery.flow` 与 `discovery.graph`。`--flow-policy` 采用分支发现，未列出的直接连接一律不试算。不要将它与允许所有候选互传的 `--confirm-handoffs` 混淆。两者同时传入时仍会应用策略。策略约束候选之间的字段连接，不隔离获批程序内部行为。策略和操作声明必须各自来自可信来源。
 
 遇到多解时，可在请求顶层添加 `observations`。例如 `[{"name":"lineCode","source":1,"values":["A17","B31"]}]` 表示在来源 1 看到两条交给下游的中间值。它只适用于确实存在中间步骤的任务。数组按训练行排列，不包含最后两条验收行。没有观察的行填 `null`，至少要有两条不同的值。详见源码中的 `docs/flow-policy.md` 和 `docs/observe-graph.md`。
+
+## 从本地 PNG 学习测量或单行文字读取
+
+`review-images` 只校验清单和图片，输出数量、字节数与摘要。`discover-readers` 会启动指定的本机程序并用内置图片核验。请先确认安装与文件可信。以下示范使用同目录下宽度分别为 284、300、268、292 的 `a.png` 至 `d.png`。把示范值换成所用图片的真实宽度。示范中的 `edge` 是用户取的输出名，最后一组只用于验收。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" discover-readers --reader magick --confirm-images
+cat >images.json <<'JSON'
+{"version":1,"items":[{"id":"a","file":"a.png"},{"id":"b","file":"b.png"},{"id":"c","file":"c.png"},{"id":"d","file":"d.png"}]}
+JSON
+cat >edges.json <<'JSON'
+[
+  {"input":{"image":"a"},"output":{"edge":"284"}},
+  {"input":{"image":"b"},"output":{"edge":"300"}},
+  {"input":{"image":"c"},"output":{"edge":"268"}}
+]
+JSON
+"$CLI" review-images images.json
+"$CLI" learn-image images.json --reader magick --examples edges.json \
+  --name measure --tools measurements --confirm-images
+"$CLI" call measure '{"image":"d"}' --tools measurements \
+  --allow-reader magick --allow-images images.json --only measure
+"$CLI" config --tools measurements --allow-reader magick \
+  --allow-images images.json --only measure
+```
+
+学习时可加 `--expect-images` 和已审阅的图集摘要。可同时选用 `magick`、`exiftool`、macOS 的 `sips`，分别重复 `--reader` 和 `--allow-reader`。它们必须与文件头的宽高一致。也可单独选用 `tesseract` 学习一行英文字母或数字，此时示范值应改为图中文字。识别结果可能有误，需要独立核对。
+
+图集限同目录的 3 至 64 个不同 PNG，每个文件最多 4 MiB、每边最多 4096 像素、面积最多 4194304 像素，合计最多 32 MiB。只接受非交错 8 位灰度或 RGB，可有透明通道，仅含 IHDR、IDAT 和 IEND。带附加元数据的图片会被拒绝。每次调用均复核整个图集。增加图片请将新清单传给 `learn-image`，提供原示范、原参数、`--previous measurements/measure.json --pin 原工具指纹` 和新的 `--tools` 目录。在授权新图集之前请核对 `diff` 报告。基础工具的 `config` 自动携带所选目录的版本摘要，它与上述单个工具指纹用途不同。
+
+本机工具及其依赖需要单独安装。私有安装包不含浏览器教学界面和示范素材，源码仓库中的 `docs/raster.md` 说明如何运行。程序以本机用户权限运行，请仅处理可信、获准的文件。

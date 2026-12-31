@@ -2,6 +2,7 @@ import type { Contract } from '../capability.js'
 import { accepts } from '../rpc/binding.js'
 import { calcDecimal } from '../calc/catalog.js'
 import { decimal } from '../units/engine.js'
+import { digest } from '../raster/collection.js'
 import { wasmInteger } from '../wasm/index.js'
 import { widgetText } from '../widget/index.js'
 
@@ -16,6 +17,10 @@ export function inputDomain(contract: Contract): Domain | undefined {
       return (_, v) => calcDecimal.safeParse(v).success
     case 'units':
       return (_, v) => decimal.safeParse(v).success
+    case 'raster': {
+      const ids = new Set(contract.members.map((m) => m.key))
+      return (key, v) => key === 'image' && ids.has(digest(v))
+    }
     case 'wasm':
       return (_, v) => wasmInteger.safeParse(v).success
     case 'widget':

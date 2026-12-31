@@ -5,6 +5,7 @@ import { Command } from 'commander'
 import { testGrants } from '../studio/permissions.mjs'
 import { commands, consume, lesson, records, using, verifyPlugin } from '../walkthrough/support.mjs'
 import { exportProfiles } from './export.mjs'
+import { includeImages } from './images.mjs'
 import { measure } from './measure.mjs'
 
 const opts = new Command()
@@ -13,6 +14,10 @@ const opts = new Command()
   )
   .option('--live', 'open a searchable local client after verification')
   .requiredOption('--out <folder>', 'new private folder')
+  .option(
+    '--with-images',
+    'learn two PNG operations from synthetic labels with four native readers',
+  )
   .option('--with-calc', 'verify LibreOffice Calc arithmetic in isolated temporary sheets')
   .option('--with-units', 'also verify system unit conversions')
   .option('--scoped', 'limit the shipping lesson to the table and plugin operations')
@@ -58,7 +63,9 @@ await run(
   '--tools',
   'tools',
 )
+const expected = kit.total + 3 + (opts.withImages ? 2 : 0)
 const flags = [
+  ...(opts.withImages ? await includeImages(root, run, save) : []),
   ...testGrants(opts.withOffice),
   '--allow-icu',
   ...(opts.withCalc ? ['--allow-calc'] : []),
@@ -84,7 +91,7 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   const { prompts } = await client.listPrompts()
   const get = async (uri) => JSON.parse((await client.readResource({ uri })).contents[0].text)
   const summary = await get('any2mcp://catalog/index')
-  assert.equal(summary.total, kit.total + 3)
+  assert.equal(summary.total, expected)
   assert.equal(resources.length, summary.groups.length + 1)
   assert.equal(prompts.length, 3)
   for (const group of summary.groups) {
@@ -95,7 +102,7 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   await save('resources.json', { summary, prompts })
   const catalog = await call('a2m_catalog', {})
   libraryPin = catalog.pin
-  assert.equal(catalog.approved, kit.total + 3)
+  assert.equal(catalog.approved, expected)
   await save('catalog.json', catalog)
   // The default lesson supplies no tool names. Use --scoped for the control.
   const candidates = opts.scoped
@@ -129,7 +136,7 @@ const measures = opts.measure
   ? await measure({ root, studio: cfg.mcpServers.any2mcp_studio, read, save })
   : undefined
 const count = await exportProfiles({ root, run, flags, decision, results, read, measures })
-assert.equal(count, kit.total + 3)
+assert.equal(count, expected)
 console.log(
   JSON.stringify(
     {

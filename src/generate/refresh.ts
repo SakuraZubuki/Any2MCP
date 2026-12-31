@@ -326,6 +326,11 @@ export async function refresh(
       if (!same(await loadDatasets(base.allowDataset), grants.datasets))
         throw new Error('REFRESH_SOURCE_CHANGED')
     }
+    if (grants.images.size) {
+      const { loadCollections } = await import('../raster/collection.js')
+      if (!same(await loadCollections(base.allowImages ?? []), grants.images))
+        throw new Error('REFRESH_SOURCE_CHANGED')
+    }
     if (grants.peers.size) {
       const { loadPeerSources } = await import('../peer/index.js')
       if (!same(await loadPeerSources(base.allowPeer), grants.peers))

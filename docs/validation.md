@@ -1,5 +1,32 @@
 # 验证记录
 
+## v0.21.0
+
+在 macOS arm64、Node.js 20.20.2 上完整回归 545 项通过，0 失败、0 跳过。包括 [6 项程序测试](../test/raster-engine.test.mjs)与 [9 项图片学习和授权测试](../test/raster.test.mjs)。启用了本地程序、英文模型、参考表格读取器和 VS Code 验证。安装包也在空目录中单独安装，使用安装后的 CLI 校验图片、从示范学习宽度，并在独立客户端确认第八张宽 298。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_RASTER_TEST=1 ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 \
+  ANY2MCP_EDITOR_TEST=1 ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_RASTER_TEST=1 npm run test:package
+node examples/image-desk/window.mjs --out .any2mcp/desk --check
+node examples/raster/demo.mjs --out .any2mcp/labels
+node examples/raster/benchmark.mjs --out .any2mcp/quality
+```
+
+### 实际运行与失效检查
+
+| 实验 | 在本机观察到的结果 |
+| --- | --- |
+| [教学窗口](image-desk.md) | 从三张示范推断总像素数，第四张验收。拒绝错误验收值、未知图片、额外路径参数和集合变化。恢复原图后可用。 |
+| [档案查询](raster-demo.md) | 按六条字段规则发现三个步骤，核对 5 组，另查 3 个新编号。11 项拒绝检查通过，重启后可复用，刷新状态为 `healthy`。 |
+| [未筛选样本](raster.md#未筛选样本实验) | 扩充图集后，60 张新图识别正确 54 张，误读 6 张，拒绝 0 张。独立复验 63 张包含 3 张原始示范，57 张通过，6 张错。未导出该批次的配置。源码与安装版的两份逐项报告分别逐字节一致。 |
+| [完整工具库](library.md) | 在未开图片和启用图片两种目录中，分别验证 168、170 份单工具配置，扩展版窗口核对 170 个请求表单并实调 11 类各一项。运费任务选择、计划、部署指纹和 12 个新样本结果相同。 |
+
+前两项使用为重复演示挑选过的合成标签，后两项中的图片均为自绘测试数据。独立识别实验未筛选新样本。以上数据不能估计真实扫描件的准确率。安装包、实测配置、图片、截图和报告仅在本机保留。
+
 ## v0.20.0
 
 本机环境为 macOS arm64、Node.js 20.20.2。原有 514 项和 [7 项参数约束测试](../test/generate-bindings.test.mjs)在一次完整测试中通过，另行加入并跑通 [9 项发现策略测试](../test/discover-flow.test.mjs)，共 530 项。针对发现、绑定、组合、消歧和刷新的 68 项复测全部通过，不重复计数。完整测试启用参考表格读取器和 VS Code 测试窗口。

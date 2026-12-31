@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promisify } from 'node:util'
 import { writeWorkbook as writeODS } from '../examples/ods/workbook.mjs'
 import { writeWorkbook } from '../examples/xlsx/workbook.mjs'
+import { fixtures } from '../examples/raster/fixtures.mjs'
 import { warehouse } from '../examples/json/warehouse.mjs'
 import { catalogue } from '../examples/spec/catalogue.mjs'
 import { execFile, execFileSync } from 'node:child_process'
@@ -165,6 +166,56 @@ try {
     assert.deepEqual(reply.structuredContent, { field: 'unitsAvailable', label: '产品型号' })
   } finally {
     await reader.close()
+  }
+  const labels = await fixtures(temp)
+  const scope = request('review-images', 'images.json')
+  assert.equal(scope.images, 8)
+  assert.equal(scope.authorization, 'none')
+  assert.match(scope.sourceDigest, /^[0-9a-f]{64}$/)
+  assert.ok(!JSON.stringify(scope).includes('label1'))
+  let imageChecked = false
+  if (process.env.ANY2MCP_RASTER_TEST === '1') {
+    const samples = labels
+      .slice(0, 3)
+      .map(({ image, width }) => ({ input: { image }, output: { edge: width } }))
+    await writeFile(join(temp, 'edges.json'), JSON.stringify(samples), { mode: 0o600, flag: 'wx' })
+    const edge = request(
+      'learn-image',
+      'images.json',
+      '--name',
+      'measure',
+      '--reader',
+      'magick',
+      '--examples',
+      'edges.json',
+      '--tools',
+      'image-tools',
+      '--confirm-images',
+      '--expect-images',
+      scope.sourceDigest,
+    )
+    assert.deepEqual(edge.fields, [{ alias: 'edge', field: 'width' }])
+    const reader = request(
+      'config',
+      '--tools',
+      'image-tools',
+      '--allow-images',
+      'images.json',
+      '--allow-reader',
+      'magick',
+      '--only',
+      'measure',
+    ).mcpServers.any2mcp
+    assert.ok(reader.args.includes('--pin'))
+    const probe = new Client({ name: 'installed-image', version: pkg.version })
+    try {
+      await probe.connect(new StdioClientTransport({ ...reader, cwd: tmpdir() }))
+      const answer = await probe.callTool({ name: 'measure', arguments: { image: 'label8' } })
+      assert.deepEqual(answer.structuredContent, { edge: '298' })
+      imageChecked = true
+    } finally {
+      await probe.close()
+    }
   }
   const app = await warehouse()
   try {
@@ -671,6 +722,7 @@ try {
         version: pkg.version,
         sha256: pack.sha256,
         roles,
+        imageChecked,
         pagedJson: true,
         openApiProjection: true,
         verifiedTools: kit.total,

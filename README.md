@@ -4,7 +4,20 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.20.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.21.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 教工具读一张图片
+
+[图像实验室](docs/image-desk.md)让你给几张图片填写预期数字。系统根据示范推断你要读宽度、高度还是总像素数，再把学到的操作交给真实 MCP 客户端。需要 Node.js 20.19+、Chrome 或 Playwright Chromium 和可信的 ImageMagick 7。
+
+```sh
+npm ci --ignore-scripts
+npm run image-desk -- --out .any2mcp/pictures --reader magick
+```
+
+按顺序填写 `32944`、`38400`、`35912`、`33288`。最后一张只用于验收。生成后试算 `label5`，应得到 `46720`。在 macOS 上还可以加入 ExifTool、sips 一起核对宽高。
+
+[档案实验](docs/raster-demo.md)让 Tesseract 读取纸面编号，由另一个工具查表，再把类别和图片宽度作为一个任务返回。[独立识别实验](docs/raster.md#未筛选样本实验)保留了失败记录。在未经筛选的 60 张合成标签中，6 张读错，实验脚本停止导出这组数据的客户端配置。仅使用固定清单里的受限 PNG，请独立核实识别结果。
 
 ## 当两种算法都能算对示范
 
@@ -62,7 +75,7 @@ npm run labels -- --out .any2mcp/first
 
 ## 试用整套工具库
 
-这台测试机上有 **10 类来源、168 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
+这台测试机启用 `--with-images` 后有 **11 类来源、170 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
 
 ## 从示范学会反复查价，让三种来源互相核对
 
@@ -127,7 +140,7 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office --with-units 
 
 打开 `.any2mcp/library/index.html` 筛选工具、查看每项的实测输入输出并选择配置。`tasks/shipping_fee/mcp.json` 只提供运费查询，`studio.json` 另有教学与新建任务权限。示例不会改动客户端设置。
 
-这台测试机上，上述命令得到 **10 类、168 项可调用操作**，包括 32 项 macOS 单位换算和 16 项 Calc 运算。同一程序可以提供多项操作。实验为每项操作单独启动客户端并核对输出。运费任务从全部授权项学习，搜索调用 470 次，通过 3 组验证，导出的服务只获得选中三项的权限。
+这台测试机上，未启用图片时得到 **10 类、168 项可调用操作**，包括 32 项 macOS 单位换算和 16 项 Calc 运算。同一程序可以提供多项操作。实验为每项操作单独启动客户端并核对输出。运费任务从全部授权项学习，搜索调用 470 次，通过 3 组验证，导出的服务只获得选中三项的权限。
 
 `--measure` 会试两组数字。一组能定位到英寸换厘米，另一组乘 1000 的样例却有五种解释。系统暂停发布，列出单位方向。实验另行提供两种业务含义，分别生成千克换克和升换毫升的独立工具。详见[工具库与复现实验](docs/library.md)。
 
