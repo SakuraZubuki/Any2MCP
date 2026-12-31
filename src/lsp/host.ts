@@ -18,7 +18,7 @@ import { Frames, capabilities, protocol, receive, type Pending, type Session } f
 export type { Session } from './transport.js'
 
 const app = '/Applications/Visual Studio Code.app/Contents/Resources/app'
-async function regular(path: string, limit: number) {
+export async function regular(path: string, limit: number) {
   if ((await realpath(path)) !== path) throw new Error('LSP_CHANGED')
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
@@ -26,7 +26,14 @@ async function regular(path: string, limit: number) {
     if (!info.isFile() || !info.size || info.size > limit) throw new Error('LSP_CHANGED')
     const bytes = Buffer.alloc(info.size + 1)
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0)
-    if (bytesRead !== info.size) throw new Error('LSP_CHANGED')
+    const after = await handle.stat()
+    if (
+      bytesRead !== info.size ||
+      after.ctimeMs !== info.ctimeMs ||
+      after.size !== info.size ||
+      (await realpath(path)) !== path
+    )
+      throw new Error('LSP_CHANGED')
     return bytes.subarray(0, bytesRead)
   } finally {
     await handle.close()
@@ -60,13 +67,12 @@ async function stage(root: string, language: Language) {
     srv.version !== profile.serverVersion
   )
     throw new Error('LSP_CHANGED')
-  const options = { flag: 'wx', mode: 0o400 }
   const source = await verified(
     join(server, 'dist/node', language + 'ServerMain.js'),
     2 * 1024 * 1024,
     profile.programDigest,
   )
-  await writeFile(join(root, 'server.mjs'), source, options)
+  await writeFile(join(root, 'server.mjs'), source, exclusive)
   if (language === 'html') {
     const pkg = 'node_modules/typescript'
     const dep = join(app, 'extensions', pkg)
@@ -78,14 +84,31 @@ async function stage(root: string, language: Language) {
       12 * 1024 * 1024,
       typescript.module,
     )
-    await mkdir(join(root, pkg, 'lib'), { recursive: true, mode: 0o700 })
-    await writeFile(join(root, pkg, 'package.json'), metadata, options)
-    await writeFile(join(root, pkg, 'lib/typescript.js'), module, options)
+    await stageTypescript(root, metadata, module)
   }
+  return 'server.mjs' as const
 }
+
+export const exclusive = { flag: 'wx', mode: 0o400 }
+export async function stageTypescript(root: string, metadata: Buffer, module: Buffer) {
+  const pkg = 'node_modules/typescript'
+  await mkdir(join(root, pkg, 'lib'), { recursive: true, mode: 0o700 })
+  await writeFile(join(root, pkg, 'package.json'), metadata, exclusive)
+  await writeFile(join(root, pkg, 'lib/typescript.js'), module, exclusive)
+}
+type Entry = 'server.mjs' | 'server.cjs'
+export const offline = '(version 1)(allow default)(deny network*)(deny file-write*)'
 
 let active = 0
 export async function withServer<T>(language: Language, run: (session: Session) => Promise<T>) {
+  return withStagedServer(language, stage, run)
+}
+
+export async function withStagedServer<T>(
+  language: Language,
+  prepare: (root: string, language: Language) => Promise<Entry>,
+  run: (session: Session) => Promise<T>,
+) {
   if (process.platform !== 'darwin' || !languages.includes(language))
     throw new Error('LSP_UNAVAILABLE')
   if (active >= 3) throw new Error('LSP_BUSY')
@@ -94,13 +117,14 @@ export async function withServer<T>(language: Language, run: (session: Session) 
     const root = await mkdtemp(join(await realpath(tmpdir()), 'any2mcp-lsp-'))
     try {
       if (/[*\r\n,]/.test(root)) throw new Error('LSP_UNAVAILABLE')
+      let entry: Entry
       try {
-        await stage(root, language)
+        entry = await prepare(root, language)
       } catch (e) {
         if (e instanceof Error && e.message === 'LSP_CHANGED') throw e
         throw new Error('LSP_UNAVAILABLE')
       }
-      return await communicate(root, language, run)
+      return await communicate(root, entry, language, run)
     } finally {
       await rm(root, { force: true, recursive: true })
     }
@@ -111,6 +135,7 @@ export async function withServer<T>(language: Language, run: (session: Session) 
 
 async function communicate<T>(
   root: string,
+  entry: Entry,
   language: Language,
   run: (session: Session) => Promise<T>,
 ) {
@@ -119,14 +144,17 @@ async function communicate<T>(
     ? '--permission'
     : '--experimental-permission'
   const child = spawn(
-    process.execPath,
+    '/usr/bin/sandbox-exec',
     [
+      '-p',
+      offline,
+      process.execPath,
       permission,
       '--allow-fs-read=' + root,
       '--no-global-search-paths',
       '--no-addons',
       '--max-old-space-size=80',
-      join(root, 'server.mjs'),
+      join(root, entry),
       '--stdio',
     ],
     {

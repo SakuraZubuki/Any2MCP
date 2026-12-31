@@ -68,7 +68,7 @@ export function isLspIdentity(name: string, path: string, c: LspContract) {
   const id = address(c.language, c.operation)
   return name === id.name && path === id.path
 }
-export function describeLsp(c: LspContract) {
+export function describeOperation(c: Pick<LspContract, 'language' | 'operation'>) {
   const description = {
     format: 'Format a document with two-space indentation and return text.',
     symbols:
@@ -80,11 +80,12 @@ export function describeLsp(c: LspContract) {
     css: 'simple CSS rules without imports, functions or URLs',
     html: 'balanced basic HTML tags without attributes or embedded languages',
   }
+  return description[c.operation] + ' Use ' + grammar[c.language] + '.'
+}
+export function describeLsp(c: LspContract) {
   return (
-    description[c.operation] +
-    ' Use ' +
-    grammar[c.language] +
-    '. This uses the verified VS Code ' +
+    describeOperation(c) +
+    ' This uses the verified VS Code ' +
     c.language +
     ' language server in memory.'
   )
