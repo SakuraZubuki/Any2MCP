@@ -26,10 +26,12 @@ npm run verify
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
 FORMS=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:forms)
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
-  node --test test/live-linux-task.test.mjs
+  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs
 ```
 
-[加法服务](desktop/desktop-live.md#从控件示范生成任务)与 Mousepad 的安装包实测中，Qwen3-4B 自主调用两项工具，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另一次独立任务中，模型在 Gcolor3 输入 `42`、`117`、`233`，回读 `#2a75e9`。用推荐控件生成的服务也经过安装包实测。模型调用 Galculator 得到 `23 × 17 = 391`，又分别把两组三行英文交给 Geany 合并，原样传入 Pluma 改为标题大小写，回读 `North Lake Station` 和 `Evening River Walk`。这些样本依赖人工提供示范和预览授权。
+[无需示范的操作发现](../test/live-linux-operations.test.mjs)验证 Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE Calculator、Geany 与 Mousepad。L3afpad 只生成读取服务。Qwen3-4B 在 Galculator 先算 `23 × 17`，回读 `391` 后加 `9` 得到 `400`，在 Gcolor3 输入 `42`、`117`、`233` 得到 `#2a75e9`。这些操作由内置合成样本和用户确认过的控件范围产生。
+
+[人工示范](desktop/desktop-live.md#从控件示范生成任务)生成的加法服务与 Mousepad 连用时，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另两次任务由 Geany 合并三行英文，传入 Pluma 转标题大小写，回读 `North Lake Station` 和 `Evening River Walk`。
 
 按[升级示例](desktop/desktop-live.md#复验新版编辑器)构建第二个镜像后，在 Linux 测试命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`。[复验测试](../test/live-linux-review.test.mjs)核对 Mousepad 更名菜单被排除、重新批准后实测试用、旧目录和缩小后的权限。
 

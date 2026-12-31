@@ -52,14 +52,19 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
+    const { proposal, published = proposal, windowApproval = '${approval}', extra } = ${JSON.stringify(proposalOptions)}
+    const operationMode = args.includes('--discover-operations')
+    const approved = operationMode && args.includes('--approve-operations')
+    const operations = approved && proposal.kind !== 'editor'
+      ? (proposal.kind === 'rgb' ? ['desktop_rgb_to_hex'] : ['desktop_add','desktop_subtract']).map(name=>({name}))
+      : undefined
     const textOperation = args.includes('--learn-text') ? {resource:'live://session/export/txt'} : undefined
-    const textOperations = args.includes('--discover-text')
+    const textOperations = args.includes('--discover-text') || (approved && proposal.kind === 'editor')
       ? ['desktop_uppercase','desktop_lowercase'].map(name=>({name,plan:[],resource:'live://session/export/txt'}))
       : undefined
     const actions = ['desktop_read']
     const editing = args.includes('--confirm-edit')
     if (editing) fs.mkdirSync(args[4], { recursive: true })
-    const { proposal, published = proposal, windowApproval = '${approval}' } = ${JSON.stringify(proposalOptions)}
     const auto = args.includes('--approve-task')
     const task = editing && (args.includes('--learn-task') || args.includes('--discover-task'))
       ? {name:'desktop_task_quote'} : undefined
@@ -70,9 +75,13 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     if (task) actions.push(task.name)
     if (textOperation) actions.push('desktop_uppercase')
     if (textOperations) actions.push(...textOperations.map(o=>o.name))
+    if (operations) actions.push(...operations.map(o=>o.name))
+    if (editing && extra) actions.push(extra)
     console.log(JSON.stringify({pin:'${approval}', edit:editing,
       taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
+      operationProposal: !editing && operationMode ? proposal : undefined,
       actions,identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
+        operations, operationProposal: approved ? published : undefined,
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
   )
@@ -733,6 +742,157 @@ test('connect desktop removes AUTO services when either approval changes', async
     assert.equal(drift.published, false)
     assert.match(drift.stderr, /已撤下/)
     assert.deepEqual(drift.agent, [])
+  }
+})
+
+const discoverOps = '--discover-operations'
+const keys = [...'0123456789', 'plus', 'minus', 'equals'].map((label) => ({
+  name: 'desktop_press_' + label,
+  title: label,
+  control: { kind: 'press', label },
+}))
+function operationProposal(kind, candidates, reason) {
+  return {
+    kind,
+    approval: 'd'.repeat(64),
+    controls: candidates.map(({ name, title }) => ({ name, title, reason })),
+  }
+}
+const keypad = {
+  ...operationProposal('keypad', keys, '输入试算数字'),
+  finish: keys.at(-1).name,
+}
+const autoScope = [
+  discoverOps,
+  '--approve-operations',
+  keypad.approval,
+  '--confirm-edit',
+  '--confirm-trials',
+]
+
+test('connect desktop keeps operation discovery read-only without a suggestion or exact TRIAL', async (t) => {
+  const none = await desktopPreview(t, {}, { proposal: null })
+  for (const [target, extra] of [
+    ['index.html', []],
+    ['Board.app', ['--menus']],
+    ...taskModes.map((mode) => ['Board.app', [mode, 'task.json']]),
+    ...['--learn-text', '--discover-text'].map((mode) => ['Board.app', ['--menu', 'Edit', mode]]),
+  ]) {
+    const invalid = await none('OPEN\nTRIAL\n', [discoverOps, ...extra], target)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [])
+    assert.doesNotMatch(invalid.stdout, /输入 OPEN/)
+  }
+  const noChoice = await none('OPEN\n1\nTRIAL\n', [discoverOps])
+  assert.equal(noChoice.status, 0, noChoice.stderr)
+  assert.deepEqual(noChoice.grants, [[discoverOps]])
+  assert.match(noChoice.stdout, /只读服务[\s\S]*--window[\s\S]*可用工具 desktop_read/)
+  assert.doesNotMatch(noChoice.stdout, /控件编号|输入 TRIAL/)
+  assert.deepEqual(noChoice.agent, [])
+
+  const run = await desktopPreview(t, { candidates: keys }, { proposal: keypad })
+  const cancelled = await run('\n', [discoverOps])
+  assert.deepEqual(cancelled.grants, [])
+  assert.match(cancelled.stdout.split('输入 OPEN')[0], /无需示范.*确认/)
+  for (const answer of ['', 'AUTO', '1', 'TRIAL 1', 'trial']) {
+    const denied = await run('OPEN\n' + answer + '\nTRIAL\n', [discoverOps])
+    assert.equal(denied.status, 0, denied.stderr)
+    assert.deepEqual(denied.grants, [[discoverOps]])
+    assert.deepEqual(denied.agent, [])
+    assert.match(denied.stdout, /输入 TRIAL[\s\S]*可用工具 desktop_read/)
+    assert.doesNotMatch(denied.stdout, /输入 AUTO|控件编号|desktop_add|live:\/\/session/)
+  }
+})
+
+test('connect desktop reviews keypad, editor and RGB suggestions without a lesson or manual selection', async (t) => {
+  const board = await desktopPreview(t, { candidates: keys }, { proposal: keypad })
+  const result = await board('OPEN\nTRIAL\n试算\n', [...image, discoverOps], '/usr/bin/Board')
+  assert.equal(result.status, 0, result.stderr)
+  const notice = result.stdout.split('输入 TRIAL')[0]
+  assert.match(notice, /计算器按键运算/)
+  for (const c of keypad.controls) assert.ok(notice.includes(JSON.stringify(c.name)))
+  assert.match(notice, /输入试算数字[\s\S]*仅可用于最后一步.*desktop_press_equals/)
+  assert.match(notice, /合成样本.*反复.*没有外部副作用/)
+  assert.doesNotMatch(notice, /输入 AUTO|控件编号/)
+  assert.deepEqual(result.grants, [
+    [...image, discoverOps],
+    [...image, ...autoScope],
+  ])
+  assert.match(result.stdout, /可用工具 desktop_read · desktop_add · desktop_subtract/)
+  assert.ok(result.agent.includes('--confirm-edit'))
+  assert.ok(!result.agent.includes('--approve-operations') && !result.agent.includes(discoverOps))
+
+  const editor = await desktopPreview(
+    t,
+    { candidates: textCandidates, menus: ['Edit'] },
+    {
+      proposal: operationProposal('editor', textCandidates.slice(0, 4), '处理所选文本'),
+    },
+  )
+  const text = await editor('OPEN\nTRIAL\n\n', [discoverOps, '--menu', 'Edit'])
+  assert.equal(text.status, 0, text.stderr)
+  assert.match(text.stdout, /编辑器文本变换[\s\S]*Edit › Uppercase.*处理所选文本/)
+  assert.doesNotMatch(text.stdout, /Edit › Trim|仅可用于最后一步/)
+  assert.match(text.stdout, /可用工具 desktop_read · desktop_uppercase · desktop_lowercase/)
+  assert.equal(text.stdout.match(/live:\/\/session\/export\/txt/g)?.length, 1)
+  assert.deepEqual(text.grants, [
+    ['--menu=Edit', discoverOps],
+    ['--menu=Edit', ...autoScope],
+  ])
+
+  const channels = ['red', 'green', 'blue'].map((label) => ({
+    name: 'desktop_set_' + label,
+    title: label,
+    control: { kind: 'range', label, min: 0, max: 255 },
+  }))
+  const rgb = await desktopPreview(
+    t,
+    { candidates: channels },
+    {
+      proposal: operationProposal('rgb', channels, '颜色分量，范围为 0 到 255'),
+    },
+  )
+  const color = await rgb('OPEN\nTRIAL\n\n', [discoverOps])
+  assert.equal(color.status, 0, color.stderr)
+  assert.match(color.stdout, /RGB 颜色转换[\s\S]*desktop_set_blue.*颜色分量.*255/)
+  assert.match(color.stdout, /可用工具 desktop_read · desktop_rgb_to_hex/)
+  assert.deepEqual(color.grants, [[discoverOps], autoScope])
+})
+
+test('connect desktop rejects invalid operation suggestions and withdraws changed or expanded services', async (t) => {
+  for (const change of [
+    { kind: 'other' },
+    { kind: 'editor' },
+    { approval },
+    { finish: 'desktop_press_unseen' },
+    { controls: [keypad.controls[0], keypad.controls[0]] },
+    { controls: [{ ...keypad.controls.at(-1), title: 'Other' }] },
+  ]) {
+    const run = await desktopPreview(
+      t,
+      { candidates: keys },
+      { proposal: { ...keypad, ...change } },
+    )
+    const refused = await run('OPEN\nTRIAL\n', [discoverOps])
+    assert.notEqual(refused.status, 0)
+    assert.deepEqual(refused.grants, [[discoverOps]])
+    assert.doesNotMatch(refused.stdout, /输入 TRIAL|输入试算数字/)
+  }
+  for (const change of [
+    { windowApproval: 'e'.repeat(64) },
+    { published: null },
+    { published: { ...keypad, approval: 'c'.repeat(64) } },
+    { published: { ...keypad, finish: keys[0].name } },
+    { published: { ...keypad, controls: keypad.controls.slice(1) } },
+    { extra: keys[0].name },
+  ]) {
+    const run = await desktopPreview(t, { candidates: keys }, { proposal: keypad, ...change })
+    const refused = await run('OPEN\nTRIAL\n试算\n', [discoverOps])
+    assert.notEqual(refused.status, 0)
+    assert.deepEqual(refused.grants, [[discoverOps], autoScope])
+    assert.equal(refused.published, false)
+    assert.match(refused.stderr, /已撤下/)
+    assert.deepEqual(refused.agent, [])
   }
 })
 

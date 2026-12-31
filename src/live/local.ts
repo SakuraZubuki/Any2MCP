@@ -122,7 +122,20 @@ export const desktopSource = z
     retainedFrom: digest.optional(),
     task: desktopTask.optional(),
     taskApproval: digest.optional(),
+    operationApproval: digest.optional(),
   })
+  .refine(
+    (s) =>
+      !s.operationApproval ||
+      (!s.task &&
+        !s.learnText &&
+        !s.retainedFrom &&
+        s.trials &&
+        s.approval &&
+        !s.controls.length &&
+        s.selected &&
+        s.selected.length <= 16),
+  )
   .refine((s) => !s.taskApproval || (s.task && 'discover' in s.task))
   .refine(
     (s) =>

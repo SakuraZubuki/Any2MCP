@@ -315,6 +315,14 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--discover-operations',
+          'propose a group of desktop controls and test reusable operations with synthetic inputs. No example file is required',
+        )
+        .option(
+          '--approve-operations <digest>',
+          'approve only the reviewed operation proposal. Requires --discover-operations, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--discover-task <json>',
           'preview suggested controls from examples or try combinations of approved controls in disposable sessions. Trials may put any input in any selected field',
         )

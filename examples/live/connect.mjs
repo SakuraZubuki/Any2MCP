@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { Command } from 'commander'
 const collect = (value, values) => [...values, value]
 const command = new Command()
@@ -28,6 +29,7 @@ const command = new Command()
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
   .option('--learn-task <json>', '从 JSON 示范和留出样本学习桌面任务，按需用 --menu 展开菜单')
   .option('--discover-task <json>', '只提供输入和期望结果，自动组合获准控件来探索桌面任务')
+  .option('--discover-operations', '按窗口控件建议可试验的桌面操作，无需示范文件或逐项选择')
   .option('--headless', '在后台操作网页')
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
@@ -46,12 +48,13 @@ const {
   discoverText,
   learnTask,
   discoverTask,
+  discoverOperations,
 } = command.opts()
 const textFlag = learnText ? '--learn-text' : discoverText ? '--discover-text' : undefined
 const taskFile = discoverTask ?? learnTask
 const taskFlag = discoverTask !== undefined ? '--discover-task' : '--learn-task'
 const task = taskFile !== undefined
-const windowOnly = window || menus || menu.length > 0 || task
+const windowOnly = window || menus || menu.length > 0 || task || discoverOperations
 const linuxPath = /^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/
 const unique = (names) => new Set(names.map((s) => s.normalize('NFC'))).size === names.length
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
@@ -148,13 +151,20 @@ const reasons = new Map([
   ['numeric-direction', '调整方向与训练样例相符'],
   ['form-action', '表单的计算或预览动作'],
 ])
+const operationKinds = new Map([
+  ['editor', { label: '编辑器文本变换', kinds: ['multiline', 'menu'] }],
+  ['keypad', { label: '计算器按键运算', kinds: ['press'] }],
+  ['rgb', { label: 'RGB 颜色转换', kinds: ['range'] }],
+])
 function checkProposal(proposal, { approval, candidates }) {
-  if (!discoverTask || proposal == null) return
+  if (proposal == null) return
   function invalid() {
     throw Error('建议控件与只读预览不符，已停止。请重新预览。')
   }
   const { controls, finish } = proposal
+  const operation = operationKinds.get(proposal.kind)
   if (
+    (discoverOperations && !operation) ||
     !digest(approval) ||
     !digest(proposal.approval) ||
     proposal.approval === approval ||
@@ -170,7 +180,7 @@ function checkProposal(proposal, { approval, candidates }) {
     if (
       !/^desktop_[a-z0-9_]{1,55}$/.test(item.name) ||
       item.name === 'desktop_read' ||
-      !taskKinds.includes(kind) ||
+      !(discoverOperations ? operation.kinds : taskKinds).includes(kind) ||
       !Array.isArray(groups) ||
       ![...groups, label].every((s) => typeof s === 'string' && s.trim()) ||
       typeof item.title !== 'string' ||
@@ -186,10 +196,58 @@ function checkProposal(proposal, { approval, candidates }) {
   if (!unique(chosen.map((c) => c.name))) invalid()
   const last = chosen.find((c) => c.name === finish)
   if (finish !== undefined && last?.control.kind !== 'press') invalid()
-  return { approval: proposal.approval, chosen, controls, last }
+  return { approval: proposal.approval, chosen, controls, last, operation }
 }
 
-async function chooseControls({ identity, taskProposal }, linux) {
+function showProposal({ controls, last }) {
+  console.log('建议控件及理由，请逐项核对')
+  for (const { title, name, reason } of controls)
+    console.log('·', pretty(title), pretty(name), pretty(reasons.get(reason) ?? reason))
+  if (last) console.log('仅可用于最后一步的按键', pretty(last.title), pretty(last.name))
+  else console.log('本建议没有限定末键。')
+}
+
+async function chooseOperations(proposal) {
+  if (!proposal) {
+    console.log('未找到明确的操作建议，已保留只读服务。')
+    console.log(
+      '如需手选控件，请去掉 --discover-operations，改用 --window。编辑器可加 --menu Edit --discover-text。',
+    )
+    return { scope: [] }
+  }
+  console.log('建议试验', proposal.operation.label)
+  showProposal(proposal)
+  console.log(
+    '程序会用合成样本反复操作上述控件，可能多次启动应用。请确认每项操作都没有外部副作用。',
+  )
+  console.log('只发布通过验证的操作和读取工具。')
+  if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读服务并退出。')) !== 'TRIAL')
+    return { scope: [] }
+  return {
+    scope: [
+      '--discover-operations',
+      '--approve-operations',
+      proposal.approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  }
+}
+
+function matchesOperations(proposal, { identity, actions, edit }) {
+  if (!edit || !isDeepStrictEqual(proposal, identity?.operationProposal)) return false
+  const verified = proposal.kind === 'editor' ? identity.textOperations : identity.operations
+  if (!Array.isArray(verified) || !verified.length || !Array.isArray(actions)) return false
+  const names = ['desktop_read', ...verified.map((o) => o?.name)]
+  return (
+    names.every((name) => typeof name === 'string' && /^desktop_[a-z0-9_]+$/.test(name)) &&
+    unique(names) &&
+    !proposal.controls.some((c) => names.includes(c.name)) &&
+    isDeepStrictEqual(names.sort(), [...actions].sort())
+  )
+}
+
+async function chooseControls({ identity, taskProposal, operationProposal }, linux) {
   const { approval, candidates, menus: roots } = identity
   if (
     (menus || menu.length) &&
@@ -207,7 +265,8 @@ async function chooseControls({ identity, taskProposal }, linux) {
     if (!menu.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
       throw Error('菜单项目与授权路径不符。')
   }
-  const proposal = checkProposal(taskProposal, identity)
+  if (discoverOperations) return chooseOperations(checkProposal(operationProposal, identity))
+  const proposal = discoverTask ? checkProposal(taskProposal, identity) : undefined
   if (roots) {
     console.log('可用顶层菜单', pretty(roots))
     if (roots.length && !menu.length) console.log('可用 --menu <名称> 重新预览指定菜单的项目。')
@@ -290,14 +349,7 @@ async function chooseControls({ identity, taskProposal }, linux) {
   if (task || linux || chosen.some(({ control }) => control.kind === 'menu')) {
     if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
     if (task) {
-      if (auto) {
-        console.log('建议控件及理由，请逐项核对')
-        for (const { title, name, reason } of auto.controls)
-          console.log('·', pretty(title), pretty(name), pretty(reasons.get(reason) ?? reason))
-        if (auto.last)
-          console.log('仅可用于最后一步的按键', pretty(auto.last.title), pretty(auto.last.name))
-        else console.log('本建议没有限定末键。')
-      }
+      if (auto) showProposal(auto)
       console.log('请仅使用非敏感的合成数据。示范和留出样本会以明文保存在服务目录。')
       if (discoverTask) {
         console.log('程序会反复重组所有选中控件，可能把任意输入参数填入任意选中字段。')
@@ -333,6 +385,8 @@ async function chooseControls({ identity, taskProposal }, linux) {
 
 async function run() {
   const input = command.args[0]
+  if (discoverOperations && (task || textFlag || menus))
+    throw Error('--discover-operations 不能与 --menus 或其他学习和探索模式同时使用。')
   if (learnText && discoverText) throw Error('--learn-text 与 --discover-text 不能同时使用。')
   if (learnTask !== undefined && discoverTask !== undefined)
     throw Error('--learn-task 与 --discover-task 不能同时使用。')
@@ -359,7 +413,9 @@ async function run() {
   if (desktop && (page.length || asset.length || headless))
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
   if (!desktop && windowOnly)
-    throw Error('--window、--menus、--menu、--learn-task 和 --discover-task 仅适用于桌面应用。')
+    throw Error(
+      '--window、--menus、--menu、--learn-task、--discover-task 和 --discover-operations 仅适用于桌面应用。',
+    )
   if (menus && menu.length) throw Error('--menus 与 --menu 不能同时使用。')
   if (
     menu.length > 6 ||
@@ -394,6 +450,8 @@ async function run() {
       console.log('只读预览将在本机读取示范文件', pretty(discoverTask))
       console.log('预览期间不会将示范发送给应用，也不会写入只读服务。')
     }
+    if (discoverOperations)
+      console.log('只读预览将根据可见控件推荐操作，无需示范文件。确认建议后才会试验。')
     if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   }
   const parent = installed ? process.cwd() : resolve('.any2mcp')
@@ -415,7 +473,12 @@ async function run() {
       ...args,
     )
   let dir = join(out, native ? 'service' : 'view')
-  let report = create(dir, native ? mode : discoverTask ? ['--discover-task', discoverTask] : [])
+  const previewFlags = discoverOperations
+    ? ['--discover-operations']
+    : discoverTask
+      ? ['--discover-task', discoverTask]
+      : []
+  let report = create(dir, native ? mode : previewFlags)
   if (!native) {
     const preview = report
     console.log('预览报告', join(dir, 'report.json'))
@@ -441,7 +504,8 @@ async function run() {
       if (
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
-        (taskApproval && report.identity?.taskProposal?.approval !== taskApproval)
+        (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
+        (discoverOperations && !matchesOperations(preview.operationProposal, report))
       ) {
         rmSync(dir, { recursive: true, force: true })
         throw Error('目标已变化，已撤下本次生成的可写服务，请重新预览。')
@@ -470,6 +534,13 @@ async function run() {
     }
     console.log('UTF-8 结果资源', pretty('live://session/export/txt'))
   }
+  if (discoverOperations && report.edit)
+    console.log(
+      '已验证',
+      report.actions.length - 1,
+      '项操作。UTF-8 结果资源',
+      pretty('live://session/export/txt'),
+    )
   if (textFlag) {
     const { textOperation, textOperations = [] } = report.identity
     const operations = learnText && textOperation ? [textOperation] : textOperations
@@ -481,6 +552,7 @@ async function run() {
     console.log('核对并保留服务摘要', report.pin)
   }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
+  if (discoverOperations && !report.edit) return
   console.log('本机模型将收到目标和界面数据，并保存任务记录。')
   const goal = await prompt('输入任务让本机 AI 使用这份 MCP。直接回车只生成服务。')
   if (!goal) return

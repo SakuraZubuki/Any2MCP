@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { call } from '../dist/client.js'
+import { createLive, withLive } from '../dist/live/index.js'
+import { hash } from '../dist/live/local.js'
+import { operate } from '../dist/live/cli.js'
+
+const enabled = process.env.ANY2MCP_ATSPI_TEST === '1'
+const linuxImage = process.env.ANY2MCP_ATSPI_IMAGE
+const formsImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
+const uri = 'live://session/export/txt'
+
+async function temporary(t) {
+  const root = await mkdtemp(join(tmpdir(), 'any2mcp-linux-operations-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+// These grants must fail before resolving any executable, on any platform.
+test('operation group approval cannot be implicit, mixed with other scopes or applied to a page', async (t) => {
+  const root = await temporary(t)
+  const digest = 'a'.repeat(64)
+  const target = join(root, 'missing.app')
+  const options = {
+    out: join(root, 'service'),
+    confirmOpen: true,
+    discoverOperations: true,
+    approveOperations: digest,
+    confirmTrials: true,
+    confirmEdit: true,
+  }
+  for (const change of [
+    { discoverOperations: false },
+    { approveOperations: undefined },
+    { confirmTrials: false },
+    { confirmEdit: false },
+    { approveVisible: digest, allowTool: ['desktop_set_document'] },
+    { discoverText: true },
+    { discoverTask: join(root, 'missing.json') },
+    { approveTask: digest },
+  ])
+    await assert.rejects(
+      createLive('desktop', target, { ...options, ...change }),
+      /DESKTOP_OPERATIONS_SCOPE/,
+    )
+  await assert.rejects(
+    createLive('desktop', target, { ...options, approveOperations: 'incomplete' }),
+    /DESKTOP_OPERATIONS_APPROVAL/,
+  )
+  await assert.rejects(createLive('explore', target, options), /DESKTOP_OPERATIONS_SCOPE/)
+  assert.deepEqual(await readdir(root), [])
+})
+
+const base = { image: linuxImage, skip: !enabled || (process.platform !== 'linux' && !linuxImage) }
+const pair = (left, right) => ({ left, right })
+const rgb = (red, green, blue) => ({ red, green, blue })
+for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
+  {
+    ...base,
+    app: 'galculator',
+    kind: 'keypad',
+    labels: [...'0123456789+-*/='],
+    cases: [
+      ['desktop_divide', pair('132', '11'), '12'],
+      ['desktop_add', pair('28', '47'), '75'],
+      ['desktop_multiply', pair('17', '23'), '391'],
+      ['desktop_subtract', pair('201', '87'), '114'],
+      ['desktop_divide', pair('720', '8'), '90'],
+    ],
+    invalid: [pair('11', '3'), pair('7', '0'), pair('2+4', '3')],
+  },
+  {
+    image: formsImage,
+    skip: !enabled || !formsImage,
+    app: 'gcolor3',
+    kind: 'rgb',
+    labels: ['Red:', 'Green:', 'Blue:'],
+    cases: [
+      ['desktop_rgb_to_hex', rgb('9', '125', '202'), '#097dca'],
+      ['desktop_rgb_to_hex', rgb('41', '168', '123'), '#29a87b'],
+    ],
+    invalid: [rgb('256', '90', '8'), rgb('34', '62', '-1')],
+  },
+  {
+    ...base,
+    app: 'pluma',
+    kind: 'editor',
+    menu: ['Edit'],
+    labels: [
+      'Document',
+      'Edit › Select All',
+      'Edit › Change Case › All Upper Case',
+      'Edit › Change Case › All Lower Case',
+      'Edit › Change Case › Invert Case',
+    ],
+    cases: [
+      ['desktop_uppercase', { value: 'Bistro 7\nCafé 南' }, 'BISTRO 7\nCAFÉ 南'],
+      ['desktop_lowercase', { value: 'ÉTÉ 12\nGate 北' }, 'été 12\ngate 北'],
+      ['desktop_invert_case', { value: 'SeA 9\nCafe 南' }, 'sEa 9\ncAFE 南'],
+      ['desktop_uppercase', { value: 'station 23' }, 'STATION 23'],
+    ],
+    invalid: [{ value: 'a'.repeat(513) }],
+  },
+]) {
+  test(
+    'AT-SPI2 operation group for ' + app + ' needs no user examples',
+    { skip, timeout: 480000 },
+    async (t) => {
+      if (image !== undefined) assert.match(image, /^sha256:[0-9a-f]{64}$/)
+      const root = await temporary(t)
+      const target = '/usr/bin/' + app
+      const open = { linuxImage: image, confirmOpen: true }
+      const preview = await createLive('desktop', target, {
+        ...open,
+        menu,
+        discoverOperations: true,
+        out: join(root, 'preview'),
+      })
+      assert.deepEqual(preview.actions, ['desktop_read'])
+      assert.equal(preview.edit, false)
+      assert.equal(preview.identity.backend, 'atspi')
+      assert.equal(preview.identity.image, image)
+      const proposal = preview.operationProposal
+      assert.ok(proposal, 'missing operation proposal for ' + app)
+      assert.equal(proposal.kind, kind)
+      assert.match(proposal.approval, /^[0-9a-f]{64}$/)
+      assert.notEqual(proposal.approval, preview.identity.approval)
+      const { controls } = proposal
+      assert.deepEqual(controls.map((c) => c.title).sort(), [...labels].sort())
+      assert.equal(new Set(controls.map((c) => c.name)).size, controls.length)
+      assert.equal(proposal.finish, controls.find((c) => c.title === '=')?.name)
+      for (const { name, title, reason } of controls) {
+        assert.equal(preview.identity.candidates.find((c) => c.name === name)?.title, title)
+        assert.ok(typeof reason === 'string' && reason.trim())
+      }
+
+      const grant = { ...open, confirmEdit: true }
+      const out = join(root, 'service')
+      const options = {
+        ...grant,
+        out,
+        menu,
+        discoverOperations: true,
+        approveOperations: proposal.approval,
+        confirmTrials: true,
+      }
+      await assert.rejects(
+        createLive('desktop', target, { ...options, approveOperations: preview.identity.approval }),
+        /DESKTOP_OPERATIONS_APPROVAL/,
+      )
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+      const report = await createLive('desktop', target, options)
+      const names = [...new Set(cases.map(([name]) => name))].sort()
+      const published = ['desktop_read', ...names].sort()
+      assert.deepEqual(report.identity.operationProposal, proposal)
+      assert.deepEqual(report.actions.slice().sort(), published)
+      await assert.rejects(withLive(out, report.pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+      if (image)
+        await assert.rejects(
+          withLive(out, report.pin, { ...grant, linuxImage: undefined }, assert.fail),
+          /DESKTOP_IMAGE_GRANT/,
+        )
+
+      await withLive(out, report.pin, grant, async (client) => {
+        const { tools } = await client.listTools()
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), published)
+        for (const { name } of controls) await assert.rejects(call(client, name, {}), /not found/)
+        const read = () => call(client, 'desktop_read', {})
+        const initial = await read()
+        assert.equal(initial.text, '')
+        assert.deepEqual(
+          initial.controls
+            .map((c) => c.tool)
+            .filter(Boolean)
+            .sort(),
+          names,
+        )
+        await assert.rejects(client.readResource({ uri }))
+        for (const [i, [name, args, text]] of cases.entries()) {
+          const result = await call(client, name, args)
+          assert.equal(result.applied, true)
+          assert.equal(result.text, text)
+          const state = await read()
+          assert.equal(state.text, text)
+          assert.deepEqual(state.document, {
+            uri,
+            bytes: Buffer.byteLength(text),
+            sha256: hash(text),
+          })
+          if (!i) {
+            // A rejected division (or field value) must not erase the previous
+            // export, change the session or prevent invoking another operation.
+            for (const bad of invalid) await assert.rejects(call(client, name, bad))
+            assert.deepEqual(await read(), state)
+          }
+          const { contents } = await client.readResource({ uri })
+          assert.equal(contents[0].mimeType, 'text/plain')
+          assert.deepEqual(Buffer.from(contents[0].blob, 'base64'), Buffer.from(text, 'utf8'))
+        }
+      })
+    },
+  )
+}
+
+const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
+test(
+  'a local model chains two operations from an automatically generated keypad catalog',
+  {
+    skip: base.skip || !port,
+    timeout: 480000,
+  },
+  async (t) => {
+    assert.match(port, /^[1-9]\d{0,4}$/)
+    const root = await temporary(t)
+    const app = '/usr/bin/galculator'
+    const discovery = { linuxImage, confirmOpen: true, discoverOperations: true }
+    const { operationProposal } = await createLive('desktop', app, {
+      ...discovery,
+      out: join(root, 'preview'),
+    })
+    assert.equal(operationProposal.kind, 'keypad')
+    assert.deepEqual(
+      operationProposal.controls.map((c) => c.title).sort(),
+      [...'0123456789+-*/='].sort(),
+    )
+    const bundle = join(root, 'service')
+    const { pin } = await createLive('desktop', app, {
+      ...discovery,
+      confirmEdit: true,
+      confirmTrials: true,
+      approveOperations: operationProposal.approval,
+      out: bundle,
+    })
+    for (const [left, right, extra, product, expected] of [
+      ['23', '17', '9', '391', '400'],
+      ['16', '7', '5', '112', '117'],
+    ]) {
+      const out = join(root, 'client-' + expected)
+      const result = await operate(bundle, {
+        pin,
+        linuxImage,
+        confirmOpen: true,
+        confirmEdit: true,
+        endpoint: 'http://127.0.0.1:' + port,
+        model: 'local-operator',
+        maxSteps: '12',
+        out,
+        goal:
+          '请在计算器中把 ' +
+          left +
+          ' 与 ' +
+          right +
+          ' 相乘，再把显示的结果加 ' +
+          extra +
+          '。告诉我最终显示的结果。',
+      })
+      const writes = result.steps.filter((s) => s.tool !== 'desktop_read')
+      assert.deepEqual(
+        writes.map((s) => s.tool),
+        ['desktop_multiply', 'desktop_add'],
+      )
+      assert.deepEqual(Object.values(writes[0].input).sort(), [left, right].sort())
+      assert.equal(writes[0].output.text, product)
+      assert.deepEqual(Object.values(writes[1].input).sort(), [writes[0].output.text, extra].sort())
+      assert.equal(writes[1].output.text, expected)
+      assert.equal(JSON.parse(await readFile(join(out, 'desktop.json'), 'utf8')).text, expected)
+      assert.equal(await readFile(join(out, 'desktop.txt'), 'utf8'), expected)
+      assert.ok(result.answer.includes(expected))
+    }
+  },
+)

@@ -71,6 +71,23 @@ CLI=./node_modules/.bin/any2mcp
 
 连接两个已学编辑器时可给 `live-agent` 增加 `--pipe-text '原文'`，配合 `--with`、`--with-pin`、`--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个编辑器各做一个操作，模型只选工具。客户端核对第一个窗口、资源和操作结果后，把回读全文交给第二个。原文和交接文本都限 1 至 512 个 UTF-16 码元。终端参数和会话记录可能包含原文，只使用可公开的测试数据。输出目录中的 `desktop.txt`、`other-desktop.txt` 分别是两个窗口的副本。
 
+### 无示范生成一组操作
+
+`--discover-operations` 先给出一组可核对的控件。只在可信、可反复启动且没有外部影响的环境试验。以下命令使用上面的 `CLI`，镜像模式在两次命令中都加 `--linux-image "$IMAGE"`。
+
+```sh
+"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --discover-operations --out buttons
+```
+
+检查 `buttons/report.json`。`operationProposal.controls` 应只有数字键、四则运算键和结果键，`finish` 只能作为末键。确认可反复操作后，将 `operationProposal.approval` 赋给 `GROUP`。若建议为空，只保留读取服务。
+
+```sh
+"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --discover-operations \
+  --approve-operations "$GROUP" --confirm-edit --confirm-trials --out arithmetic
+```
+
+连接 `arithmetic/mcp.json`。先用 `{"left":"17","right":"9"}` 调用 `desktop_multiply`，再用 `{"left":"92","right":"4"}` 调用 `desktop_divide`，应分别读到 `153` 和 `23`。`desktop_read` 和 `live://session/export/txt` 返回当前连接最后核验的结果。原始按键不会开放给模型。应用、镜像、菜单范围或建议改变时需重新预览。不能混用手选授权或其他学习模式。
+
 ### 从示范学习桌面任务
 
 先用 `"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --out calc-view` 预览。把以下内容保存为 `add.json`。`training` 记录参数、按键和预期显示值，`heldOut` 只提供新参数和答案，用于检验归纳的步骤。示范会原样保存在 `live.json`。只用合成数据和可安全反复执行的临时实例。

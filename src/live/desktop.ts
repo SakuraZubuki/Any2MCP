@@ -1,4 +1,5 @@
-import { learnDesktopTask, type TaskBinding } from './desktop-task.js'
+import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
+import { learnDesktopTask, learnOperations, type TaskBinding } from './desktop-task.js'
 import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -259,12 +260,49 @@ export function desktopApproval(
   })
 }
 
-type Request = { task: Discovery; approval?: string }
+type Request = { task: Discovery; approval?: string } | { operations: true; approval?: string }
+export type DesktopPreview =
+  { taskProposal: TaskProposal | null } | { operationProposal: OperationProposal | null }
 
 export async function createDesktop(
   target: string,
-  o: DesktopOptions & { approveTask?: string; readOnly?: boolean },
+  o: DesktopOptions & {
+    approveTask?: string
+    readOnly?: boolean
+    discoverOperations?: boolean
+    approveOperations?: string
+  },
 ) {
+  if (o.discoverOperations || o.approveOperations !== undefined) {
+    const apply = o.approveOperations !== undefined
+    check(
+      o.discoverOperations &&
+        !o.menus &&
+        !o.only?.length &&
+        !o.allowTool?.length &&
+        !o.allowControl?.length &&
+        o.approveVisible === undefined &&
+        o.approveTask === undefined &&
+        !o.learnText &&
+        !o.discoverText &&
+        o.learnTask === undefined &&
+        o.discoverTask === undefined &&
+        !o.readOnly &&
+        !!o.confirmEdit === apply &&
+        !!o.confirmTrials === apply,
+      'OPERATIONS_SCOPE',
+    )
+    if (apply) check(/^[a-f0-9]{64}$/.test(o.approveOperations!), 'OPERATIONS_APPROVAL')
+    const source = await getDesktopSource(target, {
+      ...o,
+      confirmEdit: false,
+      confirmTrials: false,
+    })
+    return openDesktop(source, undefined, undefined, {
+      operations: true,
+      approval: o.approveOperations,
+    })
+  }
   const auto = o.approveTask !== undefined
   const preview =
     o.discoverTask !== undefined &&
@@ -300,7 +338,7 @@ export async function openDesktop(
   expected?: Record<string, unknown>,
   scope?: string[],
   request?: Request,
-): Promise<LiveApp & { source: DesktopSource; taskProposal?: TaskProposal | null }> {
+): Promise<LiveApp & { source: DesktopSource; preview?: DesktopPreview }> {
   const bridge = await script(!!source.linux)
   const bridgeDigest = hash(bridge)
   if (expected) check(expected.bridgeDigest === bridgeDigest, 'CHANGED')
@@ -315,27 +353,33 @@ export async function openDesktop(
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
     const task =
-      request?.task ??
-      (source.taskApproval && source.task && 'discover' in source.task ? source.task : undefined)
+      request && 'task' in request
+        ? request.task
+        : source.taskApproval && source.task && 'discover' in source.task
+          ? source.task
+          : undefined
+    const operations = !!((request && 'operations' in request) || source.operationApproval)
     const proposal = task ? proposeTask(source, approval, candidates, task) : undefined
-    const taskApproval = request?.approval ?? source.taskApproval
-    if (taskApproval) {
-      check(proposal && proposal.approval === taskApproval, 'TASK_APPROVAL')
-      const selected = proposal.controls.map((c) => c.name).sort()
+    const group = operations ? proposeOperations(source, approval, candidates, start) : undefined
+    const grant = request?.approval ?? source.taskApproval ?? source.operationApproval
+    if (grant) {
+      const reviewed = group ?? proposal
+      const code = operations ? 'OPERATIONS_APPROVAL' : 'TASK_APPROVAL'
+      check(reviewed && reviewed.approval === grant, code)
+      const selected = reviewed.controls.map((c) => c.name).sort()
+      const editor = group?.kind === 'editor'
       if (request) {
         // Bind a new grant to this exact observation before any trial.
-        source = desktopSource.parse({
-          ...source,
-          task,
-          taskApproval,
-          approval,
-          selected,
-          trials: true,
-        })
+        const fields = operations
+          ? { operationApproval: grant, ...(editor ? { discoverText: true } : {}) }
+          : { task, taskApproval: grant }
+        source = desktopSource.parse({ ...source, ...fields, approval, selected, trials: true })
       } else
         check(
-          same(selected, source.selected) && same(expected?.taskProposal, proposal),
-          'TASK_APPROVAL',
+          same(selected, source.selected) &&
+            !!source.discoverText === editor &&
+            same(operations ? expected?.operationProposal : expected?.taskProposal, reviewed),
+          code,
         )
     }
     const chosen = choose(source, start, candidates)
@@ -356,13 +400,14 @@ export async function openDesktop(
       approval,
       candidates,
       ...(start.menus ? { menus: start.menus } : {}),
-      ...(taskApproval ? { taskProposal: proposal } : {}),
+      ...(source.taskApproval ? { taskProposal: proposal } : {}),
+      ...(source.operationApproval ? { operationProposal: group } : {}),
     }
 
-    if (source.learnText || source.discoverText || source.task) {
+    if (source.learnText || source.discoverText || source.task || source.operationApproval) {
       const binding: TaskBinding = {
         start,
-        finish: proposal?.finish,
+        finish: group?.finish ?? proposal?.finish,
         actions: chosen.map((c) => c.name),
         next,
         close,
@@ -380,14 +425,16 @@ export async function openDesktop(
       }
       const app = source.task
         ? await learnDesktopTask(binding, source.task, expected)
-        : await learnDesktopText(
-            {
-              ...binding,
-              discover: !!source.discoverText,
-              retained: !!source.retainedFrom,
-            },
-            expected,
-          )
+        : group && group.kind !== 'editor'
+          ? await learnOperations(binding, operationTests(group, chosen), expected)
+          : await learnDesktopText(
+              {
+                ...binding,
+                discover: !!source.discoverText,
+                retained: !!source.retainedFrom,
+              },
+              expected,
+            )
       return { ...app, source, identity: { ...identity, ...app.identity } }
     }
     let trials: Trial[] = []
@@ -504,7 +551,12 @@ export async function openDesktop(
     }
     return {
       source,
-      taskProposal: proposal,
+      preview:
+        group !== undefined
+          ? { operationProposal: group }
+          : proposal !== undefined
+            ? { taskProposal: proposal }
+            : undefined,
       identity: { ...identity, trials },
       close,
       tools: [

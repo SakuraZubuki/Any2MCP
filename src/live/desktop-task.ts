@@ -5,6 +5,7 @@ import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } fr
 import { expandTrace, inferTrace, type Plan, type Trace } from './desktop-trace.js'
 import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
 import { findTask } from './desktop-task-search.js'
+import type { Operation } from './desktop-operations.js'
 import type { LiveApp } from './types.js'
 
 export type TaskBinding = {
@@ -135,15 +136,18 @@ function compile(controls: Controls, plan: Plan, relation: Relation | undefined)
 }
 type Prepared = ReturnType<ReturnType<typeof compile>['prepare']>
 
-export async function learnDesktopTask(
+type Probe = { states: string[]; readings: Record<string, string>; disabled?: true }
+async function calibrate(
   b: TaskBinding,
   lesson: DesktopTask,
   expected?: Record<string, unknown>,
-): Promise<LiveApp> {
+  operation?: Operation,
+  probes?: Map<string, Probe>,
+) {
   const controls = approved(b)
   const relation = validateTaskExamples(lesson)
   const initial = stamp(b.start)
-  const name = 'desktop_task_' + lesson.name
+  const name = (operation ? 'desktop_' : 'desktop_task_') + lesson.name
   // The window used for catalog inspection can sit idle while a client
   // chooses a tool. Its first edit may behave differently even if it still
   // looks identical. Run every client task from a newly started process.
@@ -201,7 +205,16 @@ export async function learnDesktopTask(
               return {
                 count: prepared.steps.length,
                 run: async () => {
-                  const { states, readings, disabled } = await replay(prepared, true)
+                  // The same concrete button trace can test several hypotheses.
+                  // Only the first pass over synthetic training data is shared.
+                  const key = probes && JSON.stringify(prepared.steps)
+                  let observation = key ? probes?.get(key) : undefined
+                  if (!observation) {
+                    const { states, readings, disabled } = await replay(prepared, true)
+                    observation = { states, readings, disabled }
+                    if (key) probes!.set(key, observation)
+                  }
+                  const { states, readings, disabled } = observation
                   return disabled
                     ? { states, matches: [], disabled }
                     : { states, matches: channels(readings, output) }
@@ -277,19 +290,107 @@ export async function learnDesktopTask(
       plan,
       channel,
       ...(found ? { search: found.search } : {}),
-      verification: relation ? { relation } : { repeat: true },
+      verification: relation ? { relation } : { repeat: true, ...(operation ? { rgb: true } : {}) },
       proofs,
     },
   }
   if (expected) check(same(expected.task, identity.task), 'TASK_PROOF')
   else {
     check(stamp(await b.next()) === initial, 'TASK_RESET')
-    fresh = true
+    fresh = !operation
   }
   let challenge = !!expected && !relation
+  async function execute(prepared: Prepared) {
+    // Two matching runs can both be wrong after a software change. Recheck
+    // a known answer once on the first authorized write of a new session.
+    if (challenge) {
+      const i = lesson.training.length
+      const test = tests[i]!
+      const observed = await replay(test.prepared)
+      check(
+        observed.readings[channel] === test.output && same(observed.states, proofs[i]![0]!.states),
+        'TASK_CHALLENGE',
+      )
+      challenge = false
+    }
+    const first = await replay(prepared)
+    const text = first.readings[channel]
+    check(typeof text === 'string' && taskOutput.safeParse(text).success, 'TASK_OUTPUT')
+    let final = first
+    if (relation) check(matchesRelation(relation, prepared.input, text), 'TASK_RESULT')
+    else {
+      if (operation) check(operation.reference(prepared.input) === text, 'TASK_RESULT')
+      const known = tests.find((t) => same(t.prepared.input, prepared.input))
+      check(!known || text === known.output, 'TASK_RESULT')
+      // Explicitly allowed for repeatable demonstrations only. Use an
+      // independent process, not a reset button or the previous window.
+      final = await replay(prepared)
+      check(final.readings[channel] === text && same(first.states, final.states), 'TASK_REPEAT')
+    }
+    return { text, final, verification: relation ? 'integer' : operation ? 'rgb' : 'repeat' }
+  }
+  return {
+    proof: identity.task,
+    inputSchema,
+    label: lesson.name,
+    description:
+      operation?.description ??
+      'Run ' +
+        lesson.name.replaceAll('_', ' ') +
+        ' in the desktop application. Supply exact strings. Returns the observed result as text. ' +
+        (relation
+          ? 'Checks the learned integer relation.'
+          : 'Checks a held-out example on first use, then requires agreement in two fresh instances.'),
+    prepare: (args: unknown) => {
+      const prepared = prepare(args)
+      if (operation) check(operation.reference(prepared.input) !== undefined, 'TASK_INPUT')
+      return prepared
+    },
+    execute,
+  }
+}
+type Calibrated = Awaited<ReturnType<typeof calibrate>>
+
+export async function learnDesktopTask(
+  b: TaskBinding,
+  lesson: DesktopTask,
+  expected?: Record<string, unknown>,
+) {
+  const task = await calibrate(b, lesson, expected)
+  return session(b, [task], { task: task.proof }, !!expected)
+}
+
+export async function learnOperations(
+  b: TaskBinding,
+  operations: Operation[],
+  expected?: Record<string, unknown>,
+) {
+  check(operations.length >= 1 && operations.length <= 4, 'OPERATIONS_SCOPE')
+  const previous = expected?.operations
+  if (expected)
+    check(Array.isArray(previous) && previous.length === operations.length, 'TASK_PROOF')
+  const tasks: Calibrated[] = []
+  const probes = !expected && operations.length > 1 ? new Map<string, Probe>() : undefined
+  for (const [i, op] of operations.entries()) {
+    const prior = Array.isArray(previous) ? { task: previous[i] } : undefined
+    tasks.push(await calibrate(b, op.lesson, prior, op, probes))
+  }
+  probes?.clear()
+  return session(b, tasks, { operations: tasks.map((t) => t.proof) }, !!expected)
+}
+
+// All tools for a single window share the last verified result, export and
+// lifetime. Switching operations must not read a prior tool's cached output.
+function session(
+  b: TaskBinding,
+  tasks: Calibrated[],
+  identity: Record<string, unknown>,
+  reconnected: boolean,
+): LiveApp {
   let busy = false,
     closed = false
-  let last: { text: string; state: string } | undefined
+  const initial = stamp(b.start)
+  let last: { text: string; state: string; channel: string } | undefined
   async function close() {
     if (closed) return
     closed = true
@@ -298,6 +399,7 @@ export async function learnDesktopTask(
   }
   function result(view: DesktopView) {
     check(stamp(view) === (last?.state ?? initial), 'TASK_CHANGED')
+    const channel = last?.channel ?? tasks[0]!.proof.channel
     const text = last ? b.readings(view)[channel] : ''
     check(typeof text === 'string' && text === (last?.text ?? ''), 'TASK_CHANGED')
     return {
@@ -305,7 +407,7 @@ export async function learnDesktopTask(
       text,
       controls: [
         { kind: 'result', label: channel, value: text },
-        { kind: 'operation', label: lesson.name, tool: name },
+        ...tasks.map(({ label, proof }) => ({ kind: 'operation', label, tool: proof.name })),
       ],
       ...(last
         ? {
@@ -318,46 +420,17 @@ export async function learnDesktopTask(
         : {}),
     }
   }
-  async function run(prepared?: ReturnType<typeof prepare>) {
+  async function run(request?: { task: Calibrated; prepared: Prepared }) {
     check(!busy && !closed, 'SESSION')
     busy = true
     try {
-      if (!prepared) return result(await b.read())
-      if (expected && !last) check(stamp(await b.read()) === initial, 'TASK_RESET')
+      if (!request) return result(await b.read())
+      if (reconnected && !last) check(stamp(await b.read()) === initial, 'TASK_RESET')
       last = undefined
-      // Two matching runs can both be wrong after a software change. Recheck
-      // a known answer once on the first authorized write of a new session.
-      if (challenge) {
-        const i = lesson.training.length
-        const test = tests[i]!
-        const observed = await replay(test.prepared)
-        check(
-          observed.readings[channel] === test.output &&
-            same(observed.states, proofs[i]![0]!.states),
-          'TASK_CHALLENGE',
-        )
-        challenge = false
-      }
-      const first = await replay(prepared)
-      const text = first.readings[channel]
-      check(typeof text === 'string' && taskOutput.safeParse(text).success, 'TASK_OUTPUT')
-      let final = first
-      if (relation) check(matchesRelation(relation, prepared.input, text), 'TASK_RESULT')
-      else {
-        const known = tests.find((t) => same(t.prepared.input, prepared.input))
-        check(!known || text === known.output, 'TASK_RESULT')
-        // Explicitly allowed for repeatable demonstrations only. Use an
-        // independent process, not a reset button or the previous window.
-        final = await replay(prepared)
-        check(final.readings[channel] === text && same(first.states, final.states), 'TASK_REPEAT')
-      }
-      last = { text, state: stamp(final.view) }
-      return {
-        ...result(final.view),
-        applied: true,
-        states: final.states,
-        verification: relation ? 'integer' : 'repeat',
-      }
+      const { task, prepared } = request
+      const { text, final, verification } = await task.execute(prepared)
+      last = { text, state: stamp(final.view), channel: task.proof.channel }
+      return { ...result(final.view), applied: true, states: final.states, verification }
     } catch (e) {
       await close()
       throw e
@@ -389,19 +462,13 @@ export async function learnDesktopTask(
           return run()
         },
       },
-      {
-        name,
-        description:
-          'Run ' +
-          lesson.name.replaceAll('_', ' ') +
-          ' in the desktop application. Supply exact strings. Returns the observed result as text. ' +
-          (relation
-            ? 'Checks the learned integer relation.'
-            : 'Checks a held-out example on first use, then requires agreement in two fresh instances.'),
+      ...tasks.map((task) => ({
+        name: task.proof.name,
+        description: task.description,
         mutates: true,
-        inputSchema,
-        run: async (args) => run(prepare(args)),
-      },
+        inputSchema: task.inputSchema,
+        run: async (args: Record<string, unknown>) => run({ task, prepared: task.prepare(args) }),
+      })),
     ],
   }
 }

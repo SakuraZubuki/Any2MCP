@@ -16,8 +16,7 @@ import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
 import { priorPaths, retestEditors } from './desktop-review.js'
 import { compareNative } from './native-review.js'
-import type { TaskProposal } from './desktop-task-proposal.js'
-import { createDesktop, openDesktop, getDesktopSource } from './desktop.js'
+import { createDesktop, openDesktop, getDesktopSource, type DesktopPreview } from './desktop.js'
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
@@ -38,6 +37,8 @@ type Create = Grant & {
   menu?: string[]
   approveVisible?: string
   approveTask?: string
+  discoverOperations?: boolean
+  approveOperations?: string
   confirmTrials?: boolean
   learnTask?: string
   discoverTask?: string
@@ -173,6 +174,8 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if ((o.approveOperations !== undefined || o.discoverOperations) && family !== 'desktop')
+    throw Error('DESKTOP_OPERATIONS_SCOPE')
   if (
     (o.approveTask !== undefined || o.discoverTask !== undefined || o.learnTask !== undefined) &&
     family !== 'desktop'
@@ -191,11 +194,11 @@ export async function createLive(
   if (family !== 'explore' && o.page?.length) throw new Error('LIVE_PAGES')
   const dest = await destination(o.out)
   const visible = family !== 'code' && !!o.visible
-  let s: Source, app: LiveApp, proposal: TaskProposal | null | undefined
+  let s: Source, app: LiveApp, preview: DesktopPreview | undefined
   if (family === 'desktop') {
     const desktop = await createDesktop(target, o)
     s = desktop.source
-    proposal = desktop.taskProposal
+    preview = desktop.preview
     app = desktop
   } else {
     s =
@@ -234,7 +237,7 @@ export async function createLive(
   } finally {
     await app.close()
   }
-  return publishLive(family, dest, m, o, proposal)
+  return publishLive(family, dest, m, o, preview)
 }
 
 async function publishLive(
@@ -242,7 +245,7 @@ async function publishLive(
   dest: string,
   m: Manifest,
   o: Grant,
-  proposal?: TaskProposal | null,
+  preview?: DesktopPreview,
 ) {
   const s = m.source
   const pin = seal(m)
@@ -271,7 +274,7 @@ async function publishLive(
       edit: m.edit,
       ...(m.storeId ? { store: true } : {}),
       identity: m.identity,
-      ...(proposal !== undefined ? { taskProposal: proposal } : {}),
+      ...preview,
     }
     await save(join(temp, 'report.json'), report)
     // Verify the artifact over stdio before publication. Never execute a
@@ -306,6 +309,7 @@ const priorNative = manifest.safeExtend({
     '0.41.0',
     '0.42.0',
     '0.43.0',
+    '0.44.0',
     VERSION,
   ]),
 })
@@ -393,7 +397,7 @@ export async function reviewNative(
 }
 
 const priorEditor = manifest.safeExtend({
-  engine: z.enum(['0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', VERSION]),
+  engine: z.enum(['0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', '0.44.0', VERSION]),
 })
 
 export async function reviewDesktop(

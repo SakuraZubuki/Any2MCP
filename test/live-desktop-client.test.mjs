@@ -139,6 +139,14 @@ test('only live-desktop offers control approvals and never accepts browser flags
   batch.parseOptions(['--approve-visible', 'a'.repeat(64), '--confirm-trials'])
   assert.equal(batch.opts().approveVisible, 'a'.repeat(64))
   assert.equal(batch.opts().confirmTrials, true)
+  const discovery = get('live-desktop')
+  const approval = 'b'.repeat(64)
+  assert.deepEqual(
+    discovery.parseOptions(['--discover-operations', '--approve-operations', approval]).unknown,
+    [],
+  )
+  assert.equal(discovery.opts().discoverOperations, true)
+  assert.equal(discovery.opts().approveOperations, approval)
   for (const flag of ['--visible', '--asset'])
     assert.ok(desk.parseOptions([flag]).unknown.includes(flag))
   for (const family of ['web', 'code', 'explore']) {
@@ -146,6 +154,8 @@ test('only live-desktop offers control approvals and never accepts browser flags
     assert.ok(cmd.parseOptions(['--allow-control', 'X']).unknown.length)
     assert.ok(cmd.parseOptions(['--approve-visible', 'x']).unknown.length)
     assert.ok(cmd.parseOptions(['--confirm-trials']).unknown.length)
+    for (const flag of ['--discover-operations', '--approve-operations'])
+      assert.ok(cmd.parseOptions([flag]).unknown.includes(flag))
   }
 })
 
@@ -514,5 +524,47 @@ test('a duplicate task stops if the independent application result has changed',
   assert.deepEqual(
     f.calls.map((c) => c.name),
     ['desktop_read', tool, 'desktop_read'],
+  )
+})
+
+test('only the most recent operation on that desktop can satisfy a repeated request', async (t) => {
+  const names = ['desktop_add', 'desktop_multiply']
+  const tools = names.map((name) => ({
+    ...setter(name),
+    inputSchema: {
+      type: 'object',
+      properties: { left: { type: 'string' }, right: { type: 'string' } },
+      required: ['left', 'right'],
+    },
+  }))
+  const state = (text) => ({
+    title: 'Numbers',
+    text,
+    controls: [
+      { kind: 'result', label: 'Output', value: text },
+      ...names.map((tool) => ({ kind: 'operation', label: tool, tool })),
+    ],
+  })
+  const [add, multiply] = names.map((tool) => ({ tool, input: { left: '12', right: '3' } }))
+  let current = ''
+  const f = await fixture(
+    t,
+    [reader(), ...tools],
+    (name) => {
+      if (name === 'desktop_read') return state(current)
+      current = name === add.tool ? '15' : '36'
+      return { ...state(current), applied: true, verification: 'integer' }
+    },
+    [add, multiply, add, add, answer],
+  )
+  const result = await f.run('Add, multiply, then add again.', 6)
+  assert.deepEqual(
+    result.steps.map((s) => s.output.text),
+    ['15', '36', '15'],
+  )
+  assert.equal(result.skippedTaskRepeats, 1)
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ['desktop_read', add.tool, multiply.tool, add.tool, 'desktop_read'],
   )
 })

@@ -17,7 +17,26 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 2. `connect` 输入 `OPEN` 打开新实例，查看只读预览。核对 `Document` 后输入它的编号，再用 `TRIAL` 同意实际试写。按提示回车只生成服务。导入输出的 `mcp.json` 后，客户端可使用 `desktop_set_document` 填写空白文档，再用 `desktop_read` 核对。断开后文档丢弃。
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
-[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+[手选控件](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+
+## 无需示范的操作发现
+
+`--discover-operations` 从可见控件推荐试验范围，不需要填写示范、操作步骤或控件编号。输入 `OPEN` 后核对每个完整标题和理由。确认所有建议控件可安全反复试验，再输入 `TRIAL`。没有建议或直接回车时保留只读服务。非交互方式见[安装版命令](../installation.md#无示范生成一组操作)。
+
+```sh
+npm run connect -- /usr/bin/galculator --linux-image "$IMG" --discover-operations
+npm run connect -- /usr/bin/geany --linux-image "$IMG" --menu Edit --discover-operations
+```
+
+[推荐器](../../src/live/desktop-operations.ts)只覆盖以下控件组合。应用名称不参与匹配。程序会多次启动软件，只有实测并校验的操作进入服务。
+
+| 窗口 | 试验和调用范围 |
+| --- | --- |
+| 数字键盘 | 数字 0–9、可识别的运算键和唯一结束键。用 3 组输入试验候选按键，另用 1 组留出输入复验。`desktop_add`、`desktop_subtract`、`desktop_multiply`、`desktop_divide` 接收 `left`、`right` 两个最多六位的非负整数字符串。除数非零且必须整除。 |
+| RGB 数值框 | 三个 0 至 255 的 Red、Green、Blue 输入框。试验参数与字段的六种排列。`desktop_rgb_to_hex` 接收 `red`、`green`、`blue` 十进制整数字符串，在两个新进程核对显示值并独立验证颜色。Gcolor3 使用 [forms 镜像](../validation.md#桌面软件)。 |
+| 空白文本编辑器 | 只有显式指定 `--menu Edit` 时才在该英文分支中[推荐菜单](../../src/live/desktop-editor-suggest.ts)。按[编辑器验证规则](#从编辑器操作生成文本工具)试验，输入为 `value` 字符串。支持[跨窗口传值](#跨窗口原样传值)与[升级复验](#复验新版编辑器)。 |
+
+`identity.operationProposal` 保存本次审批范围。`identity.operations` 或 `identity.textOperations` 记录通过验证的路径。计算器和颜色工具要求整组任务都能唯一确定，失败时不发布。只能核验展示的结果，无法证明应用没有其他副作用。
 
 ## 从控件示范生成任务
 

@@ -29,7 +29,8 @@ const strict = (properties: ObjectValue, required: string[] = Object.keys(proper
 })
 const finalAnswer = strict({ answer: { type: 'string' } })
 const desktopPrefix = /^(?:first_|second_)?desktop_/
-const taskName = /^((?:first_|second_)?desktop_)task_[a-z][a-z0-9_]*$/
+const taskName =
+  /^((?:first_|second_)?desktop_)(?:task_[a-z][a-z0-9_]*|add|subtract|multiply|divide|rgb_to_hex)$/
 const webPrefix = /^(?:first_|second_)?web_/
 
 const dialogGuide =
@@ -905,12 +906,15 @@ export async function runAgent(
         ? steps
             .slice()
             .reverse()
-            .find((s) => s.tool === tool)
+            .find((s) => s.tool.startsWith(prefix) && s.tool !== prefix + 'read')
         : undefined
     if (
       prefix &&
-      prior?.output.applied === true &&
-      (prior.output.verification === 'integer' || prior.output.verification === 'repeat') &&
+      prior?.tool === tool &&
+      prior.output.applied === true &&
+      (prior.output.verification === 'integer' ||
+        prior.output.verification === 'repeat' ||
+        prior.output.verification === 'rgb') &&
       isDeepStrictEqual(prior.input, input)
     ) {
       const reader = prefix + 'read'

@@ -34,7 +34,10 @@ function liveWindow(client: Client, m: Manifest): Window {
     client,
     kind,
     code: kind === 'code',
-    ...(source.type === 'desktop' && source.task ? { taskResult: true } : {}),
+    ...(source.type === 'desktop' &&
+    (source.task || (source.operationApproval && !source.discoverText))
+      ? { taskResult: true }
+      : {}),
     ...(textService(m) ? { textResult: true } : {}),
   }
 }
