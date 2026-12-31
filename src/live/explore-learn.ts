@@ -11,6 +11,8 @@ import {
   samples,
   settle,
   stateKey,
+  valid,
+  rowEffect,
   type Evidence,
   type Profile,
   type Step,
@@ -18,7 +20,7 @@ import {
 
 type Target = Parameters<typeof board>[1]
 type Node = { view: Surface; path: Step[] }
-type Candidate = { path: Step[]; control: Control }
+type Candidate = { path: Step[]; control: Control; variant?: true }
 type Finding = { before: Surface; after: Surface; action: Evidence }
 type Reason = Profile['skipped'][number]['reason']
 
@@ -68,6 +70,7 @@ async function trial(
         before: digest(view),
         after: digest(after),
         textChanged: view.text !== after.text,
+        ...rowEffect(view, after, c),
         revealed: after.controls
           .filter((x) => !x.disabled && !view.controls.some((v) => v.key === x.key && !v.disabled))
           .map((x) => x.label),
@@ -88,11 +91,51 @@ async function trial(
     await b.close()
   }
 }
+function needsRow(control: Control, prior: Evidence) {
+  return (
+    control.family &&
+    !prior.secondRow &&
+    prior.path.at(-1)!.key !== control.key &&
+    digest(describe(control)) === digest(prior.control)
+  )
+}
+
+// A list may be empty on first load. When submitting a form creates a
+// record, replay the form with different synthetic text in fresh copies.
+// No button on the new record is assumed to have worked on the first.
+function variant(path: Step[], finding: Finding): Step[] | undefined {
+  const { before, after, action } = finding
+  if (action.control.row || action.control.kind !== 'press') return
+  const titles = after.controls.flatMap((c) =>
+    c.row && !before.controls.some((p) => p.row === c.row) ? [c.row] : [],
+  )
+  if (!titles.length) return
+  let changed = false
+  const other = path.map((step) => {
+    const c = before.controls.find((x) => x.key === step.key)
+    if (
+      c?.kind !== 'text' ||
+      c.row ||
+      typeof step.value !== 'string' ||
+      !step.value ||
+      !titles.some((t) => t.toLowerCase().includes(String(step.value).toLowerCase()))
+    )
+      return step
+    const value = 'Violet'.padEnd(step.value.length, '2').slice(0, step.value.length)
+    if (value === step.value || !valid(describe(c), value)) return step
+    changed = true
+    return { key: step.key, value }
+  })
+  // Keep the first item on screen for the second observation. This
+  // distinguishes "delete this row" from "always delete the first row".
+  return changed && path.length * 2 < MAX_PATH ? [...path, ...other] : undefined
+}
 function candidates(node: Node, known: Map<string, Evidence>) {
   const active = node.view.controls.filter((c) => !c.disabled)
   const jobs: Candidate[] = []
   const add = (control: Control, path: Step[]) => {
-    if (!known.has(control.key)) jobs.push({ control, path })
+    const prior = known.get(control.family ?? control.key)
+    if (!prior || needsRow(control, prior)) jobs.push({ control, path })
   }
   // A blank document often hides the effect of a button. Try supplying
   // representative inputs before testing it, then fall back to the bare press.
@@ -107,6 +150,7 @@ function candidates(node: Node, known: Map<string, Evidence>) {
       if (c.kind === 'select')
         for (const alternate of choices.slice(1)) add(c, [...node.path, alternate])
       if (
+        !c.row &&
         (c.kind === 'text' || c.kind === 'number') &&
         (c.value === '' || c.value === undefined) &&
         node.path.length + fill.length < MAX_PATH - 1
@@ -115,7 +159,7 @@ function candidates(node: Node, known: Map<string, Evidence>) {
     }
   }
   for (const c of active.filter((c) => c.kind === 'press')) {
-    if (fill.length) add(c, [...node.path, ...fill, { key: c.key }])
+    if (fill.length && !c.row) add(c, [...node.path, ...fill, { key: c.key }])
     add(c, [...node.path, { key: c.key }])
   }
   // Combined inputs can enable a previously disabled control, even when
@@ -152,9 +196,12 @@ export async function learn(
   outer: while (queue.length) {
     const node = queue.shift()!
     const jobs = candidates(node, known)
-    for (const { path, control: c } of jobs) {
-      if (known.has(c.key) && path.at(-1)?.value === undefined) continue
-      if (rejected.get(c.key)?.reason === 'blocked') continue
+    for (const { path, control: c, variant: alternate } of jobs) {
+      const key = c.family ?? c.key
+      const prior = known.get(key)
+      if (prior && !alternate && (c.row ? !needsRow(c, prior) : path.at(-1)?.value === undefined))
+        continue
+      if (rejected.get(key)?.reason === 'blocked') continue
       const id = digest(path)
       if (attempted.has(id)) continue
       if (attempted.size === MAX_PROBES) {
@@ -173,12 +220,22 @@ export async function learn(
             : a === b && typeof a === 'string'
               ? a
               : 'unstable'
-        if (!known.has(c.key)) rejected.set(c.key, { label: c.label, reason })
+        if (!prior) rejected.set(key, { label: c.label, reason })
         continue
       }
-      if (!known.has(c.key)) {
-        known.set(c.key, a.action)
-        rejected.delete(c.key)
+      if (digest(a.action.control) !== digest(describe(c))) continue
+      if (!prior) {
+        known.set(key, a.action)
+        rejected.delete(key)
+        const second = variant(path, a)
+        if (second) jobs.push({ control: c, path: second, variant: true })
+      } else if (
+        needsRow(c, prior) &&
+        a.action.otherRows &&
+        a.action.rowEffect === prior.rowEffect
+      ) {
+        const { control, ...observation } = a.action
+        prior.secondRow = observation
       }
       enqueue(a.before, path.slice(0, -1))
       enqueue(a.after, path)

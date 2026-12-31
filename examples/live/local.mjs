@@ -119,6 +119,9 @@ try {
   } else if (process.argv[2] === '--desktop') {
     process.argv.splice(2, 1)
     await import('../desktop-live/demo.mjs')
+  } else if (process.argv[2] === '--collections') {
+    process.argv.splice(2, 1)
+    await import('../collections/demo.mjs')
   } else if (process.argv[2] === '--explore') {
     process.argv.splice(2, 1)
     await import('../explore/demo.mjs')

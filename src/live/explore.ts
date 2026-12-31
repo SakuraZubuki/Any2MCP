@@ -7,6 +7,7 @@ import {
   perform,
   profile,
   schemaFor,
+  rowEffect,
   settle,
   toolNames,
   valid,
@@ -33,11 +34,13 @@ function session(
   const allowed = (key: string) => !scope?.length || scope.includes(names.get(key)!)
   function view(s: Surface) {
     const controls = s.controls.map((c) => {
-      const evidence = learned.get(c.key)
+      const key = c.family ?? c.key
+      const evidence = learned.get(key)
       const tool =
-        evidence && allowed(c.key) && available(c, evidence.control) ? names.get(c.key) : undefined
+        evidence && allowed(key) && available(c, evidence, s) ? names.get(key) : undefined
       return {
         label: c.label,
+        ...(c.row ? { row: c.row } : {}),
         kind: c.kind,
         value: c.value,
         ...(c.submit ? { submit: true } : {}),
@@ -97,6 +100,8 @@ function session(
         (c.multiline ? 'multiline ' : '') +
         c.kind +
         ').',
+      c.row &&
+        'Use the exact row title shown for this tool in the current controls. Never use a position.',
       e.example && 'Observed text change: ' + JSON.stringify(e.example) + '.',
       c.submit && 'Fill the fields first. This action is needed to save the form.',
       c.hint && 'Hint: ' + JSON.stringify(c.hint) + '.',
@@ -123,8 +128,11 @@ function session(
             'INPUT',
           )
           const before = await settle(b)
-          const current = before.controls.find((x) => x.key === c.key)
-          if (!current || !available(current, c))
+          const matches = before.controls.filter(
+            (x) => (x.family ?? x.key) === c.key && x.row === input.row,
+          )
+          const current = matches.length === 1 ? matches[0] : undefined
+          if (!current || !available(current, e, before))
             return {
               applied: false,
               reason: 'Control unavailable. Check current tools.',
@@ -136,7 +144,9 @@ function session(
           )
             return { applied: false, reason: 'Already set.', ...view(before) }
           try {
-            const after = await perform(b, before, { key: c.key, value })
+            const after = await perform(b, before, { key: current.key, value })
+            const effect = rowEffect(before, after, current)
+            if (c.row) requireWeb(effect && effect.rowEffect === e.rowEffect, 'ROW_EFFECT')
             const lines = (s: Surface) =>
               s.text
                 .split(/\n+/)
@@ -155,10 +165,11 @@ function session(
                         x.value !== undefined &&
                         before.controls.some((y) => y.key === x.key && y.value !== x.value),
                     )
-                    .map(({ label, value }) => ({ label, value }))
+                    .map(({ label, value, row }) => ({ label, value, ...(row ? { row } : {}) }))
                 : []
             return {
               applied: true,
+              ...(current.row ? { row: current.row, ...effect } : {}),
               ...(changedValues.length ? { changedValues } : {}),
               ...(addedLines.length ? { addedLines } : {}),
               ...view(after),

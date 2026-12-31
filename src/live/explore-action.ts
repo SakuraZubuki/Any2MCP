@@ -8,6 +8,7 @@ const label = z.string().min(1).max(160)
 const kind = z.enum(['press', 'text', 'number', 'range', 'select', 'check', 'radio'])
 const descriptor = z.strictObject({
   key: hash,
+  row: z.literal(true).optional(),
   label,
   kind,
   options: z.array(label).max(80).optional(),
@@ -21,20 +22,36 @@ const descriptor = z.strictObject({
   hint: z.string().max(240).optional(),
 })
 export type Descriptor = z.infer<typeof descriptor>
-export const MAX_PATH = 6
+export const MAX_PATH = 8
 export const MAX_PROBES = 36
 const example = z.union([z.number(), z.string().max(512), z.boolean()])
 const step = z.strictObject({ key: hash, value: example.optional() })
 export type Step = z.infer<typeof step>
-export const evidence = z.strictObject({
-  control: descriptor,
+const observation = z.strictObject({
   path: z.array(step).min(1).max(MAX_PATH),
   before: hash,
   after: hash,
   textChanged: z.boolean(),
+  rowEffect: z.enum(['changed', 'unavailable']).optional(),
+  otherRows: z.int().nonnegative().max(79).optional(),
   example: z.strictObject({ before: z.string().max(128), after: z.string().max(192) }).optional(),
   revealed: z.array(label).max(80),
 })
+export const evidence = observation
+  .extend({
+    control: descriptor,
+    secondRow: observation.optional(),
+  })
+  .refine(({ control, rowEffect, otherRows, secondRow, path }) => {
+    if (!control.row) return !secondRow && rowEffect === undefined && otherRows === undefined
+    if (!rowEffect || otherRows === undefined) return false
+    return (
+      !secondRow ||
+      ((secondRow.otherRows ?? 0) > 0 &&
+        secondRow.rowEffect === rowEffect &&
+        secondRow.path.at(-1)?.key !== path.at(-1)?.key)
+    )
+  })
 export type Evidence = z.infer<typeof evidence>
 export const profile = z.strictObject({
   resourceDigest: hash,
@@ -57,11 +74,21 @@ export type Profile = z.infer<typeof profile>
 // Values and availability belong to the current state, not to the identity of
 // a control. A new option set or changed bounds require new evidence.
 export function describe(c: Control) {
-  const { value, disabled, ...rest } = c
-  return descriptor.parse(JSON.parse(JSON.stringify(rest)))
+  const { value, disabled, row, family, rowDigest, collection, ...rest } = c
+  return descriptor.parse(
+    JSON.parse(JSON.stringify(row ? { ...rest, key: family, row: true } : rest)),
+  )
 }
-export function available(c: Control, d: Descriptor) {
-  return !c.disabled && equal(describe(c), d)
+export function available(c: Control, e: Evidence, view: Surface) {
+  // With a single example, a row action is bound to that exact record.
+  // A second distinct, repeated observation permits a row parameter.
+  return (
+    !c.disabled &&
+    equal(describe(c), e.control) &&
+    (!e.control.row ||
+      e.secondRow !== undefined ||
+      (c.key === e.path.at(-1)!.key && digest(view) === e.before))
+  )
 }
 export function toolNames(actions: Evidence[]) {
   const result = new Map<string, string>()
@@ -82,6 +109,14 @@ export function toolNames(actions: Evidence[]) {
   return result
 }
 export function schemaFor(c: Descriptor): Record<string, z.ZodType> {
+  const input = valueSchema(c)
+  if (!c.row) return input
+  return {
+    row: z.string().min(1).max(120).describe('Exact row title returned for this tool by web_read.'),
+    ...input,
+  }
+}
+function valueSchema(c: Descriptor): Record<string, z.ZodType> {
   if (c.kind === 'press' || c.kind === 'radio') return {}
   if (c.kind === 'check') return { value: z.boolean() }
   if (c.kind === 'text')
@@ -106,7 +141,7 @@ export function schemaFor(c: Descriptor): Record<string, z.ZodType> {
   return { value: v }
 }
 export function valid(c: Descriptor, value: Step['value']) {
-  if (!z.strictObject(schemaFor(c)).safeParse(value === undefined ? {} : { value }).success)
+  if (!z.strictObject(valueSchema(c)).safeParse(value === undefined ? {} : { value }).success)
     return false
   if (typeof value === 'number' && c.step) {
     const n = (value - (c.min ?? 0)) / c.step
@@ -163,8 +198,31 @@ export async function settle(b: Board, accept?: (view: Surface) => boolean, ms =
   } while (Date.now() < deadline)
   throw new WebFailure('LIVE_WEB_UNVERIFIED')
 }
+// Verify what changed in the addressed record independently of selection
+// order and global status messages. A different record must not be edited.
+export function rowEffect(before: Surface, after: Surface, c: Control) {
+  if (!c.row || !c.collection) return
+  const rows = (v: Surface) => {
+    const map = new Map<string, string[]>()
+    for (const r of v.controls)
+      if (r.row && r.collection === c.collection) {
+        const entries = map.get(r.row) ?? []
+        entries.push(digest(r))
+        map.set(r.row, entries)
+      }
+    return map
+  }
+  const a = rows(before),
+    b = rows(after)
+  const first = a.get(c.row),
+    last = b.get(c.row)
+  a.delete(c.row)
+  b.delete(c.row)
+  if (!first || equal(first, last) || !equal(a, b)) return
+  return { rowEffect: last ? ('changed' as const) : ('unavailable' as const), otherRows: a.size }
+}
 export function succeeded(before: Surface, after: Surface, step: Step, c: Control) {
-  if (equal(before, after)) return false
+  if (equal(before, after) || (c.row && !rowEffect(before, after, c))) return false
   if (c.kind === 'press') return true
   const field = after.controls.find((v) => v.key === c.key)
   return field?.value === (c.kind === 'radio' ? true : step.value)
@@ -177,6 +235,6 @@ export async function perform(b: Board, before: Surface, step: Step) {
 }
 export function stateKey(view: Surface) {
   return digest(
-    view.controls.map((c) => [describe(c), c.disabled, c.kind === 'radio' ? c.value : null]),
+    view.controls.map((c) => [describe(c), c.key, c.disabled, c.kind === 'radio' ? c.value : null]),
   )
 }

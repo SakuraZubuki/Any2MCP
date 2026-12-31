@@ -85,6 +85,36 @@ try {
   } finally {
     await explorer.close()
   }
+  await writeFile(
+    join(temp, 'rows.html'),
+    '<ul><li><span>Aster</span><button>Remove</button></li><li><span>Birch</span><button>Remove</button></li><li><span>Cedar</span><button>Remove</button></li></ul><script>for (const button of document.querySelectorAll("button")) button.onclick=()=>button.parentElement.remove()</script>',
+  )
+  const rowReport = await runAsync(
+    'live-explore',
+    'rows.html',
+    '--confirm-open',
+    '--confirm-edit',
+    '--out',
+    'rows',
+  )
+  assert.deepEqual(rowReport.actions, ['web_read', 'web_press_remove'])
+  assert.equal(rowReport.identity.actions[0].secondRow.otherRows, 2)
+  const rowConfig = JSON.parse(await readFile(join(temp, 'rows/mcp.json'), 'utf8'))
+  const rowClient = new Client({ name: 'installed-rows', version: pkg.version })
+  try {
+    await rowClient.connect(new StdioClientTransport(Object.values(rowConfig.mcpServers)[0]))
+    const name = 'web_press_remove'
+    assert.equal((await rowClient.callTool({ name, arguments: {} })).isError, true)
+    const edited = await rowClient.callTool({ name, arguments: { row: 'Cedar' } })
+    assert.equal(edited.structuredContent.otherRows, 2)
+    const read = await rowClient.callTool({ name: 'web_read', arguments: {} })
+    assert.deepEqual(
+      read.structuredContent.controls.map((c) => c.row),
+      ['Aster', 'Birch'],
+    )
+  } finally {
+    await rowClient.close()
+  }
   const demos = [
     ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(
       /^```json\n([\s\S]*?)\n```$/gm,

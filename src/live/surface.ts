@@ -4,6 +4,10 @@ import { digest, requireWeb, WebFailure, type Board } from './web-page.js'
 
 export type Control = {
   key: string
+  family?: string
+  row?: string
+  collection?: string
+  rowDigest?: string
   label: string
   kind: 'press' | 'text' | 'number' | 'range' | 'select' | 'check' | 'radio'
   disabled: boolean
@@ -82,6 +86,90 @@ function scan() {
       if (text) return text
     }
     return clean(el.getAttribute('title')) || clean(el.getAttribute('placeholder'))
+  }
+  // Treat an item heading as an address supplied by the user, never as
+  // executable code or a CSS selector. Resolve it again on every capture.
+  // A missing/duplicate heading cannot turn a row button into a global one.
+  const rowSelector = 'tr,[role=row],li,[role=listitem]'
+  const scopes = new Map<
+    Element,
+    Map<Element, { row: string; basis: string; text: string; collection: string }>
+  >()
+  function rowOf(el: HTMLElement) {
+    const item = el.closest(rowSelector)
+    if (!item) return undefined
+    const table = item.matches('tr,[role=row]')
+    const parent = item.parentElement?.closest(
+      table ? 'table,[role=table],[role=grid]' : 'ul,ol,[role=list]',
+    )
+    if (!parent || parent.closest(rowSelector)) return null
+    let unique = scopes.get(parent)
+    if (!unique) {
+      unique = new Map()
+      scopes.set(parent, unique)
+      const seen = new Map<string, Element>()
+      const children = parent.querySelectorAll<HTMLElement>(rowSelector)
+      if (children.length > 256) return null
+      // Only the collection is structurally bound. Sorting its records must
+      // not affect which record is addressed by a given title.
+      const path: string[] = []
+      for (let p: Element | null = parent; p && p !== document.body; p = p.parentElement) {
+        if (path.length >= 20 || !p.parentElement) return null
+        path.push(p.tagName + '#' + Array.prototype.indexOf.call(p.parentElement.children, p))
+      }
+      for (const child of children) {
+        if (!visible(child) || child.parentElement?.closest(rowSelector)) continue
+        const anchors = Array.from(
+          child.querySelectorAll<HTMLElement>(
+            table
+              ? 'th[scope=row], [role=rowheader], th:not([scope])'
+              : 'h1,h2,h3,h4,h5,h6,[role=heading]',
+          ),
+        ).filter((h) => h.closest(rowSelector) === child && visible(h))
+        if (!table && !anchors.length) {
+          // A simple list may use one literal text span next to its buttons.
+          // Several text fragments or a hidden heading are ambiguous.
+          const nodes = Array.from(child.childNodes).filter((n) =>
+            n.nodeType === Node.ELEMENT_NODE
+              ? !(n as Element).matches('button,input,select,textarea')
+              : n.nodeType === Node.TEXT_NODE && clean(n.textContent),
+          )
+          const node = nodes[0]
+          if (
+            nodes.length === 1 &&
+            node instanceof HTMLSpanElement &&
+            !node.childElementCount &&
+            !node.hasAttribute('role') &&
+            visible(node)
+          )
+            anchors.push(node)
+        }
+        if (anchors.length !== 1) continue
+        const anchor = anchors[0]!
+        if (
+          anchor.matches('[contenteditable],[aria-live]') ||
+          anchor.querySelector(
+            'button,input,textarea,select,[contenteditable],[role=button],[aria-live]',
+          )
+        )
+          continue
+        const row = words(anchor).normalize('NFC')
+        if (!row || row.length > 120 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(row)) continue
+        const other = seen.get(row)
+        if (other) {
+          unique.delete(other)
+          continue
+        }
+        seen.set(row, child)
+        unique.set(child, {
+          row,
+          basis: JSON.stringify([path, child.tagName, anchor.tagName, anchor.getAttribute('role')]),
+          collection: JSON.stringify(path),
+          text: child.innerText.slice(0, 2048),
+        })
+      }
+    }
+    return unique.get(item) ?? null
   }
   const overrides = '[formaction],[formtarget],[formmethod],[formenctype],[formnovalidate]'
   const sensitive = (el: Element) => {
@@ -245,7 +333,16 @@ function scan() {
     const disabled =
       el.matches(':disabled,[disabled],[readonly]') ||
       !!el.closest('[aria-disabled=true],[aria-readonly=true]')
-    const control: Raw = { label, disabled, ...data }
+    const identity = rowOf(el)
+    if (identity === null) continue
+    const control: Raw = {
+      label,
+      disabled,
+      ...data,
+      ...(identity
+        ? { row: identity.row, collection: identity.collection, rowDigest: identity.text }
+        : {}),
+    }
     if (
       (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) &&
       el.type === 'submit' &&
@@ -259,7 +356,12 @@ function scan() {
     entries.push({
       el,
       control,
-      role: [el.tagName, role, el instanceof HTMLInputElement ? el.type : ''].join('.'),
+      role: [
+        el.tagName,
+        role,
+        el instanceof HTMLInputElement ? el.type : '',
+        ...(identity ? [identity.basis] : []),
+      ].join('.'),
       indices,
     })
   }
@@ -343,10 +445,20 @@ async function capture<T>(
       ambiguous = new Set<string>()
     const entries = data.entries
       .map(({ role, control, indices }, index) => {
-        const name = digest([control.kind, control.label.normalize('NFC')])
+        const verb = digest([control.kind, control.label.normalize('NFC')])
+        const family = digest([verb, role])
+        const name = control.row ? digest([verb, control.row]) : verb
         if (labels.has(name)) ambiguous.add(name)
         labels.add(name)
-        return { name, index, indices, control: { ...control, key: digest([name, role]) } }
+        const id = control.row
+          ? {
+              key: digest([family, control.row]),
+              family,
+              collection: digest(control.collection),
+              rowDigest: digest(control.rowDigest),
+            }
+          : { key: family }
+        return { name, index, indices, control: { ...control, ...id } }
       })
       .filter((e) => !ambiguous.has(e.name))
     requireWeb(entries.length <= 80, 'LIMIT')

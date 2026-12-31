@@ -17,7 +17,8 @@ export async function ask(cli, args, root = process.cwd()) {
       try {
         const event = JSON.parse(line)
         if (event.type === 'call') console.log('AI →', event.tool, JSON.stringify(event.input))
-        if (event.type === 'review') console.log('重新核对', event.untouched ?? event.pendingForms)
+        if (event.type === 'review')
+          console.log('重新核对', event.untouched ?? event.pendingForms ?? event.visibleRows)
         if (event.type === 'result' && event.output.addedLines?.length)
           console.log('界面 →', event.output.addedLines.join(' · '))
       } catch {
