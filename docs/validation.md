@@ -26,8 +26,10 @@ npm run verify
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
 FORMS=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:forms)
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
-  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-compose.test.mjs
+  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-compose.test.mjs
 ```
+
+[字段变化测试](../test/live-linux-effects.test.mjs)只给控件范围，在 Gucharmap、Geany 和 Pluma 上跨连接验证新输入、操作方向、读数和导出。Qwen3-4B 曾在要求缩小时选中放大。单服务、单个数字且增减要求明确时，本机客户端按实测方向排除相反工具。多步或含糊指令仍需核对实际调用。
 
 [跨软件组合测试](../test/live-linux-compose.test.mjs)使用模拟规划响应和真实窗口。Gcolor3 → Pluma 验证移除样例、关闭模型后仍可调用，操作替换、中间状态变化和来源失效会被拒绝。Galculator → Gcolor3 分别授权两个镜像，验证换值、拒绝覆盖红色分量、拒绝越界参数和交换镜像。
 

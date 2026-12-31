@@ -34,6 +34,7 @@ export type DesktopOptions = {
   discoverTask?: string
   learnText?: boolean
   discoverText?: boolean
+  discoverEffects?: boolean
   only?: string[]
   asset?: string[]
   visible?: boolean
@@ -124,6 +125,19 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
         selected.length <= 7),
     'TEXT_SCOPE',
   )
+  ensureDesktop(
+    !options.discoverEffects ||
+      (options.confirmTrials &&
+        whole &&
+        selected.length >= 2 &&
+        selected.length <= 6 &&
+        !options.learnText &&
+        !options.discoverText &&
+        !options.menus &&
+        options.discoverTask === undefined &&
+        options.learnTask === undefined),
+    'EFFECT_SCOPE',
+  )
   const taskFile = options.discoverTask ?? options.learnTask
   ensureDesktop(
     taskFile === undefined ||
@@ -160,7 +174,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     ...(selected.length
       ? {
           selected:
-            options.discoverText || options.discoverTask !== undefined
+            options.discoverEffects || options.discoverText || options.discoverTask !== undefined
               ? [...selected].sort()
               : selected,
         }
@@ -169,6 +183,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     trials: !!options.confirmTrials,
     ...(options.learnText ? { learnText: true } : {}),
     ...(options.discoverText ? { discoverText: true } : {}),
+    ...(options.discoverEffects ? { discoverEffects: true } : {}),
     ...(task ? { task } : {}),
   })
 }

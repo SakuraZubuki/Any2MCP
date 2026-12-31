@@ -1,5 +1,6 @@
 import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
 import { learnDesktopTask, learnOperations, type TaskBinding } from './desktop-task.js'
+import { learnDesktopEffects } from './desktop-effects.js'
 import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -273,6 +274,16 @@ export async function createDesktop(
     approveOperations?: string
   },
 ) {
+  if (o.discoverEffects) {
+    check(
+      !o.readOnly &&
+        !o.discoverOperations &&
+        o.approveOperations === undefined &&
+        o.approveTask === undefined,
+      'EFFECT_SCOPE',
+    )
+    return openDesktop(await getDesktopSource(target, o))
+  }
   if (o.discoverOperations || o.approveOperations !== undefined) {
     const apply = o.approveOperations !== undefined
     check(
@@ -383,9 +394,18 @@ export async function openDesktop(
         )
     }
     const chosen = choose(source, start, candidates)
+    // A transient GTK startup message may persist until the first edit.
+    // For multi-line effect trials start beyond that interval, then check the
+    // entire window again. Never discard status text from the state digest.
+    const waitForStatus =
+      source.linux &&
+      source.discoverEffects &&
+      start.lines.length > 0 &&
+      chosen.some((c) => c.control.kind === 'multiline')
     const next = async () => {
       await host.close()
       host = await startApp(source, bridge)
+      if (waitForStatus) await pause(1500)
       const state = await settle(host, host.view)
       check(host.bundle === bundle && digest(state) === initial, 'TRIAL_RESET')
       return state
@@ -404,7 +424,13 @@ export async function openDesktop(
       ...(source.operationApproval ? { operationProposal: group } : {}),
     }
 
-    if (source.learnText || source.discoverText || source.task || source.operationApproval) {
+    if (
+      source.discoverEffects ||
+      source.learnText ||
+      source.discoverText ||
+      source.task ||
+      source.operationApproval
+    ) {
       const binding: TaskBinding = {
         start,
         finish: group?.finish ?? proposal?.finish,
@@ -423,18 +449,20 @@ export async function openDesktop(
             }),
           ]),
       }
-      const app = source.task
-        ? await learnDesktopTask(binding, source.task, expected)
-        : group && group.kind !== 'editor'
-          ? await learnOperations(binding, operationTests(group, chosen), expected)
-          : await learnDesktopText(
-              {
-                ...binding,
-                discover: !!source.discoverText,
-                retained: !!source.retainedFrom,
-              },
-              expected,
-            )
+      const app = source.discoverEffects
+        ? await learnDesktopEffects(binding, expected)
+        : source.task
+          ? await learnDesktopTask(binding, source.task, expected)
+          : group && group.kind !== 'editor'
+            ? await learnOperations(binding, operationTests(group, chosen), expected)
+            : await learnDesktopText(
+                {
+                  ...binding,
+                  discover: !!source.discoverText,
+                  retained: !!source.retainedFrom,
+                },
+                expected,
+              )
       return { ...app, source, identity: { ...identity, ...app.identity } }
     }
     let trials: Trial[] = []

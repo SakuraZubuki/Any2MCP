@@ -30,7 +30,7 @@ const strict = (properties: ObjectValue, required: string[] = Object.keys(proper
 const finalAnswer = strict({ answer: { type: 'string' } })
 const desktopPrefix = /^(?:first_|second_)?desktop_/
 const taskName =
-  /^((?:first_|second_)?desktop_)(?:task_[a-z][a-z0-9_]*|add|subtract|multiply|divide|rgb_to_hex)$/
+  /^((?:first_|second_)?desktop_)(?:(?:task|effect)_[a-z][a-z0-9_]*|add|subtract|multiply|divide|rgb_to_hex)$/
 const webPrefix = /^(?:first_|second_)?web_/
 
 const dialogGuide =
@@ -201,6 +201,26 @@ async function catalog(client: Peer, goal: string) {
         }),
     }
   })
+  const opposite: string[] = []
+  // For a single numeric field, an unambiguous direction in the goal
+  // can rule out an opposite effect. A menu caption alone cannot.
+  const increase = /放大|增大|调大|提高|增加|\b(?:zoom in|enlarge|increase|raise)\b/iu.test(goal)
+  const decrease = /缩小|减小|调小|降低|减少|\b(?:zoom out|shrink|decrease|reduce|lower)\b/iu.test(
+    goal,
+  )
+  if (
+    increase !== decrease &&
+    goal.match(/\d+/g)?.length === 1 &&
+    !/别|不要|不许|禁止|无需|不用|\b(?:not|avoid|never|don't|without)\b/iu.test(goal) &&
+    tools.every((t) => t.name === 'desktop_read' || t.name.startsWith('desktop_effect_'))
+  ) {
+    for (const t of tools)
+      if (
+        t.name.startsWith('desktop_effect_') &&
+        t._meta?.['any2mcp/observed-direction'] === (increase ? 'decrease' : 'increase')
+      )
+        opposite.push(t.name)
+  }
   const stored: StoredTool[] = []
   for (const tool of tools) {
     const action = tool._meta?.['any2mcp/stored-action']
@@ -226,6 +246,7 @@ async function catalog(client: Peer, goal: string) {
   }
   return {
     stored,
+    opposite,
     observers: tools
       .filter(
         (t) =>
@@ -340,8 +361,17 @@ export async function runAgent(
 }> {
   const { model, goal, maxSteps, onEvent } = options
   const port = agentPort(options)
-  const { tools: allTools, validators, actions, observers, stored } = await catalog(client, goal)
+  const {
+    tools: allTools,
+    validators,
+    actions,
+    observers,
+    stored,
+    opposite,
+  } = await catalog(client, goal)
   const { blocked, removals, intents } = await savedScope(stored, goal, port, model)
+  for (const name of opposite) blocked.add(name)
+  if (opposite.length) onEvent?.({ type: 'opposite-effect', blocked: opposite })
   const tools = allTools.filter((t) => !blocked.has(t.name))
   if (stored.length) onEvent?.({ type: 'scope', intents })
   // Discover availability from each verified local view, never by parsing

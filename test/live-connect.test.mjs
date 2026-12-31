@@ -52,7 +52,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
-    const { proposal, published = proposal, windowApproval = '${approval}', extra } = ${JSON.stringify(proposalOptions)}
+    const { proposal, published = proposal, windowApproval = '${approval}', extra, effectNames = ['desktop_effect_press_next'] } = ${JSON.stringify(proposalOptions)}
     const operationMode = args.includes('--discover-operations')
     const approved = operationMode && args.includes('--approve-operations')
     const operations = approved && proposal.kind !== 'editor'
@@ -63,6 +63,8 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       ? ['desktop_uppercase','desktop_lowercase'].map(name=>({name,plan:[],resource:'live://session/export/txt'}))
       : undefined
     const actions = ['desktop_read']
+    const effects = args.includes('--discover-effects')
+      ? {operations:effectNames.map(name=>({name}))} : undefined
     const editing = args.includes('--confirm-edit')
     if (editing) fs.mkdirSync(args[4], { recursive: true })
     const auto = args.includes('--approve-task')
@@ -76,12 +78,13 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     if (textOperation) actions.push('desktop_uppercase')
     if (textOperations) actions.push(...textOperations.map(o=>o.name))
     if (operations) actions.push(...operations.map(o=>o.name))
+    if (effects) actions.push(...effectNames)
     if (editing && extra) actions.push(extra)
     console.log(JSON.stringify({pin:'${approval}', edit:editing,
       taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
       operationProposal: !editing && operationMode ? proposal : undefined,
       actions,identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
-        operations, operationProposal: approved ? published : undefined,
+        operations, effects, operationProposal: approved ? published : undefined,
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
   )
@@ -524,6 +527,160 @@ test('connect desktop limits automatic text discovery to explicitly approved cho
         '--discover-text',
       ],
     ])
+  }
+})
+
+const effectFlag = '--discover-effects'
+const effectCandidates = [
+  { name: 'desktop_press_next', title: 'Next', control: { kind: 'press', label: 'Next' } },
+  { name: 'desktop_set_note', title: 'Note', control: { kind: 'text', label: 'Note' } },
+  {
+    name: 'desktop_set_size',
+    title: 'Size',
+    control: { kind: 'range', label: 'Size', min: 1, max: 100 },
+  },
+]
+
+test('connect desktop discovers effects only after OPEN, a field and commands, then TRIAL', async (t) => {
+  const run = await desktopPreview(t, { candidates: effectCandidates })
+  const flags = [effectFlag]
+  const cancelled = await run('TRIAL\n1 2\nTRIAL\n', flags)
+  assert.equal(cancelled.status, 0, cancelled.stderr)
+  assert.deepEqual(cancelled.grants, [])
+  for (const input of ['OPEN\n\n', 'OPEN\n2 1\n\n', 'OPEN\n1 3\nTEST\n']) {
+    const declined = await run(input, flags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [[]])
+    assert.doesNotMatch(declined.stdout, /live:\/\/session/)
+    assert.deepEqual(declined.agent, [])
+  }
+  for (const [target, grant, choices] of [
+    ['Board.app', [], [1, 2]],
+    ['/usr/bin/Board', image, [3, 1]],
+  ]) {
+    const learned = await run(
+      'OPEN\n' + choices.join(' ') + '\nTRIAL\n试算\n',
+      [...grant, effectFlag],
+      target,
+    )
+    assert.equal(learned.status, 0, learned.stderr)
+    assert.deepEqual(learned.grants, [
+      grant,
+      [
+        ...grant,
+        ...edit,
+        ...choices.flatMap((i) => ['--allow-tool', effectCandidates[i - 1].name]),
+        '--confirm-trials',
+        effectFlag,
+      ],
+    ])
+    const notice = learned.stdout.split('输入 TRIAL')[0]
+    assert.match(notice, /Size.*range 1 至 100/)
+    assert.match(notice, /无外部影响.*反复执行/)
+    assert.match(notice, /可重复性.*不推断业务含义/)
+    assert.match(learned.stdout, /可用工具 desktop_read · desktop_effect_press_next/)
+    assert.match(learned.stdout, /字符串参数 value.*同一字段/)
+    assert.equal(learned.stdout.match(/live:\/\/session\/export\/txt/g)?.length, 1)
+    assert.ok(learned.agent.includes('--confirm-edit') && !learned.agent.includes(effectFlag))
+  }
+})
+
+test('connect desktop effects allow a subset of approved commands to publish', async (t) => {
+  const candidates = [...textCandidates, effectCandidates[0]]
+  const run = await desktopPreview(
+    t,
+    { menus: ['Edit'], candidates },
+    {
+      effectNames: ['desktop_effect_menu_upper', 'desktop_effect_menu_lower'],
+    },
+  )
+  const flags = [effectFlag, '--menu', 'Edit']
+  const choices = [3, 4, 1, 9, 2, 6]
+  const learned = await run('OPEN\n' + choices.join(' ') + '\nTRIAL\n\n', flags)
+  assert.equal(learned.status, 0, learned.stderr)
+  assert.deepEqual(learned.grants, [
+    ['--menu=Edit'],
+    [
+      '--menu=Edit',
+      ...edit,
+      ...choices.flatMap((i) => ['--allow-tool', candidates[i - 1].name]),
+      '--confirm-trials',
+      effectFlag,
+    ],
+  ])
+  assert.match(learned.stdout, /已验证 2 项操作/)
+  assert.ok(learned.published)
+  const unapproved = await run('OPEN\n1 2\nTRIAL\n', [effectFlag])
+  assert.notEqual(unapproved.status, 0)
+  assert.deepEqual(unapproved.grants, [[]])
+  assert.match(unapproved.stderr, /菜单项目与授权路径不符/)
+})
+
+test('connect desktop effects reject conflicting modes and invalid control sets before trials', async (t) => {
+  const candidates = [
+    ...effectCandidates,
+    { name: 'desktop_busy', control: { kind: 'text', label: 'Busy', value: 'occupied' } },
+    { name: 'desktop_mark', control: { kind: 'check', label: 'Marked' } },
+    { name: 'desktop_missing', control: { kind: 'range', label: 'Missing', min: 0 } },
+    { name: 'desktop_fraction', control: { kind: 'range', label: 'Fraction', min: 0.1, max: 1 } },
+    ...textCandidates.slice(1),
+    {
+      name: 'desktop_badvalue',
+      control: { kind: 'range', label: 'Fractional value', min: 1, max: 20, value: '2.25' },
+    },
+    { name: 'desktop_read', control: { kind: 'press', label: 'Unexpected' } },
+  ]
+  const run = await desktopPreview(t, { menus: ['Edit'], candidates })
+  const flags = [effectFlag, '--menu', 'Edit']
+  for (const [target, extra] of [
+    ['index.html', []],
+    ['Board.app', ['--menus']],
+    ['Board.app', ['--learn-task', 'a.json']],
+    ['Board.app', ['--discover-task', 'a.json']],
+    ['Board.app', ['--discover-operations']],
+    ['Board.app', ['--menu', 'Edit', '--learn-text']],
+    ['Board.app', ['--menu', 'Edit', '--discover-text']],
+  ]) {
+    const rejected = await run('OPEN\n', [effectFlag, ...extra], target)
+    assert.notEqual(rejected.status, 0)
+    assert.deepEqual(rejected.grants, [])
+    assert.doesNotMatch(rejected.stdout, /输入 OPEN/)
+  }
+  for (const selection of [
+    '1',
+    '2',
+    '1 8',
+    '1 2 2',
+    '1 2 3',
+    '1 4',
+    '1 5',
+    '1 6',
+    '1 7',
+    '1 15',
+    '2 16',
+    '2 1 8 9 10 11 12',
+  ]) {
+    const rejected = await run('OPEN\n' + selection + '\nTRIAL\n', flags)
+    assert.notEqual(rejected.status, 0)
+    assert.deepEqual(rejected.grants, [['--menu=Edit']])
+    assert.doesNotMatch(rejected.stdout, /输入 TRIAL|occupied/)
+  }
+})
+
+test('connect desktop effects withdraw changed or expanded services before offering a client', async (t) => {
+  for (const change of [
+    { windowApproval: 'e'.repeat(64) },
+    { extra: 'desktop_press_next' },
+    { effectNames: [] },
+    { effectNames: ['desktop_press_next'] },
+    { effectNames: ['desktop_effect_press_next', 'desktop_effect_other'] },
+  ]) {
+    const run = await desktopPreview(t, { candidates: effectCandidates }, change)
+    const refused = await run('OPEN\n1 2\nTRIAL\n试算\n', [effectFlag])
+    assert.notEqual(refused.status, 0)
+    assert.match(refused.stderr, /已撤下/)
+    assert.equal(refused.published, false)
+    assert.deepEqual(refused.agent, [])
   }
 })
 

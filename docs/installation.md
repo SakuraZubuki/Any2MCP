@@ -69,9 +69,11 @@ CLI=./node_modules/.bin/any2mcp
 
 两组不同输入都须符合已知规则，大小写操作另测全大写和全小写。服务只公开 `desktop_read` 和通过验证的变换，每次调用传入 `value`。同一连接可从 `live://session/export/txt` 取回最近的已核验结果。断开后丢弃临时文档。
 
+对于未知命令，可单独用 `--discover-effects`。沿用预览摘要和试写授权，选择一个空文本框或有界整数控件和 1 至 5 个按钮或菜单命令。例如在 Pluma 的 Edit 菜单预览中选 Document、Select All 和 Change Case › Title Case。只在无外部影响的临时环境授权。生成的 `desktop_effect_*` 工具接受一个字符串 `value`，回读同一字段。只验证变化可重复，结果仍需独立验收。
+
 跨两个桌面服务传值时，给 `live-agent` 加上 `--with`、`--with-pin` 和 `--confirm-open --confirm-edit --confirm-share`。在 `--goal` 里按顺序指定每个软件各做一个操作，并选择一种模式。
 
-- 第一步是编辑器变换时用 `--pipe-text '原文'`，是桌面任务时用 `--pipe-result`。
+- 第一步是编辑器变换时用 `--pipe-text '原文'`，是桌面任务（含 `desktop_effect_*`）时用 `--pipe-result`。
 - 第二步可以是编辑器变换或桌面任务。在目标中写明哪一个字段接收全文和其余参数值，例如“先算 28 加 47，结果作为红色分量，绿色 92，蓝色 203，转成十六进制颜色”。
 
 客户端核对窗口、资源和操作结果后，直接把回读全文交给第二个软件。编辑器输入限 1 至 512 个 UTF-16 码元。只用非敏感数据，命令行和记录可能含原文。两个窗口的结果分别保存在 `desktop.txt` 和 `other-desktop.txt`。

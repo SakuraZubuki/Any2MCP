@@ -12,6 +12,7 @@ export type LiveTool = {
   description: string
   inputSchema: Record<string, z.ZodType>
   mutates: boolean
+  direction?: 'increase' | 'decrease'
   storeHint?: 'create' | 'remove'
   run: (input: Record<string, unknown>) => Promise<Record<string, unknown>>
 }

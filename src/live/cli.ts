@@ -327,6 +327,10 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--discover-effects',
+          'test one approved empty text field or bounded integer control with 1 to 5 repeatable menu items or buttons. Requires --approve-visible, --allow-tool, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--discover-operations',
           'propose a group of desktop controls and test reusable operations with synthetic inputs. No example file is required',
         )

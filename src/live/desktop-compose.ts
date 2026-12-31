@@ -25,9 +25,15 @@ export type ComposeOptions = Grant & {
 }
 
 function plannedName(first: string, second: string) {
-  const short = (name: string) => name.replace(/^desktop_(?:task_)?/, '')
-  const name = 'desktop_task_' + short(first) + '_then_' + short(second)
-  return name.length <= 63 ? name : name.slice(0, 50) + '_' + hash(name).slice(0, 12)
+  const short = (name: string) => name.replace(/^desktop_(?:task_|effect_(?:press|menu)_)?/, '')
+  const a = short(first),
+    b = short(second)
+  const name = 'desktop_task_' + a + '_then_' + b
+  if (name.length <= 63) return name
+  // Keep both command endings visible even when menu paths are long.
+  const tail = (s: string) =>
+    s.length <= 15 ? s : s.slice(-15).replace(/^[^_]*_/, '') || s.slice(-15)
+  return 'desktop_task_' + tail(a) + '_then_' + tail(b) + '_' + hash(name).slice(0, 12)
 }
 function argumentsFor(e: DesktopExample, target: ChainSource['plan']['target']) {
   if (!target) {

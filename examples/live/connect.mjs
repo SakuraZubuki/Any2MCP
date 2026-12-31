@@ -27,6 +27,7 @@ const command = new Command()
   .option('--menu <名称>', '读取指定顶层菜单的项目，可重复，最多 6 个', collect, [])
   .option('--learn-text', '配合 --menu 从空白编辑器和所选菜单命令学习文本变换')
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
+  .option('--discover-effects', '选择一个字段和 1 至 5 个按钮或菜单命令，试验同一字段的可重复变化')
   .option('--learn-task <json>', '从 JSON 示范和留出样本学习桌面任务，按需用 --menu 展开菜单')
   .option('--discover-task <json>', '只提供输入和期望结果，自动组合获准控件来探索桌面任务')
   .option('--discover-operations', '按窗口控件建议可试验的桌面操作，无需示范文件或逐项选择')
@@ -46,6 +47,7 @@ const {
   linuxImage,
   learnText,
   discoverText,
+  discoverEffects,
   learnTask,
   discoverTask,
   discoverOperations,
@@ -54,7 +56,8 @@ const textFlag = learnText ? '--learn-text' : discoverText ? '--discover-text' :
 const taskFile = discoverTask ?? learnTask
 const taskFlag = discoverTask !== undefined ? '--discover-task' : '--learn-task'
 const task = taskFile !== undefined
-const windowOnly = window || menus || menu.length > 0 || task || discoverOperations
+const windowOnly =
+  window || menus || menu.length > 0 || task || discoverOperations || discoverEffects
 const linuxPath = /^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/
 const unique = (names) => new Set(names.map((s) => s.normalize('NFC'))).size === names.length
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
@@ -247,6 +250,35 @@ function matchesOperations(proposal, { identity, actions, edit }) {
   )
 }
 
+function matchesEffects(limit, { identity, actions, edit }) {
+  const verified = identity?.effects?.operations
+  if (!edit || !Array.isArray(verified) || !verified.length || verified.length > limit) return false
+  const names = verified.map((o) => o?.name)
+  return (
+    names.every(
+      (name) => typeof name === 'string' && /^desktop_effect_[a-z0-9_]{1,48}$/.test(name),
+    ) &&
+    unique(names) &&
+    Array.isArray(actions) &&
+    isDeepStrictEqual(['desktop_read', ...names].sort(), [...actions].sort())
+  )
+}
+
+function effectField({ kind, min, max, value, disabled, selected }) {
+  if (disabled || selected !== undefined) return false
+  if (kind === 'range') {
+    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min >= max) return false
+    return (
+      value === undefined ||
+      (typeof value === 'string' &&
+        /^-?(?:0|[1-9]\d*)(?:\.0+)?$/.test(value) &&
+        Number(value) >= min &&
+        Number(value) <= max)
+    )
+  }
+  return (kind === 'text' || kind === 'multiline') && (value === undefined || value === '')
+}
+
 async function chooseControls({ identity, taskProposal, operationProposal }, linux) {
   const { approval, candidates, menus: roots } = identity
   if (
@@ -277,6 +309,9 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
       i + 1,
       pretty(title || control.label),
       /^[a-z]+$/.test(control.kind) ? control.kind : pretty(control.kind),
+      ...(discoverEffects && control.kind === 'range' && effectField(control)
+        ? [control.min, '至', control.max]
+        : []),
       ...(task ? [pretty(name)] : []),
     ),
   )
@@ -290,6 +325,10 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
     )
     console.log('成功后仅开放任务和读取工具。')
     instruction = '输入 1 至 16 个不重复的编号，支持 press、menu、text、multiline 和 range'
+  } else if (discoverEffects) {
+    console.log('选一个空白文本框（text 或 multiline）或有上下限的整数控件（range）。')
+    console.log('再选 1 至 5 个按钮（press）或菜单命令（menu）。菜单需先用 --menu 指定。')
+    instruction = '输入 2 至 6 个不重复的编号，顺序不限'
   } else if (textFlag) {
     if (discoverText) {
       console.log('选择一个空白多行编辑器（multiline）和 1 至 6 个允许试验的菜单命令（menu）。')
@@ -323,6 +362,19 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
       chosen.some(({ control }) => !taskKinds.includes(control.kind))
     )
       throw Error('请按提示选择不重复的任务控件。只读预览已保留。')
+  } else if (discoverEffects) {
+    const fields = chosen.filter(({ control }) => !['menu', 'press'].includes(control.kind))
+    if (
+      chosen.length !== numbers.length ||
+      chosen.length < 2 ||
+      chosen.length > 6 ||
+      chosen.some(
+        ({ name }) => !/^desktop_[a-z0-9_]{1,55}$/.test(name) || name === 'desktop_read',
+      ) ||
+      fields.length !== 1 ||
+      !effectField(fields[0].control)
+    )
+      throw Error('请选一个空白文本框或有界整数控件和 1 至 5 个不同命令。只读预览已保留。')
   } else if (textFlag) {
     const editors = chosen.filter(({ control }) => control.kind === 'multiline')
     const commands = chosen.filter(({ control }) => control.kind === 'menu')
@@ -346,7 +398,7 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
         approval,
         ...chosen.flatMap((c) => ['--allow-tool', c.name]),
       ]
-  if (task || linux || chosen.some(({ control }) => control.kind === 'menu')) {
+  if (task || discoverEffects || linux || chosen.some(({ control }) => control.kind === 'menu')) {
     if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
     if (task) {
       if (auto) showProposal(auto)
@@ -361,6 +413,11 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
         (discoverTask ? '' : '训练示范和留出验证都会执行两轮。') +
           '每次试验和后续任务调用都使用新的应用进程。',
       )
+    } else if (discoverEffects) {
+      console.log(
+        '将反复填入合成样本，执行所选命令并回读同一字段。只选无外部影响、可反复执行的命令。',
+      )
+      console.log('只发布能重复改变该字段的操作和读取工具。试验只验证可重复性，不推断业务含义。')
     } else if (discoverText)
       console.log(
         '将用合成样本自动探索，重新组合所选动作，可能重复调用。请仅授权无外部影响的临时新实例。',
@@ -377,14 +434,21 @@ async function chooseControls({ identity, taskProposal, operationProposal }, lin
     )
     if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL') return
     scope.push('--confirm-trials')
+    if (discoverEffects) scope.push('--discover-effects')
     if (textFlag) scope.push(textFlag)
     if (task) scope.push(taskFlag, taskFile)
   }
-  return { scope, taskApproval: auto?.approval }
+  return {
+    scope,
+    taskApproval: auto?.approval,
+    effectLimit: discoverEffects ? chosen.length - 1 : undefined,
+  }
 }
 
 async function run() {
   const input = command.args[0]
+  if (discoverEffects && (task || textFlag || menus || discoverOperations))
+    throw Error('--discover-effects 不能与 --menus 或其他学习和探索模式同时使用。')
   if (discoverOperations && (task || textFlag || menus))
     throw Error('--discover-operations 不能与 --menus 或其他学习和探索模式同时使用。')
   if (learnText && discoverText) throw Error('--learn-text 与 --discover-text 不能同时使用。')
@@ -414,7 +478,7 @@ async function run() {
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
   if (!desktop && windowOnly)
     throw Error(
-      '--window、--menus、--menu、--learn-task、--discover-task 和 --discover-operations 仅适用于桌面应用。',
+      '--window、--menus、--menu、--learn-task、--discover-task、--discover-operations 和 --discover-effects 仅适用于桌面应用。',
     )
   if (menus && menu.length) throw Error('--menus 与 --menu 不能同时使用。')
   if (
@@ -452,6 +516,8 @@ async function run() {
     }
     if (discoverOperations)
       console.log('只读预览将根据可见控件推荐操作，无需示范文件。确认建议后才会试验。')
+    if (discoverEffects)
+      console.log('无需示范文件。只读预览后请核对字段与命令，另行确认后才会反复试验。')
     if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   }
   const parent = installed ? process.cwd() : resolve('.any2mcp')
@@ -484,7 +550,7 @@ async function run() {
     console.log('预览报告', join(dir, 'report.json'))
     const permission = desktop ? await chooseControls(preview, linux) : { scope: [] }
     if (!permission) return
-    const { scope, taskApproval } = permission
+    const { scope, taskApproval, effectLimit } = permission
     if (!desktop) {
       console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
       console.log(
@@ -505,6 +571,7 @@ async function run() {
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
+        (discoverEffects && !matchesEffects(effectLimit, report)) ||
         (discoverOperations && !matchesOperations(preview.operationProposal, report))
       ) {
         rmSync(dir, { recursive: true, force: true })
@@ -534,7 +601,9 @@ async function run() {
     }
     console.log('UTF-8 结果资源', pretty('live://session/export/txt'))
   }
-  if (discoverOperations && report.edit)
+  if (discoverEffects && report.edit)
+    console.log('调用时用字符串参数 value 传入初值，结果为同一字段回读的新值。')
+  if ((discoverOperations || discoverEffects) && report.edit)
     console.log(
       '已验证',
       report.actions.length - 1,
@@ -552,7 +621,7 @@ async function run() {
     console.log('核对并保留服务摘要', report.pin)
   }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
-  if (discoverOperations && !report.edit) return
+  if ((discoverOperations || discoverEffects) && !report.edit) return
   console.log('本机模型将收到目标和界面数据，并保存任务记录。')
   const goal = await prompt('输入任务让本机 AI 使用这份 MCP。直接回车只生成服务。')
   if (!goal) return

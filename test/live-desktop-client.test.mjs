@@ -147,6 +147,9 @@ test('only live-desktop offers control approvals and never accepts browser flags
   )
   assert.equal(discovery.opts().discoverOperations, true)
   assert.equal(discovery.opts().approveOperations, approval)
+  const effects = get('live-desktop')
+  assert.deepEqual(effects.parseOptions(['--discover-effects']).unknown, [])
+  assert.equal(effects.opts().discoverEffects, true)
   for (const flag of ['--visible', '--asset'])
     assert.ok(desk.parseOptions([flag]).unknown.includes(flag))
   for (const family of ['web', 'code', 'explore']) {
@@ -154,7 +157,7 @@ test('only live-desktop offers control approvals and never accepts browser flags
     assert.ok(cmd.parseOptions(['--allow-control', 'X']).unknown.length)
     assert.ok(cmd.parseOptions(['--approve-visible', 'x']).unknown.length)
     assert.ok(cmd.parseOptions(['--confirm-trials']).unknown.length)
-    for (const flag of ['--discover-operations', '--approve-operations'])
+    for (const flag of ['--discover-operations', '--approve-operations', '--discover-effects'])
       assert.ok(cmd.parseOptions([flag]).unknown.includes(flag))
   }
 })
@@ -470,6 +473,51 @@ test('an invalid numeric continuation never reaches the app, and a second displa
       fake.calls.filter((c) => c.name.includes('_press_')).map((c) => c.name),
       ['2', '8', 'add', '4', '7', 'result'].map(key),
     )
+  }
+})
+
+test('only observed numeric directions can exclude an opposite action before dispatch', async (t) => {
+  const command = (n, direction) => ({
+    ...setter('desktop_effect_press_' + n),
+    _meta: { 'any2mcp/observed-direction': direction },
+  })
+  const up = command('alpha', 'increase'),
+    down = command('beta', 'decrease')
+  const tools = [reader(), up, down]
+  const state = (text = '') => ({
+    title: 'untitled',
+    text,
+    controls: [
+      { kind: 'result', label: 'Size', value: text },
+      ...[up, down].map((t) => ({ kind: 'operation', label: 'press', tool: t.name })),
+    ],
+  })
+  const requested = (t) => ({ tool: t.name, input: { value: '29' } })
+  for (const [goal, correct, wrong] of [
+    ['设为 29，然后缩小一次', down, up],
+    ['Zoom in once from 29', up, down],
+  ]) {
+    const f = await fixture(
+      t,
+      tools,
+      (name) =>
+        name === 'desktop_read'
+          ? state()
+          : { ...state('observed'), applied: true, verification: 'repeat' },
+      [requested(wrong), requested(correct), answer],
+    )
+    await f.run(goal)
+    assert.deepEqual(
+      f.calls.map((x) => x.name),
+      ['desktop_read', correct.name],
+    )
+    assert.ok(!f.schema(0).includes(wrong.name))
+    assert.ok(f.schema(0).includes(correct.name))
+  }
+  for (const goal of ['把 29 放大后缩小', 'Increase 29 and 30', '不要缩小 29', 'Read the size']) {
+    const f = await fixture(t, tools, () => state(), [{ tool: 'desktop_read', input: {} }, answer])
+    await f.run(goal)
+    for (const tool of [up, down]) assert.ok(f.schema(0).includes(tool.name))
   }
 })
 

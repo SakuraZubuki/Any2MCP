@@ -363,7 +363,7 @@ export async function learnDesktopTask(
   expected?: Record<string, unknown>,
 ) {
   const task = await calibrate(b, lesson, expected)
-  return session(b, [task], { task: task.proof }, !!expected)
+  return taskSession(b, [task], { task: task.proof }, !!expected)
 }
 
 export async function learnOperations(
@@ -382,14 +382,28 @@ export async function learnOperations(
     tasks.push(await calibrate(b, op.lesson, prior, op, probes))
   }
   probes?.clear()
-  return session(b, tasks, { operations: tasks.map((t) => t.proof) }, !!expected)
+  return taskSession(b, tasks, { operations: tasks.map((t) => t.proof) }, !!expected)
 }
 
 // All tools for a single window share the last verified result, export and
 // lifetime. Switching operations must not read a prior tool's cached output.
-function session(
+export type CheckedOperation<P> = {
+  proof: { name: string; channel: string }
+  direction?: 'increase' | 'decrease'
+  label: string
+  description: string
+  inputSchema: Record<string, z.ZodType>
+  prepare: (args: unknown) => P
+  execute: (prepared: P) => Promise<{
+    text: string
+    final: { view: DesktopView; states: string[] }
+    verification: string
+  }>
+}
+
+export function taskSession<P>(
   b: TaskBinding,
-  tasks: Calibrated[],
+  tasks: CheckedOperation<P>[],
   identity: Record<string, unknown>,
   reconnected: boolean,
 ): LiveApp {
@@ -426,7 +440,7 @@ function session(
         : {}),
     }
   }
-  async function run(request?: { task: Calibrated; prepared: Prepared }) {
+  async function run(request?: { task: CheckedOperation<P>; prepared: P }) {
     check(!busy && !closed, 'SESSION')
     busy = true
     try {
@@ -473,6 +487,7 @@ function session(
         description: task.description,
         mutates: true,
         inputSchema: task.inputSchema,
+        ...(task.direction && { direction: task.direction }),
         run: async (args: Record<string, unknown>) => run({ task, prepared: task.prepare(args) }),
       })),
     ],

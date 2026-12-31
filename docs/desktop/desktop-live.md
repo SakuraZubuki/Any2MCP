@@ -76,9 +76,30 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --discover
 | Mousepad | Duplicate Line / Selection、Move › Line Up、Increase Indent、Convert › Strip Trailing Spaces | 复制末行、末行上移、末行缩进、删除行尾空白 |
 | Pluma | Select All、Change Case 下的 All Upper Case、All Lower Case、Invert Case | 大写、小写、逐字母反转大小写 |
 
-[学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 不符合此模式的规则，须另行提供[控件示范](#从控件示范生成任务)。
+[学习器](../../src/live/desktop-text-search.ts)先试单个命令。若发现唯一能稳定全选的命令，再用它复试原先禁用、无变化或只改变一个单词大小写的命令。至少两组样本须符合已知规则，大小写操作另测纯小写和纯大写。以 Geany 为例，全小写会转为大写，混合大小写会转为小写。Pluma 的 Title Case 可用下面的实测试验或[控件示范](#从控件示范生成任务)。
 
 `report.json` 的 `identity.discovery.attempts` 保存试验记录，`identity.textOperations` 列出通过验证的操作和步骤。已有明确顺序时，可改用 `--learn-text` 依次选择空白文档、可选的全选命令和一个变换，查看 `identity.trials` 和 `identity.textOperation`。两种模式都只开放 `desktop_read` 和通过核验的变换。每次调用都会操作实际编辑器并核验全文。可从同一连接的 `live://session/export/txt` 取回最近的已核验结果。
+
+### 试验未知命令对字段的影响
+
+不知道应用会返回什么时，用 `--discover-effects` 指定可反复试验的控件。只在可丢弃的环境中授权没有外部副作用的动作。程序会多次启动应用并实际执行命令。窗口变化无法证明没有其他副作用。
+
+```sh
+npm run connect -- /usr/bin/pluma --linux-image "$IMG" --menu Edit --discover-effects
+```
+
+输入 `OPEN`，按表中完整名称选择编号，顺序不限。核对范围后输入 `TRIAL`。每次只选一个空文本框或有界整数控件，以及 1 至 5 个按钮或菜单命令。`FORMS` 的构建方式见[验证说明](../validation.md#桌面软件)。
+
+| 程序、镜像与菜单 | 可选的试验范围 | 通过 MCP 传入字符串 `value` 后的回读示例 |
+| --- | --- | --- |
+| Pluma · IMG · Edit | Document、Select All、Change Case › Title Case | `new day` → `New Day` |
+| Geany · FORMS · Edit | Document、Select All、Format › Join Lines | 三行 `甲`、`乙`、`丙` → `甲 乙 丙` |
+| Mousepad · IMG · Edit | Document、Move › Word Left、Move › Line Up | Word Left 将 `reading room` 改为 `room reading` |
+| Gucharmap · FORMS · View | Font Size、Zoom In、Zoom Out、Normal Size | 放大 `32` 得到 `38.0`，缩小 `29` 得到 `24.0`。Normal Size 恢复固定值，未发布。 |
+
+[学习器](../../src/live/desktop-effects.ts)先试单个命令，只有观察到唯一、稳定的全文选择操作才会组合执行。三个合成输入必须分别产生不同的非空新值，且每组的两次独立试验结果和窗口状态一致。`report.json` 的 `identity.effects` 记录试验、步骤和目标字段。数值变化方向一致时，工具会在 MCP 元数据中声明方向。
+
+生成的 `desktop_effect_*` 工具每次在新实例中运行两遍。新连接首次使用每个工具前会复测已知输入。结果不变、状态不一致或出现相反方向都会停止。`desktop_read` 和 `live://session/export/txt` 返回核验过的字段值。**可重复不代表业务含义正确**，请用新输入独立验收。[跨窗口传值](#跨窗口原样传值)时第一步使用此类工具要选 `--pipe-result`。
 
 ### 跨窗口原样传值
 

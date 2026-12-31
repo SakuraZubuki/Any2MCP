@@ -43,6 +43,7 @@ type Create = Grant & {
   menu?: string[]
   approveVisible?: string
   approveTask?: string
+  discoverEffects?: boolean
   discoverOperations?: boolean
   approveOperations?: string
   confirmTrials?: boolean
@@ -131,6 +132,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (o.discoverEffects && family !== 'desktop') throw Error('DESKTOP_EFFECT_SCOPE')
   if ((o.approveOperations !== undefined || o.discoverOperations) && family !== 'desktop')
     throw Error('DESKTOP_OPERATIONS_SCOPE')
   if (
@@ -309,6 +311,7 @@ const priorNative = manifest.safeExtend({
     '0.45.0',
     '0.46.0',
     '0.47.0',
+    '0.48.0',
     VERSION,
   ]),
 })
@@ -406,6 +409,7 @@ const priorEditor = manifest.safeExtend({
     '0.45.0',
     '0.46.0',
     '0.47.0',
+    '0.48.0',
     VERSION,
   ]),
 })
@@ -505,9 +509,11 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
           inputSchema: z.strictObject(tool.inputSchema),
           ...((m.explore && a.name === 'web_read') ||
           (desktop(m.source) && a.name === 'desktop_read') ||
-          workspace
+          workspace ||
+          tool.direction
             ? {
                 _meta: {
+                  ...(tool.direction ? { 'any2mcp/observed-direction': tool.direction } : {}),
                   ...((m.explore && a.name === 'web_read') ||
                   (desktop(m.source) && a.name === 'desktop_read')
                     ? { 'any2mcp/visible-controls': true }

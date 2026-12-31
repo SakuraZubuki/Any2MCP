@@ -125,7 +125,22 @@ export const desktopSource = z
     task: desktopTask.optional(),
     taskApproval: digest.optional(),
     operationApproval: digest.optional(),
+    discoverEffects: z.literal(true).optional(),
   })
+  .refine(
+    (s) =>
+      !s.discoverEffects ||
+      (s.trials &&
+        s.approval &&
+        !s.controls.length &&
+        s.selected &&
+        s.selected.length >= 2 &&
+        s.selected.length <= 6 &&
+        !s.task &&
+        !s.discoverText &&
+        !s.learnText &&
+        !s.operationApproval),
+  )
   .refine(
     (s) =>
       !s.operationApproval ||
