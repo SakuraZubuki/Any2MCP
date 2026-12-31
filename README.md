@@ -4,6 +4,17 @@
 
 **v0.29.0 私有原型**　[原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
+## 先试自己的应用
+
+在仓库里运行 `npm ci --ignore-scripts`，再按目标选择一条命令。原生应用需要 macOS、Swift 和辅助功能权限，单文件 HTML 需要 Chrome。两者都需要 Node.js 20.19+，生成 MCP 无需模型。
+
+```sh
+npm run connect -- /path/to/MyApp.app
+npm run connect -- /path/to/my-app.html
+```
+
+使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许在离线副本中尝试操作，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+
 ## 给一个桌面软件，生成 MCP 让 AI 使用
 
 > 用桌面计算器算出 12 × 7。然后在网页笔记里新建一条标题为 Product 的笔记，把屏幕上的数字写进正文并保存。

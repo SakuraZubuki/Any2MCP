@@ -1,0 +1,125 @@
+import { createInterface } from 'node:readline'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const installed = process.argv[3] === '--installed'
+const local = (path) => fileURLToPath(new URL(path, import.meta.url))
+const terminal = createInterface({ input: process.stdin, output: process.stdout })
+const lines = terminal[Symbol.asyncIterator]()
+async function prompt(s) {
+  process.stdout.write(s + '  ')
+  const line = await lines.next()
+  return line.done ? '' : line.value.trim()
+}
+const pretty = (s) => JSON.stringify(s).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '�')
+async function run() {
+  if (!process.argv[2] || process.argv.length !== (installed ? 4 : 3))
+    throw Error('使用 npm run connect -- ./Test.app 或 npm run connect -- ./app.html')
+  const target = realpathSync(process.argv[2])
+  const desktop = target.endsWith('.app')
+  if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或单文件 HTML。')
+  console.log('将启动并读取', pretty(target))
+  console.log(
+    desktop
+      ? '只选可信应用。启动可能联网、恢复数据或更改偏好。没有系统沙箱。请先退出应用。'
+      : '仅支持可离线运行的单文件页面。请使用允许执行和查看的非敏感网页。',
+  )
+  if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
+  const parent = installed ? process.cwd() : resolve('.any2mcp')
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  const out = mkdtempSync(join(parent, 'my-service.'))
+  const create = (dir, args = []) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          installed ? resolve('node_modules/any2mcp/dist/cli.js') : local('../../dist/cli.js'),
+          desktop ? 'live-desktop' : 'live-explore',
+          target,
+          '--confirm-open',
+          '--out',
+          dir,
+          ...(desktop ? [] : ['--visible']),
+          ...args,
+        ],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'inherit'],
+          maxBuffer: 8 * 1024 * 1024,
+          timeout: 300000,
+        },
+      ),
+    )
+  let dir = join(out, 'view')
+  const preview = create(dir)
+  let report = preview
+  console.log('预览报告', join(dir, 'report.json'))
+  const scope = []
+  const candidates = preview.identity.candidates
+  if (desktop) {
+    candidates.forEach(({ control: c }, i) => console.log(i + 1, pretty(c.label), c.kind))
+    if (candidates.length) {
+      console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
+      const selection = await prompt(
+        '输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。',
+      )
+      if (selection) {
+        const numbers = [...new Set(selection.split(/[\s,，]+/))]
+        for (const n of numbers) {
+          if (!/^[1-9][0-9]?$/.test(n) || !candidates[Number(n) - 1])
+            throw Error('控件编号无效。只读预览已保留。')
+          scope.push('--allow-control=' + candidates[Number(n) - 1].control.label)
+        }
+      }
+    }
+  } else {
+    console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
+    const choice = await prompt('输入 TEST 允许试用页面和后续操作。直接回车仅供读取。')
+    if (choice === 'TEST') scope.push('--confirm-edit')
+    else if (choice) throw Error('没有授权。只读预览已保留。')
+  }
+  if (scope.length) {
+    if (desktop) scope.push('--confirm-edit')
+    dir = join(out, 'service')
+    report = create(dir, scope)
+    const key = desktop ? 'approval' : 'resourceDigest'
+    if (!preview.identity[key] || preview.identity[key] !== report.identity[key]) {
+      rmSync(dir, { recursive: true, force: true })
+      throw Error('目标已变化，已撤下本次生成的可写服务，请重新预览。')
+    }
+  }
+  console.log('本机 MCP 配置', join(dir, 'mcp.json'))
+  console.log('可用工具', report.actions.join(' · '))
+  console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
+  console.log('本机模型将收到目标和界面数据，并保存任务记录。')
+  const goal = await prompt('输入任务让本机 AI 使用这份 MCP。直接回车只生成服务。')
+  if (!goal) return
+  terminal.close()
+  execFileSync(
+    process.execPath,
+    [
+      local('./local.mjs'),
+      '--agent',
+      dir,
+      ...(installed ? ['--installed'] : []),
+      '--pin',
+      report.pin,
+      '--confirm-open',
+      ...(report.edit ? ['--confirm-edit'] : []),
+      '--goal',
+      goal,
+      '--out',
+      join(out, 'result'),
+    ],
+    { stdio: ['ignore', 'inherit', 'inherit'] },
+  )
+}
+try {
+  await run()
+} catch (e) {
+  console.error(e.status ? '运行未完成，请查看上面的错误。' : e.message)
+  process.exitCode = 1
+} finally {
+  terminal.close()
+}
