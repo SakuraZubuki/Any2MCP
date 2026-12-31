@@ -79,8 +79,8 @@ export async function connected<T>(
   o: Selection,
   run: (peer: Peer, first: Window, second?: Window) => Promise<T>,
 ) {
-  const { pin, with: other, withPin, confirmShare, confirmOpen, confirmEdit } = o
-  const grant = { confirmOpen, confirmEdit }
+  const { pin, with: other, withPin, confirmShare, confirmOpen, confirmEdit, confirmStore } = o
+  const grant = { confirmOpen, confirmEdit, confirmStore, readOnly: o.readOnly }
   if (other === undefined && withPin === undefined && !confirmShare)
     return withLive(bundle, pin, grant, (client, m) => run(client, liveWindow(client, m)))
   if (!other || !withPin || confirmShare !== true) throw new Error('LIVE_CONFIRM_SHARE')

@@ -2,7 +2,7 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.32.0 私有原型**　[多页网站](docs/navigation.md) · [弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.33.0 私有原型**　[跨连接保存](docs/persistence.md) · [多页网站](docs/navigation.md) · [弹窗和多步操作](docs/dialogs.md) · [动态列表和表格](docs/collections.md) · [原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
 ## 先试自己的应用
 
@@ -14,7 +14,20 @@ npm run connect -- /path/to/my-app.html
 npm run connect -- examples/navigation/desk/index.html --page edit.html --page review.html --asset style.css --asset app.js
 ```
 
-使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许在离线副本中尝试操作，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+使用可信、允许试用的非敏感应用。输入 `OPEN` 允许启动并查看。桌面应用按编号选择可操作的控件，网页输入 `TEST` 允许临时操作，输入 `STORE` 可以让后续连接接着使用本机应用保存的数据，留空只生成读取工具。最后复制提示中的 `mcp.json` 服务条目到自己的客户端，或在已备好[本机模型](docs/live.md)时直接输入目标。应用启动本身可能联网或持久写入。
+
+## 让 AI 下次打开软件时接着做
+
+> 继续编辑上次打开的那条笔记。把集合时间从九点改成十点，保留标题和其余文字。不要新建笔记。
+
+用 [QuickNotes 原版](docs/persistence-sources.md)试试。第一次请求让 AI 写一条“春日远足”的集合通知，结束进程。换一个新连接交给 AI 上面的要求。它需要从编辑框读出原文，只修改时间。第三次只接入 `read-only.mcp.json`，就能核对留下来的记录。
+
+```sh
+node examples/persistence/fetch.mjs --out .any2mcp/persistence/pages
+npm run connect -- .any2mcp/persistence/pages/index.html
+```
+
+审阅来源，选择 `OPEN`、`STORE`，保留服务目录。详细方法和[八项复验](docs/persistence.md)包含从两款笔记应用之间转交内容，以及从 TodoMVC 找出未完成事项并写进笔记。数据仅保存在这份生成服务的本机目录，使用明文。默认模式仍然在断开时清空。
 
 ## 给一个网站，生成跨页面工作的 MCP Server
 

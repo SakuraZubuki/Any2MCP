@@ -16,6 +16,7 @@ import {
   type Evidence,
   type Step,
 } from './explore-action.js'
+import type { WebData } from './web-data.js'
 import type { Surface } from './surface.js'
 import type { LiveApp, LiveTool } from './types.js'
 
@@ -161,6 +162,16 @@ function session(
       description,
       inputSchema,
       mutates: true,
+      // A disappearing row may also be a move or filter. Treat it as a
+      // possible removal when planning a task on saved application data.
+      ...(c.kind === 'press' &&
+      !e.dialogEffect &&
+      (e.rowEffect === 'unavailable' ||
+        /\b(delete|remove|erase|clear|discard|trash)\b|删除|清空|移除|丢弃/iu.test(c.label))
+        ? { storeHint: 'remove' as const }
+        : c.kind === 'press' && /\b(new|add|create|insert)\b|新增|新建|添加|创建/iu.test(c.label)
+          ? { storeHint: 'create' as const }
+          : {}),
       run: (input) =>
         use(async () => {
           const value = input.value as Step['value']
@@ -285,6 +296,7 @@ export async function openExplorer(
   expected?: Record<string, unknown>,
   scope?: string[],
   pages?: string[],
+  workspace?: WebData,
 ): Promise<LiveApp> {
   const target = address(url)
   let browser = await launch(visible && expected ? false : true).catch(failure)
@@ -295,7 +307,7 @@ export async function openExplorer(
     const source = await snapshot(browser, target, pages)
     if (learned) requireWeb(learned.resourceDigest === source.resourceDigest, 'CHANGED')
     let b = await board(browser, source)
-    const start = await settle(b)
+    let start = await settle(b)
     const identity = learned ?? (await learn(browser, source, start, edit))
     if (!learned && visible) {
       await close()
@@ -303,7 +315,17 @@ export async function openExplorer(
       b = await board(browser, source)
     }
     requireWeb(digest(await settle(b)) === identity.initial, 'CHANGED')
-    return session(b, identity, start, close, scope)
+    // Always verify the original empty application first. Learned controls
+    // are matched against the current data-bearing view on each invocation.
+    if (workspace) {
+      await b.close()
+      b = await board(browser, source, workspace)
+      start = await settle(b)
+    }
+    return {
+      ...session(b, identity, start, close, scope),
+      ...(workspace ? { saveData: () => workspace.capture(b) } : {}),
+    }
   } catch (e) {
     await close()
     failure(e)

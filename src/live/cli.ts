@@ -131,6 +131,10 @@ export function liveCommands(program: Command) {
         )
     if (family === 'web' || family === 'explore')
       cmd
+        .option(
+          '--confirm-store',
+          'keep this local HTML application’s data in the generated service across connections',
+        )
         .option('--visible', 'show the controlled Chrome window')
         .option(
           '--asset <relative-file>',
@@ -151,10 +155,14 @@ export function liveCommands(program: Command) {
   }
   base('live-serve <bundle>')
     .description('Start one verified application session over MCP stdio.')
+    .option('--read-only', 'publish only web_read on a stored application connection')
+    .option('--confirm-store', 'allow access to the service’s stored local application data')
     .requiredOption('--pin <digest>')
     .action(async (dir, o) => serveLive(dir, o.pin, o))
   base('live-agent <bundle>')
     .description('Let a local language model discover and call live MCP tools for a goal.')
+    .option('--read-only', 'connect to stored applications without editing tools')
+    .option('--confirm-store', 'allow access to stored local app data in the selected services')
     .requiredOption('--pin <digest>')
     .requiredOption('--goal <request>')
     .requiredOption('--endpoint <origin>', 'local llama-server origin, http://127.0.0.1:PORT')

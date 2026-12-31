@@ -2,6 +2,12 @@
 
 调研日期为 2026-12-30 至 2026-12-31 UTC。以下是对一手文档、仓库和论文的比较。引用的方案没有在本机逐一部署，性能与可靠性由本项目独立测试。链接指向上游，版本会随时间变化。
 
+## 如何让 AI 下次接着使用本地应用
+
+[QuickNotes](persistence-sources.md) 在输入时更新 [localStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)，[MDN 笔记](explore-sources.md) 在提交时通过 [IndexedDB 事务](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)写入。两者都可能在用户填完正文时显示相同的文本，却需要不同的操作才会保存。测试中将编辑框变化、应用存储变化、退出并重开后可见的内容分别核对。
+
+[Playwright BrowserContext](https://playwright.dev/docs/api/class-browsercontext#browser-context-storage-state) 提供读取本地存储和可选 IndexedDB 的接口。这里只将受支持的业务记录留在服务目录，恢复时使用单独的离线环境。临时浏览器实例限于获准的本机文件，和用户的日常浏览器没有数据往来。对无法按原样恢复的内容停止操作。后续应增加数据迁移和意外中断时恢复应用数据的实测。
+
 ## 本地多页网站如何维持一个应用会话
 
 [Playwright 导航文档](https://playwright.dev/docs/navigations)区分导航和后续加载，提示我们在链接点击后同时核对到达文档和稳定的可见状态。[请求拦截与响应](https://playwright.dev/docs/network)允许用事先审核的本地内容响应浏览器请求。[MDN 的 sessionStorage 说明](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)说明同源页面在同一标签页里如何保留会话数据。因此同一 MCP 连接使用同一标签页，链接只允许前往已声明文档。试验与下一次连接各建新上下文。用[两套原版站点](navigation-sources.md)验证导航，另用可读回待办和确认记录的工作台检查实际操作。

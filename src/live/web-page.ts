@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { request } from 'node:http'
+import type { WebData } from './web-data.js'
 import type { Browser, BrowserContext, ElementHandle, Page } from 'playwright-core'
 import { localOrigin } from '../primitives.js'
 import { fetchDocument } from '../widget/page.js'
@@ -316,11 +317,16 @@ const policy = [
   "worker-src 'none'",
 ].join('; ')
 
-export async function board(browser: Browser, source: Snapshot): Promise<Board> {
+export async function board(
+  browser: Browser,
+  source: Snapshot,
+  workspace?: WebData,
+): Promise<Board> {
   const context: BrowserContext = await isolate(browser, true)
   const close = () => context.close().catch(() => {})
   try {
     context.setDefaultTimeout(1800)
+    await workspace?.restore(context, source.url)
     let denied = false
     let active: CapturedDocument | undefined
     // There is one initial load. After that, only follow() can authorize
@@ -463,7 +469,9 @@ export async function board(browser: Browser, source: Snapshot): Promise<Board> 
         expected = undefined
       }
     }
-    return { page, check, close, paths, follow }
+    const result = { page, check, close, paths, follow }
+    await workspace?.observe(result)
+    return result
   } catch (e) {
     await close()
     throw e

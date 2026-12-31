@@ -44,6 +44,20 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 将 `page-service/mcp.json` 里的服务加入支持 stdio 的客户端即可。连接后调用 `web_read` 获取实际可用动作。生成器会在独立临时副本中为每条候选路径尝试两次，包括可能改变页面的操作。`--only` 限制发布给模型的工具。只使用可信、非敏感、允许自动试用的页面，禁止外部联网效果、普通表单导航和剪贴板访问。使用独立的 Chrome 上下文，不登录，断开即清空。隔离措施无法保障运行不可信网页的安全。
 
+### 关闭客户端后接着工作
+
+如果可信的本机网页本身用 `localStorage` 或简单的 IndexedDB 记录保存内容，在 `live-explore` 或 `live-web` 中加入 `--confirm-store`。这些应用文件不应包含真实账户或敏感信息。下面的文件名是示例，请替换为已审阅的应用入口。
+
+```sh
+./node_modules/.bin/any2mcp live-explore ./notebook.html \
+  --confirm-open --confirm-edit --confirm-store --out notebook
+```
+
+- `notebook/mcp.json` 可以读写。`notebook/read-only.mcp.json` 只发布 `web_read` 和当前视口截图。复用同一份配置，先读取已有内容。只做查看时请只接入只读配置。
+- `notebook/data.json` 在本机明文存放应用数据。每次成功操作后如观察到支持的存储发生稳定变化，返回的 `appData.changed` 为真并更新 `appData.revision`。仅填写表单可能没有写入存储。重开应用核对界面才知道任务是否完成。
+- 数据不能跨服务挪用。试用页面、读取界面和截图都不保存工作数据。服务不用已有浏览器配置，不接入登录态。纯 DOM、标签页 `sessionStorage` 和需要远程接口的数据不保留。默认省略 `--confirm-store` 时仍使用临时连接。
+- 并发客户端遇到 `LIVE_WEB_DATA_CONFLICT` 后，应重新连接并查看现状。多步任务中已保存的修改会保留，遇到中断时请先核对。不要把数据文件、配置或任务记录提交到版本库。
+
 ### 接入包含多个 HTML 文件的本机网站
 
 选择一个已审阅、可自动试用的本机入口。用 `--page` 逐一声明其他 HTML 文档，用 `--asset` 声明各页所需的脚本和样式。文件名相对于入口所在目录。下例假设有三张页面和两个公共资源。

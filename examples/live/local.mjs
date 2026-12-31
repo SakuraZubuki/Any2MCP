@@ -82,6 +82,8 @@ try {
       .requiredOption('--endpoint <origin>')
       .option('--confirm-open')
       .option('--confirm-edit')
+      .option('--confirm-store')
+      .option('--read-only')
       .option('--with <bundle>')
       .option('--with-pin <digest>')
       .option('--confirm-share')
@@ -106,6 +108,8 @@ try {
       options.out,
       ...(options.confirmOpen ? ['--confirm-open'] : []),
       ...(options.confirmEdit ? ['--confirm-edit'] : []),
+      ...(options.confirmStore ? ['--confirm-store'] : []),
+      ...(options.readOnly ? ['--read-only'] : []),
       ...(options.with ? ['--with', options.with] : []),
       ...(options.withPin ? ['--with-pin', options.withPin] : []),
       ...(options.confirmShare ? ['--confirm-share'] : []),
@@ -119,6 +123,9 @@ try {
   } else if (process.argv[2] === '--desktop') {
     process.argv.splice(2, 1)
     await import('../desktop-live/demo.mjs')
+  } else if (process.argv[2] === '--persistence') {
+    process.argv.splice(2, 1)
+    await import('../persistence/demo.mjs')
   } else if (process.argv[2] === '--navigation') {
     process.argv.splice(2, 1)
     await import('../navigation/demo.mjs')

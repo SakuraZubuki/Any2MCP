@@ -157,17 +157,18 @@ try {
   // names are the only routing configuration. Never supply a URL to MCP.
   await writeFile(
     join(temp, 'entry.html'),
-    '<a href="details.html">Details</a><output></output><script>document.querySelector("output").value=sessionStorage.getItem("note") || "Fresh"</script>',
+    '<a href="details.html">Details</a><output></output><script>document.querySelector("output").value=localStorage.getItem("note") || "Fresh"</script>',
   )
   await writeFile(
     join(temp, 'details.html'),
-    '<label>Memo<input></label><a href="entry.html">Home</a><script>document.querySelector("input").onchange=e=>sessionStorage.setItem("note",e.target.value)</script>',
+    '<label>Memo<input></label><a href="entry.html">Home</a><script>document.querySelector("input").onchange=e=>localStorage.setItem("note",e.target.value)</script>',
   )
   const pageReport = await runAsync(
     'live-explore',
     'entry.html',
     '--page',
     'details.html',
+    '--confirm-store',
     '--confirm-open',
     '--confirm-edit',
     '--out',
@@ -200,6 +201,21 @@ try {
     assert.match(final.text, /Glass 85/)
   } finally {
     await siteClient.close()
+  }
+  const readerConfig = JSON.parse(await readFile(join(temp, 'site/read-only.mcp.json'), 'utf8'))
+  const readerClient = new Client({ name: 'installed-reopen', version: pkg.version })
+  try {
+    await readerClient.connect(new StdioClientTransport(Object.values(readerConfig.mcpServers)[0]))
+    assert.deepEqual(
+      (await readerClient.listTools()).tools.map((t) => t.name),
+      ['web_read'],
+    )
+    const result = await readerClient.callTool({ name: 'web_read', arguments: {} })
+    assert.ok(!result.isError)
+    assert.equal(result.structuredContent.appData.revision, 1)
+    assert.match(result.structuredContent.text, /Glass 85/)
+  } finally {
+    await readerClient.close()
   }
   const demos = [
     ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(

@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util'
 import { z } from 'zod'
 import { launch } from '../browser.js'
 import type { LiveApp, LiveTool } from './types.js'
+import type { WebData } from './web-data.js'
 import { address, board, digest, requireWeb, snapshot, WebFailure, type Board } from './web-page.js'
 import {
   discover,
@@ -9,6 +10,7 @@ import {
   initial,
   insert,
   observe,
+  restored,
   select,
   toggle,
   views,
@@ -59,9 +61,19 @@ async function session(
   profile: Profile,
   identity: Record<string, unknown>,
   closeBrowser: () => Promise<void>,
+  workspace?: WebData,
 ) {
-  requireWeb((await initial(b)).domDigest === profile.domDigest, 'CHANGED')
   let all: Item[] = []
+  if (workspace?.loaded) {
+    requireWeb(profile.layouts, 'CHANGED')
+    all = await restored(b, profile, profile.layouts)
+    requireWeb(
+      all.every((item) => title.safeParse(item.text).success),
+      'TEXT',
+    )
+    requireWeb(new Set(all.map((item) => item.text)).size === all.length, 'DUPLICATE')
+  }
+  if (!all.length) requireWeb((await initial(b)).domDigest === profile.domDigest, 'CHANGED')
   let view: View = 'all'
   let closed = false
   const close = async () => {
@@ -171,13 +183,15 @@ async function session(
       await b.check()
       return image
     })
-  return { identity, tools, close, screenshot }
+  const saveData = workspace ? () => workspace.capture(b) : undefined
+  return { identity, tools, close, screenshot, saveData }
 }
 
 export async function openWeb(
   url: string,
   visible: boolean,
   expectedIdentity?: Record<string, unknown>,
+  workspace?: WebData,
 ): Promise<LiveApp> {
   const target = address(url)
   let browser = await launch().catch(safe)
@@ -190,7 +204,7 @@ export async function openWeb(
     // Compare fetched bytes before running any application JavaScript.
     if (expectedIdentity)
       requireWeb(expectedIdentity.resourceDigest === source.resourceDigest, 'CHANGED')
-    const profile = await discover(browser, source)
+    const { layouts, ...profile } = await discover(browser, source, workspace?.loaded)
     const identity = {
       resourceDigest: source.resourceDigest,
       domDigest: profile.domDigest,
@@ -204,8 +218,8 @@ export async function openWeb(
       await close()
       browser = await launch(false)
     }
-    const b = await board(browser, source)
-    return await session(b, profile, identity, close)
+    const b = await board(browser, source, workspace)
+    return await session(b, { ...profile, layouts }, identity, close, workspace)
   } catch (e) {
     await close()
     safe(e)

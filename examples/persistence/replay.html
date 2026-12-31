@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:"
+    />
+    <title>Any2MCP · 重开应用后</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: auto;
+        max-width: 1240px;
+        padding: 34px;
+        background: #f6f7fa;
+        color: #19253a;
+        font:
+          15px/1.65 system-ui,
+          sans-serif;
+      }
+      header,
+      .line,
+      .links {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      header {
+        font-size: 23px;
+        font-weight: 770;
+        padding-bottom: 24px;
+        border-bottom: 1px solid #dce1eb;
+      }
+      header span {
+        color: #3653ce;
+      }
+      small {
+        font-size: 13px;
+        font-weight: 480;
+        color: #52647e;
+      }
+      article {
+        display: grid;
+        grid-template-columns: 235px 1fr;
+        gap: 32px;
+        margin-top: 25px;
+      }
+      main {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      button {
+        cursor: pointer;
+        font: inherit;
+        text-align: left;
+        background: transparent;
+        border: none;
+        color: inherit;
+        transition: background 0.15s;
+      }
+      nav button {
+        display: block;
+        width: 100%;
+        padding: 12px;
+        border-radius: 11px;
+        margin-bottom: 6px;
+      }
+      button:hover,
+      summary:hover {
+        background: #ebeff9;
+      }
+      nav button[aria-pressed='true'] {
+        background: #223762;
+        color: white;
+      }
+      nav b {
+        font-size: 12px;
+        font-weight: 520;
+        opacity: 0.72;
+        margin-right: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      h1 {
+        font-size: 29px;
+        line-height: 1.4;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0;
+      }
+      p {
+        margin: 0 0 17px;
+      }
+      a {
+        color: #3051c5;
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      section {
+        background: white;
+        padding: 20px;
+        border: 1px solid #dee3ed;
+        border-radius: 17px;
+        margin: 14px 0;
+      }
+      .badge {
+        background: #dbf5ed;
+        color: #11604d;
+        border-radius: 9px;
+        padding: 4px 10px;
+        font-size: 13px;
+        font-weight: 630;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(275px, 100%), 1fr));
+        gap: 14px;
+      }
+      .card {
+        min-width: 0;
+        background: #f6f8fb;
+        border-radius: 12px;
+        padding: 15px;
+        margin-top: 13px;
+      }
+      .card.after {
+        background: #ecf8f5;
+      }
+      pre {
+        font:
+          14px/1.7 ui-monospace,
+          monospace;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        margin: 10px 0 0;
+      }
+      .field,
+      summary {
+        padding: 9px 0;
+        border-top: 1px solid #d6dfe81f;
+      }
+      .field {
+        white-space: pre-wrap;
+      }
+      .field small {
+        display: block;
+        color: #4d6278;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details pre {
+        background: #f7f8fa;
+        padding: 12px;
+        max-height: 440px;
+        overflow: auto;
+      }
+      .call {
+        padding: 8px 12px;
+        background: #f6f7fb;
+        margin-top: 8px;
+        border-radius: 9px;
+      }
+      .call pre {
+        color: #2943a4;
+        margin: 3px 0;
+      }
+      #answer {
+        margin: 13px 0 0;
+        color: #176653;
+      }
+      img {
+        width: 100%;
+        display: block;
+        margin-top: 12px;
+        border-radius: 10px;
+        border: 1px solid #dce1eb;
+      }
+      .links {
+        font-size: 13px;
+        padding-top: 10px;
+      }
+      @media (max-width: 780px) {
+        body {
+          padding: 16px;
+        }
+        article {
+          display: block;
+          margin-top: 12px;
+        }
+        header {
+          font-size: 19px;
+          padding-bottom: 10px;
+        }
+        nav {
+          display: flex;
+          overflow-x: auto;
+          gap: 8px;
+          margin-bottom: 15px;
+        }
+        nav button {
+          min-width: max-content;
+          padding: 9px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        section {
+          padding: 14px;
+        }
+        .links {
+          gap: 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>Any<span>2</span>MCP</div>
+      <small>本机实验　/　关闭后重新打开应用</small>
+    </header>
+    <article>
+      <nav id="tasks" aria-label="任务"></nav>
+      <main>
+        <div class="line">
+          <h1 id="title"></h1>
+          <span class="badge">只读复验通过</span>
+        </div>
+        <p id="goal"></p>
+        <section>
+          <div class="line">
+            <h2>应用实际内容</h2>
+            <small>对照操作前和重开后的读数</small>
+          </div>
+          <div id="states"></div>
+          <p id="answer"></p>
+        </section>
+        <section>
+          <div class="line">
+            <h2>模型调用</h2>
+            <small id="count"></small>
+          </div>
+          <div id="steps"></div>
+        </section>
+        <section>
+          <h2>退出前的实际截图</h2>
+          <div id="shots"></div>
+        </section>
+        <div class="links">
+          <a id="session">原始会话 ↗</a><a id="read">新进程读取 ↗</a
+          ><a href="checks.json">验收记录 ↗</a>
+        </div>
+      </main>
+    </article>
+    <script id="data" type="application/json">
+      @@DATA@@
+    </script>
+    <script>
+      const data = JSON.parse(document.getElementById('data').textContent)
+      const $ = (id) => document.getElementById(id)
+      function el(parent, tag, content, css) {
+        const node = document.createElement(tag)
+        if (content !== undefined) node.textContent = content
+        if (css) node.className = css
+        parent.append(node)
+        return node
+      }
+      const apps = { quick: 'QuickNotes', mdn: 'MDN 笔记', tasks: 'TodoMVC' }
+      function card(box, app, view, after) {
+        const div = el(box, 'div', undefined, after ? 'card after' : 'card')
+        el(div, 'h3', apps[app] + ' · ' + (after ? '重开' : '起始'))
+        el(div, 'small', '数据版本 ' + view.appData.revision)
+        if (view.items) {
+          for (const item of view.items)
+            el(div, 'div', (item.completed ? '☑　' : '☐　') + item.text, 'field')
+          if (!view.items.length) el(div, 'div', '暂无待办', 'field')
+        } else if (app === 'quick') {
+          const fields = view.controls.filter((c) => c.kind === 'text')
+          if (!fields.length) el(div, 'div', '没有打开的笔记', 'field')
+          for (const field of fields) {
+            const line = el(div, 'div', undefined, 'field')
+            el(line, 'small', field.label)
+            el(line, 'div', field.value || '空')
+          }
+        } else el(div, 'pre', view.text)
+        const more = el(div, 'details')
+        el(more, 'summary', '查看原始读数')
+        el(more, 'pre', JSON.stringify(view, null, 2))
+      }
+      let current = 0
+      function select(n) {
+        if (n < 0 || n >= data.length) return
+        current = n
+        const t = data[n]
+        for (const [i, b] of [...$('tasks').children].entries())
+          b.setAttribute('aria-pressed', String(n === i))
+        $('title').textContent = t.label
+        $('goal').textContent = t.goal
+        $('answer').textContent = '模型回答　' + t.answer
+        $('session').href = t.mode + '/session.json'
+        $('read').href = t.mode + '/reopened.json'
+        $('count').textContent = t.steps.length + ' 次'
+        for (const id of ['states', 'steps', 'shots']) $(id).replaceChildren()
+        const initial = Object.values(t.initial)
+        const appsUsed = Object.keys(t.reopened)
+        const earlier = initial.slice()
+        for (const [i, key] of appsUsed.entries()) {
+          const box = el($('states'), 'div', undefined, 'cards')
+          const reader =
+            appsUsed.length === 2 ? (i === 0 ? 'first_web_read' : 'second_web_read') : 'web_read'
+          const before = t.initial[reader]
+          earlier[i] = before
+          card(box, key, before, false)
+          card(box, key, t.reopened[key], true)
+          const shot = el($('shots'), 'img')
+          shot.src = t.mode + '/' + (i ? 'other-page' : 'page') + '.png'
+          shot.alt = apps[key] + ' 的终态'
+        }
+        if (!t.steps.length) el($('steps'), 'div', '根据起始读数回答。')
+        for (const [i, step] of t.steps.entries()) {
+          const w = step.tool.startsWith('second_') ? 1 : 0
+          const control = earlier[w].controls?.find(
+            (c) => c.tool === step.tool && c.row === step.input.row,
+          )
+          const call = el($('steps'), 'details', undefined, 'call')
+          const what =
+            control?.label ||
+            { web_add: '新增待办', web_complete: '完成待办', web_read: '查看记录' }[
+              step.tool.replace(/^(first_|second_)/, '')
+            ] ||
+            step.tool
+          const value = step.input.value ?? step.input.text ?? step.input.row
+          el(
+            call,
+            'summary',
+            i +
+              1 +
+              '　' +
+              apps[appsUsed[w]] +
+              ' · ' +
+              what +
+              (value !== undefined ? '　' + value : '') +
+              '　/　版本 ' +
+              step.output.appData.revision,
+          )
+          el(
+            call,
+            'pre',
+            step.tool +
+              '  ' +
+              JSON.stringify(step.input) +
+              '\n\n' +
+              JSON.stringify(step.output, null, 2),
+          )
+          earlier[w] = step.output
+        }
+      }
+      for (const [i, t] of data.entries()) {
+        const b = el($('tasks'), 'button')
+        el(b, 'b', String(i + 1).padStart(2, '0'))
+        el(b, 'span', t.label)
+        b.onclick = () => select(i)
+      }
+      select(Math.min(1, data.length - 1))
+    </script>
+  </body>
+</html>

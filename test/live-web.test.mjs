@@ -300,6 +300,29 @@ test(
   },
 )
 
+test(
+  'a partially rendered title can settle without replaying a write, but a missing title fails closed',
+  { timeout: 45000 },
+  async (t) => {
+    const files = resources()
+    files['/kit/assets/list.js'] = script.replace(
+      'name.textContent=i.text',
+      `
+      if(i.text==='slow item')setTimeout(()=>{name.textContent=i.text},160)
+      else if(i.text!=='missing item')name.textContent=i.text
+    `,
+    )
+    const site = await serve(t, files)
+    const app = await openWeb(site.url, false)
+    const run = caller(t, app)
+    const result = await run('web_add', { text: 'slow item' })
+    assert.deepEqual(result.items, [{ text: 'slow item', completed: false }])
+    assert.deepEqual((await run('web_read')).items, result.items)
+    await assert.rejects(run('web_add', { text: 'missing item' }), /LIVE_WEB_LAYOUT/)
+    await assert.rejects(run('web_read'), /LIVE_WEB_CLOSED/)
+  },
+)
+
 // Opt-in compatibility test. Never downloads or redistributes the application.
 test(
   'real cached Playwright TodoMVC supports a multi-turn session without a backend',

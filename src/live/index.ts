@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { WebData, initializeData } from './web-data.js'
 import { mkdir, mkdtemp, rm, lstat } from 'node:fs/promises'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +20,12 @@ import { openWeb } from './web.js'
 import { getSource, readCode, hash, jsonFile, source, mounted, type Source } from './local.js'
 import type { LiveApp } from './types.js'
 
-export type Grant = { confirmOpen?: boolean; confirmEdit?: boolean }
+export type Grant = {
+  confirmOpen?: boolean
+  confirmEdit?: boolean
+  confirmStore?: boolean
+  readOnly?: boolean
+}
 type Create = Grant & {
   allowControl?: string[]
   approveVisible?: string
@@ -41,12 +48,14 @@ const manifest = z
     version: z.literal(1),
     engine: z.literal(VERSION),
     source,
+    storeId: z.string().uuid().optional(),
     visible: z.boolean(),
     explore: z.boolean().optional(),
     edit: z.boolean(),
     identity: proof,
     actions: z.array(action).min(1).max(80),
   })
+  .refine((m) => !m.storeId || (m.source.type === 'page' && m.edit))
   .refine((m) => m.source.type !== 'page' || !m.source.pages || !!m.explore)
 type Manifest = z.infer<typeof manifest>
 function authorize(o: Grant, edit: boolean) {
@@ -60,6 +69,7 @@ async function open(
   explore = false,
   edit = false,
   scope?: string[],
+  workspace?: WebData,
 ): Promise<LiveApp> {
   if (s.type === 'desktop') return openDesktop(s, expected, scope)
   if (s.type === 'code') {
@@ -69,8 +79,16 @@ async function open(
   }
   const launch = (url: string) =>
     explore
-      ? openExplorer(url, visible, edit, expected, scope, s.type === 'page' ? s.pages : undefined)
-      : openWeb(url, visible, expected)
+      ? openExplorer(
+          url,
+          visible,
+          edit,
+          expected,
+          scope,
+          s.type === 'page' ? s.pages : undefined,
+          workspace,
+        )
+      : openWeb(url, visible, expected, workspace)
   return s.type === 'url' ? launch(s.url) : mounted(s, launch)
 }
 function describe(app: LiveApp) {
@@ -81,7 +99,7 @@ function describe(app: LiveApp) {
     inputSchema: z.toJSONSchema(z.strictObject(t.inputSchema), { io: 'input' }),
   }))
 }
-function transport(directory: string, pin: string, edit: boolean) {
+function transport(directory: string, pin: string, edit: boolean, storeId?: string) {
   return {
     command: process.execPath,
     args: [
@@ -92,6 +110,8 @@ function transport(directory: string, pin: string, edit: boolean) {
       pin,
       '--confirm-open',
       ...(edit ? ['--confirm-edit'] : []),
+      ...(storeId ? ['--confirm-store'] : []),
+      ...(storeId && !edit ? ['--read-only'] : []),
     ],
     ...(process.env.ANY2MCP_BROWSER === 'chromium' ? { env: { ANY2MCP_BROWSER: 'chromium' } } : {}),
   }
@@ -101,7 +121,10 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   const parsed = manifest.safeParse(await jsonFile(join(directory, 'live.json')))
   if (!parsed.success || seal(parsed.data) !== pin) throw new Error('LIVE_PIN')
   const m = parsed.data
-  authorize(grant, m.edit)
+  if (grant.readOnly && !m.storeId) throw new Error('LIVE_STORE_TARGET')
+  authorize(grant, m.edit && !grant.readOnly)
+  if (m.storeId && !grant.confirmStore) throw new Error('LIVE_CONFIRM_STORE')
+  if (grant.readOnly) return { ...m, edit: false, actions: m.actions.filter((a) => !a.mutates) }
   return m
 }
 function readName(s: Source) {
@@ -113,6 +136,14 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (
+    o.confirmStore &&
+    (!o.confirmEdit ||
+      !['explore', 'web'].includes(family) ||
+      !target.endsWith('.html') ||
+      /^https?:/i.test(target))
+  )
+    throw new Error('LIVE_STORE_TARGET')
   if (family !== 'explore' && o.page?.length) throw new Error('LIVE_PAGES')
   const dest = resolve(o.out)
   if (
@@ -143,10 +174,12 @@ export async function createLive(
       new Set(selected.map((t) => t.name)).size !== selected.length
     )
       throw new Error('LIVE_SCOPE')
+    if (o.confirmStore && !selected.some((t) => t.mutates)) throw new Error('LIVE_STORE_TARGET')
     m = manifest.parse({
       version: 1,
       engine: VERSION,
       source: s,
+      ...(o.confirmStore ? { storeId: randomUUID() } : {}),
       ...(family === 'explore' ? { explore: true } : {}),
       visible,
       edit: selected.some((t) => t.mutates),
@@ -161,18 +194,24 @@ export async function createLive(
   const temp = await mkdtemp(join(dirname(dest), '.any2mcp-live-'))
   try {
     await save(join(temp, 'live.json'), m)
+    if (m.storeId) await initializeData(temp, pin)
     await save(join(temp, 'mcp.json'), {
       mcpServers: {
         ['any2mcp_' + family + (m.explore || s.type === 'desktop' ? '_' + pin.slice(0, 8) : '')]:
-          transport(dest, pin, m.edit),
+          transport(dest, pin, m.edit, m.storeId),
       },
     })
+    if (m.storeId)
+      await save(join(temp, 'read-only.mcp.json'), {
+        mcpServers: { ['any2mcp_read_' + pin.slice(0, 8)]: transport(dest, pin, false, m.storeId) },
+      })
     const report = {
       version: 1,
       application: family,
       pin,
       actions: m.actions.map((a) => a.name),
       edit: m.edit,
+      ...(m.storeId ? { store: true } : {}),
       identity: m.identity,
     }
     await save(join(temp, 'report.json'), report)
@@ -204,7 +243,7 @@ export async function withLive<T>(
   const m = await loadLive(directory, pin, grant)
   const client = new Client({ name: 'any2mcp-live-client', version: VERSION })
   try {
-    await client.connect(new StdioClientTransport(transport(directory, pin, m.edit)))
+    await client.connect(new StdioClientTransport(transport(directory, pin, m.edit, m.storeId)))
     return await run(client, m)
   } finally {
     await client.close()
@@ -213,6 +252,7 @@ export async function withLive<T>(
 
 export async function liveRuntime(directory: string, pin: string, o: Grant) {
   const m = await loadLive(directory, pin, o)
+  const workspace = m.storeId ? await WebData.open(directory, pin) : undefined
   const app = await open(
     m.source,
     m.visible,
@@ -220,10 +260,12 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
     m.explore,
     m.edit,
     m.actions.map((a) => a.name),
+    workspace,
   )
   try {
     const current = describe(app)
     if (
+      (workspace && !app.saveData) ||
       !isDeepStrictEqual(app.identity, m.identity) ||
       m.actions.some(
         (a) =>
@@ -245,8 +287,22 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
           description: a.description,
           inputSchema: z.strictObject(tool.inputSchema),
           ...((m.explore && a.name === 'web_read') ||
-          (m.source.type === 'desktop' && a.name === 'desktop_read')
-            ? { _meta: { 'any2mcp/visible-controls': true } }
+          (m.source.type === 'desktop' && a.name === 'desktop_read') ||
+          workspace
+            ? {
+                _meta: {
+                  ...(!a.mutates && (m.explore || m.source.type === 'desktop')
+                    ? { 'any2mcp/visible-controls': true }
+                    : {}),
+                  ...(workspace
+                    ? {
+                        'any2mcp/stored-action': !a.mutates
+                          ? 'read'
+                          : (tool.storeHint ?? (a.name === 'web_add' ? 'create' : 'change')),
+                      }
+                    : {}),
+                },
+              }
             : {}),
           annotations: {
             readOnlyHint: !a.mutates,
@@ -259,7 +315,17 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
             return { isError: true, content: [{ type: 'text' as const, text: 'LIVE_BUSY' }] }
           busy = true
           try {
+            await workspace?.check()
             const data = await tool.run(input)
+            if (workspace) {
+              const changed =
+                a.mutates && data.applied !== false ? await app.saveData!() : undefined
+              await workspace.check()
+              data.appData = {
+                revision: workspace.revision,
+                ...(changed !== undefined ? { changed } : {}),
+              }
+            }
             return {
               content: [{ type: 'text' as const, text: JSON.stringify(data) }],
               structuredContent: data,
@@ -286,6 +352,7 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
           if (busy) throw new Error('LIVE_BUSY')
           busy = true
           try {
+            await workspace?.check()
             return {
               contents: [
                 {

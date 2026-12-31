@@ -1,3 +1,4 @@
+import { savedScope, type StoredTool, type DataIntent } from './agent-data.js'
 import { verifyRoute, reviewReturn, onArrival, type RouteReview } from './agent-site.js'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -148,7 +149,26 @@ async function catalog(client: Peer) {
         strict({ tool: { enum: [name] }, input: grammar(input, rows, recordNames) }),
     }
   })
+  const stored: StoredTool[] = []
+  for (const tool of tools) {
+    const action = tool._meta?.['any2mcp/stored-action']
+    if (action === undefined) continue
+    if (
+      (action !== 'create' && action !== 'change' && action !== 'remove' && action !== 'read') ||
+      !webPrefix.test(tool.name) ||
+      (action === 'read') !== (tool.annotations?.readOnlyHint === true) ||
+      (action === 'read' && !/^(?:first_|second_)?web_read$/.test(tool.name))
+    )
+      throw new Error('LIVE_AGENT_CATALOG')
+    const window = tool.name.startsWith('first_')
+      ? 'first'
+      : tool.name.startsWith('second_')
+        ? 'second'
+        : 'app'
+    stored.push({ name: tool.name, action, window })
+  }
   return {
+    stored,
     observers: tools
       .filter(
         (t) =>
@@ -214,6 +234,7 @@ export async function runAgent(
   answer: string
   steps: Step[]
   initial?: Record<string, ObjectValue>
+  dataIntents?: Record<string, DataIntent>
   pendingForms?: string[]
   pendingDialogs?: Record<string, Dialog>
 }> {
@@ -231,7 +252,10 @@ export async function runAgent(
     maxSteps > 32
   )
     throw new Error('LIVE_AGENT_OPTIONS')
-  const { tools, validators, actions, observers } = await catalog(client)
+  const { tools: allTools, validators, actions, observers, stored } = await catalog(client)
+  const { blocked, removals, intents } = await savedScope(stored, goal, port, model)
+  const tools = allTools.filter((t) => !blocked.has(t.name))
+  if (stored.length) onEvent?.({ type: 'scope', intents })
   // Discover availability from each verified local view, never by parsing
   // model prose. Reading is independent of the model's action budget.
   const initial: Record<string, ObjectValue> = {}
@@ -270,7 +294,7 @@ export async function runAgent(
         (dialogs.has(prefix) && item.disabled !== undefined && typeof item.disabled !== 'boolean')
       )
         throw new Error('LIVE_AGENT_VIEW')
-      if (item.disabled === true) continue
+      if (item.disabled === true || blocked.has(item.tool)) continue
       const choices = rows.get(item.tool)
       if (choices) {
         if (
@@ -306,6 +330,16 @@ export async function runAgent(
         rows.set(name, new Set())
       }
     }
+    // A learned task list has a structured item reader without a control
+    // array. Read it before planning as well, even when it was just reopened.
+    for (const t of stored) {
+      if (t.action !== 'read' || observers.includes(t.name)) continue
+      const output = await invoke(client, t.name, {})
+      if (!Array.isArray(output.items) || !record(output.appData))
+        throw new Error('LIVE_AGENT_VIEW')
+      initial[t.name] = output
+      onEvent?.({ type: 'initial', tool: t.name, output: structuredClone(output) })
+    }
     for (const reader of observers) {
       if (!validators.get(reader)?.({}).valid) throw new Error('LIVE_AGENT_CATALOG')
       const output = await invoke(client, reader, {})
@@ -316,6 +350,13 @@ export async function runAgent(
   }
   const observedAll = tools.every(({ name }) => Object.hasOwn(initial, name))
   const allowed = (name: string, input?: ObjectValue) => {
+    if (blocked.has(name)) return false
+    if (
+      removals.has(name) &&
+      input?.row !== undefined &&
+      (typeof input.row !== 'string' || !goal.includes(input.row))
+    )
+      return false
     const entries = recordNames.get(name)
     if (
       entries &&
@@ -338,7 +379,10 @@ export async function runAgent(
       view.controls.some((c) => record(c) && c.submit === true),
   )
   const site = Object.values(initial).some((view) => typeof view.path === 'string')
+  const hasInitial = Object.keys(initial).length > 0
   const pageGuide = [
+    stored.length &&
+      'This app keeps data between connections. Existing records are already loaded. When updating, change only requested fields on the existing item. Use the original values from controls. Never repeat a successful edit.',
     site &&
       'On a multi-page site, heading is the actual main heading. Use the visible values from the page, including earlier pages. A link opens a different document. Follow one current link per requested transition, including the return trip. Check the current path before answering. Do not repeat a save or confirmation.',
     dialogs.size && dialogGuide,
@@ -364,6 +408,16 @@ export async function runAgent(
   // Keep full snapshots in the audit record. Repeating every button name
   // three times in the prompt can obscure the result of a text operation.
   function present(tool: string, output: ObjectValue) {
+    if (blocked.size && Array.isArray(output.controls)) {
+      output = {
+        ...output,
+        controls: output.controls.map((c) => {
+          if (!record(c) || typeof c.tool !== 'string' || !blocked.has(c.tool)) return c
+          const { tool: ignored, ...rest } = c
+          return rest
+        }),
+      }
+    }
     if (webPrefix.test(tool) && (output.dialog !== undefined || output.path !== undefined))
       return output
     if (desktopPrefix.test(tool) && Array.isArray(output.controls) && output.controls.length > 8) {
@@ -407,7 +461,7 @@ export async function runAgent(
     },
     {
       role: 'user',
-      content: active.size
+      content: hasInitial
         ? 'Initial observations: ' +
           JSON.stringify(
             Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, present(k, v)])),
@@ -449,7 +503,7 @@ export async function runAgent(
     ) {
       // A read-only catalog may already have been fully observed. Otherwise
       // no model action means no evidence of work. Ask once, never act for it.
-      if (!steps.length && active.size && !observedAll) {
+      if (!steps.length && hasInitial && !observedAll) {
         if (checkedInitial) throw new Error('LIVE_AGENT_NO_CALLS')
         checkedInitial = true
         messages.push({
@@ -612,7 +666,8 @@ export async function runAgent(
       return {
         answer: choice.answer.trim(),
         steps,
-        ...(active.size ? { initial } : {}),
+        ...(hasInitial ? { initial } : {}),
+        ...(stored.length ? { dataIntents: intents } : {}),
         ...(pendingForms.length ? { pendingForms } : {}),
         ...(dialogs.size ? { pendingDialogs } : {}),
       }

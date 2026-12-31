@@ -90,8 +90,14 @@ async function run() {
     }
   } else {
     console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
-    const choice = await prompt('输入 TEST 允许试用页面和后续操作。直接回车仅供读取。')
+    console.log(
+      '使用 STORE 时会把应用内的 localStorage 和受支持的 IndexedDB 数据以明文保存在服务目录。不要用于敏感内容。',
+    )
+    const choice = await prompt(
+      '输入 TEST 允许临时试用与操作，输入 STORE 允许试用、操作并跨连接保存数据。直接回车仅供读取。',
+    )
     if (choice === 'TEST') scope.push('--confirm-edit')
+    else if (choice === 'STORE') scope.push('--confirm-edit', '--confirm-store')
     else if (choice) throw Error('没有授权。只读预览已保留。')
   }
   if (scope.length) {
@@ -106,6 +112,10 @@ async function run() {
   }
   console.log('本机 MCP 配置', join(dir, 'mcp.json'))
   console.log('可用工具', report.actions.join(' · '))
+  if (report.store) {
+    console.log('只读配置', join(dir, 'read-only.mcp.json'))
+    console.log('核对并保留服务摘要', report.pin)
+  }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
   console.log('本机模型将收到目标和界面数据，并保存任务记录。')
   const goal = await prompt('输入任务让本机 AI 使用这份 MCP。直接回车只生成服务。')
@@ -122,6 +132,7 @@ async function run() {
       report.pin,
       '--confirm-open',
       ...(report.edit ? ['--confirm-edit'] : []),
+      ...(report.store ? ['--confirm-store'] : []),
       ...(page.length ? ['--max-steps', '24'] : []),
       '--goal',
       goal,
