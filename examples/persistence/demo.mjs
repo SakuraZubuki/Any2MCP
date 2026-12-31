@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { replay } from './replay.mjs'
-import { execFileSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +7,7 @@ import { Command } from 'commander'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { commands } from '../walkthrough/support.mjs'
+import { verifySource } from '../walkthrough/sources.mjs'
 import { ask } from '../live/ask.mjs'
 import { todoFiles, pinned } from '../live/todo.mjs'
 
@@ -29,14 +29,6 @@ const all = opts.mode === 'all'
 const cli = opts.installed ? resolve('node_modules/any2mcp/dist/cli.js') : join(repo, 'dist/cli.js')
 const root = resolve(opts.out)
 const { run, read, save } = commands(root, opts.installed)
-function verifySource(path, dir) {
-  execFileSync(process.execPath, [
-    join(repo, 'examples', path, 'fetch.mjs'),
-    '--out',
-    dir,
-    '--verify',
-  ])
-}
 verifySource('persistence', opts.quick)
 if (all) {
   verifySource('explore', opts.pages)

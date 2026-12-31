@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { commands } from '../walkthrough/support.mjs'
+import { verifySource } from '../walkthrough/sources.mjs'
 import { ask } from '../live/ask.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
@@ -45,13 +45,7 @@ for (const [source, dir, tasks] of [
   ['navigation', opts.site, ['menu', 'stay', 'cat']],
   ['explore', opts.pages, ['handoff']],
 ]) {
-  if (tasks.some((m) => modes.includes(m)))
-    execFileSync(process.execPath, [
-      join(repo, 'examples', source, 'fetch.mjs'),
-      '--out',
-      dir,
-      '--verify',
-    ])
+  if (tasks.some((m) => modes.includes(m))) verifySource(source, dir)
 }
 await mkdir(dirname(root), { recursive: true, mode: 0o700 })
 await mkdir(root, { mode: 0o700 })

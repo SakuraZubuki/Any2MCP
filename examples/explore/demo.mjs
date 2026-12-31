@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { commands } from '../walkthrough/support.mjs'
+import { verifySource } from '../walkthrough/sources.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const opts = new Command()
@@ -43,12 +44,7 @@ if (opts.target) {
     !(Object.hasOwn(goals, opts.mode) || (opts.mode === 'all' && !opts.goal))
   )
     throw Error('Invalid example options.')
-  execFileSync(process.execPath, [
-    join(repo, 'examples/explore/fetch.mjs'),
-    '--out',
-    opts.apps,
-    '--verify',
-  ])
+  verifySource('explore', opts.apps)
 }
 const root = resolve(opts.out)
 await mkdir(dirname(root), { recursive: true, mode: 0o700 })
