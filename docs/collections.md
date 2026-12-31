@@ -30,11 +30,10 @@ node dist/cli.js live-explore examples/collections/inventory.html \
 npm run collections:local -- --mode inventory --out .any2mcp/first-run
 ```
 
-完整实验还会使用两个由 MDN 维护的原始网页。先下载并核对[购物清单](collection-sources.md)和[IndexedDB 笔记](explore-sources.md)。已有目录可使用 `--verify` 离线复核。每轮使用新的 `--out`。
+完整实验还使用两个由 MDN 维护的原始网页。先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或复核 IndexedDB 笔记，再获取[购物清单](collection-sources.md)。已有购物清单目录时在下方获取命令末尾加 `--verify` 离线复核。每轮使用新的 `--out`。
 
 ```sh
 node examples/collections/fetch.mjs --out .any2mcp/collections/store
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 npm run collections:local -- --mode all --out .any2mcp/check-rows
 ```
 

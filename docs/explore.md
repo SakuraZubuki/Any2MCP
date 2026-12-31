@@ -40,10 +40,9 @@ node dist/cli.js live-agent .any2mcp/my-page --pin PIN \
 
 ## 复现实验
 
-无须为以下网页提供示范、CSS 选择器、动作清单或站点代码。先阅读[固定来源、许可和复现说明](explore-sources.md)，在允许联网时获取这四个原版应用。后续验证重新核对每份文件的摘要。
+先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或离线复核四个原版应用，审阅来源和许可。无需提供示范、CSS 选择器、动作清单或站点代码。演示会重新核对每份文件的摘要。
 
 ```sh
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 npm run explore -- --mode all --out .any2mcp/review \
   --endpoint http://127.0.0.1:18742
 ```

@@ -8,7 +8,7 @@
 
 **仅使用允许启动、读取和操作的可信应用与测试数据。** 只读预览也会启动应用，可能恢复内容、保存偏好或联网。程序会请求一个新实例，在断开后请求退出。临时主目录无法阻止原生程序访问外部资源或真实偏好。请先退出同一应用，不要在实验中自行切换它的窗口或修改数据。窗口文字、控件值和参数可能出现在模型输入、记录与终端中。
 
-以下示例只需仓库内的[两个测试面板](../examples/desktop-live/fixtures)。已有其他应用时，省略面板构建步骤，替换 `app`，并按实际窗口选取标签。
+以下示例使用仓库内的[测试面板](../examples/desktop-live/fixtures)。已有其他应用时，省略面板构建步骤，替换 `app`，并按实际窗口选取标签。
 
 ```sh
 npm ci --ignore-scripts
@@ -49,13 +49,25 @@ npm run ask:local -- .any2mcp/ledger --pin "$pin" --confirm-open --confirm-edit 
 
 `session.json` 保留每次工具调用和回读，`desktop.json` 是任务结束时独立读取的窗口内容。桌面服务不需要截屏。工具的 `dispatched` 表示操作已经派发，`applied` 表示观察到了目标值或按键引起的可见变化。例如，按下乘号可能暂时没有可见变化。此时要检查后续读数，不能据此重复按键。操作中断后请先核对应用，程序无法撤销已经产生的影响。
 
+## 同名控件和应用菜单
+
+默认不读取菜单。`npm run connect -- /path/to/MyApp.app --menus` 只列出可用顶层菜单名。改用 `--menu Review` 才读取该分支，最多指定六个顶层菜单。菜单内容可能暴露文件名或用户数据，请只选择允许模型查看的分支。
+
+```sh
+node examples/desktop-live/build.mjs --review --out .any2mcp/review
+npm run connect -- .any2mcp/review/ReviewDesk.app --menu Review
+```
+
+在预览中依次选择 `North › Title`、`North › Apply`、`South › Title`、`South › Apply` 和 `Review › Swap results`。输入 `TRIAL` 后会真实执行两轮所选动作。客户端可以要求 AI 分别填写两栏、应用并交换结果。核对两项结果已互换且草稿未动。新菜单路径已在离屏控件上测试，系统跨进程操作仍待验证。
+
+使用 CLI 时，预览和生成应带同样的 `--menu`。生成时传 `--confirm-open --confirm-edit --approve-visible <identity.approval>`，再为每个选项传 `--allow-tool <候选名称>`。选择菜单项还需 `--confirm-trials`，只认窗口内容改变，不认菜单高亮。
+
 ## 用真实软件和网页做一次跨应用任务
 
-[科学计算器和报价应用](desktop-sources.md)来自两个独立项目。前者直接编译原版 Swift，后者使用内存偏好以避免保留报价。网页来自 [MDN 的 IndexedDB 笔记示例](explore-sources.md)。准备 Chrome 和[本机模型与 llama-server](live.md)，首次获取源码需要网络。先下载并审阅固定版本，再构建。使用默认路径时按以下步骤操作。
+[科学计算器和报价应用](desktop-sources.md)来自两个独立项目。前者直接编译原版 Swift，后者使用内存偏好以避免保留报价。准备 Chrome 和[本机模型与 llama-server](live.md)，先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或复核 MDN 的 IndexedDB 笔记，再下载并审阅固定版本的桌面应用源码。首次获取需要网络。使用默认路径时按以下步骤操作。
 
 ```sh
 node examples/desktop-live/fetch.mjs --out .any2mcp/desktop/apps
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 ```
 
 确认源码和本地偏好实现后执行下列命令。仅使用本次构建的程序。演示会对指定测试应用自动授予以下范围的操作权限，`--verify` 只复核上游文件，不能证明已有二进制的来源。
@@ -78,8 +90,8 @@ npm run desktop:local -- --mode cross --visible --out .any2mcp/second \
 
 ## 生成和失效规则
 
-- 默认只读。授权按完整标签匹配，重名、缺失或已改变身份的控件不可操作。`--only` 可进一步过滤发布给模型的工具。`--approve-visible` 可代替逐个标签，传入审阅过的 `identity.approval`，授权预览里的整组初始候选。该值绑定应用路径与内容、桥接代码、应用标识、初始界面和控件清单。新出现的控件不会自动获得权限。
-- 默认根据系统声明的可写属性和按键动作生成工具。可选 `--confirm-trials` 会实际执行最多 16 个获准控件，按控件树顺序连续操作，在第二个新实例重复，再核对启动状态。只在可以反复试用且无外部影响的应用使用。任一轮证据不一致就停止。`identity.trials` 记录样本、前后状态摘要和新出现的标签，只发布有可见结果的动作。该选项不能和 `--only` 同用。试用证明这一组状态变化可重复，不能保证任意顺序、任意参数都有效。
-- [系统桥接程序](../runtime/macos/Session.swift)只对新启动的进程和原窗口操作。无需全局按键、剪贴板或其他进程的窗口。拒绝已经运行的相同应用、多窗口、受保护输入和嵌入网页等情况。应用升级、初始状态或布局变化时应重新检查并生成。对话框、动态列表、纯画布、菜单和登录流程尚未覆盖。
+- 默认只读。`--allow-control` 只接受唯一标签。同名项可用带分组的预览逐项授权。完整名称仍重名、缺失或身份改变时停止操作。`--only` 可进一步过滤发布给模型的工具。未展开菜单时，`--approve-visible` 可代替逐个标签，传入审阅过的 `identity.approval`，授权预览里的整组初始候选。该值绑定应用路径与内容、桥接代码、应用标识、初始界面和控件清单。新出现的控件不会自动获得权限。
+- 默认根据系统声明的可写属性和按键动作生成工具。可选 `--confirm-trials` 会实际执行最多 16 个获准控件，按 `--allow-tool` 指定顺序或默认控件树顺序连续操作，在第二个新实例重复，再核对启动状态。只在可以反复试用且无外部影响的应用使用。任一轮证据不一致就停止。`identity.trials` 记录样本、前后状态摘要和新出现的标签，只发布有可见结果的动作。该选项不能和 `--only` 同用。试用证明这一组状态变化可重复，不能保证任意顺序、任意参数都有效。
+- [系统桥接程序](../runtime/macos/Session.swift)只对新启动的进程和原窗口操作。无需全局按键、剪贴板或其他进程的窗口。拒绝已经运行的相同应用、多窗口、受保护输入和嵌入网页等情况。应用升级、初始状态或布局变化时应重新检查并生成。对话框、动态列表、纯画布和登录流程尚未覆盖。
 - 当前限 384 MiB 应用包、12,000 个目录项、单文件 160 MiB、480 个界面节点和 64 个控件。磁盘或界面超过限制会停止。桌面服务不会自动判断一个按钮是否涉及付款、发布或删除。不要在有真实副作用的应用上授权整组候选。
-- 本地测试可在构建后运行 `ANY2MCP_AX_TEST=1 node --test test/live-desktop*.test.mjs`。测试只构建并操作自己的面板。完整验证数据和局限见[验证记录](validation.md)。
+- [分层复验](validation.md)分别测试离屏 AppKit 和跨进程辅助功能操作。

@@ -65,10 +65,9 @@ node examples/live/local.mjs --agent .any2mcp/notebook --pin PIN \
 npm run persistence:local -- --out .any2mcp/continue-notes
 ```
 
-完整实验还使用 [MDN 原版 IndexedDB 笔记](explore-sources.md)和 [TodoMVC](live-web.md)。首次获取需要网络，已有 MDN 文件时改用 `--verify`。示例仅使用合成数据，跨应用模式允许同一个本机模型看到两个应用的内容。
+完整实验还使用 MDN 原版 IndexedDB 笔记和 [TodoMVC](live-web.md)。先[准备或复核共用网页样本](explore-sources.md#准备共用网页样本)，再运行以下命令。示例仅使用合成数据，跨应用模式允许同一个本机模型看到两个应用的内容。
 
 ```sh
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 npm run benchmark:web
 npm run persistence:local -- --mode all --out .any2mcp/continue-all
 ```

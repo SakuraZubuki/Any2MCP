@@ -44,11 +44,9 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 ## 开发与验证
 
 ```sh
-npm run check
-npm test
-npm run test:package
+npm run verify
 ```
 
-`npm run check` 同时检查代码格式、文档索引覆盖和本地文件链接。完整测试涉及本机依赖。跳过的用例不计入实测覆盖，环境与复验方法见[验证记录](docs/validation.md)。`npm run pack:local` 生成[本地安装包](docs/installation.md)。
+`npm run verify` 检查格式、文档、编译和基础回归。完整测试用 `npm test`，安装测试用 `npm run test:package`。本机依赖和跳过条件见[验证与复现](docs/validation.md)。`npm run pack:local` 生成[本地安装包](docs/installation.md)。
 
 [文档索引](docs/README.md) · [架构](docs/design.md) · [调研](docs/research.md) · [路线图](docs/roadmap.md)

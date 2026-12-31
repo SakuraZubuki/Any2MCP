@@ -44,11 +44,10 @@ node dist/cli.js live-explore examples/navigation/desk/index.html \
 npm run navigation:local -- --mode both --out .any2mcp/two-orders --visible
 ```
 
-完整实验还用到两套 [MDN 原版站点](navigation-sources.md)和 [MDN 笔记](explore-sources.md)。下载脚本对固定版本逐个核对摘要。在已经获取过的目录上加 `--verify` 就能离线检查。完整实验默认使用无头浏览器。
+完整实验还用到 MDN 笔记和两套 [MDN 原版站点](navigation-sources.md)。先[准备或复核共用网页样本](explore-sources.md#准备共用网页样本)，再获取站点。已有站点目录时在下方获取命令末尾加 `--verify` 离线检查文件摘要。完整实验默认使用无头浏览器。
 
 ```sh
 node examples/navigation/fetch.mjs --out .any2mcp/navigation/pages
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 npm run navigation:local -- --mode all --out .any2mcp/visit-all
 ```
 

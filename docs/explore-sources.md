@@ -11,24 +11,29 @@
 | [估算传输时间](https://tools.simonwillison.net/transfer-time)                                          | `transfer-time.html`    | 同一项目的 [原始 HTML](https://github.com/simonw/tools/blob/d1d2f4265983fe761bfacbbbd808e1bbb8b1fc47/transfer-time.html)，[Apache-2.0](https://github.com/simonw/tools/blob/d1d2f4265983fe761bfacbbbd808e1bbb8b1fc47/LICENSE)                                                    |
 | [浏览器笔记](https://mdn.github.io/learning-area/javascript/apis/client-side-storage/indexeddb/notes/) | `mdn/index.html`        | MDN Web Docs 的 [HTML、JS 和 CSS](https://github.com/mdn/learning-area/tree/21973263ba859ff3477919087b488157f9d618a6/javascript/apis/client-side-storage/indexeddb/notes)，[CC0-1.0](https://github.com/mdn/learning-area/blob/21973263ba859ff3477919087b488157f9d618a6/LICENSE) |
 
-## 一次获取，离线复核
+## 准备共用网页样本
 
-在已安装项目依赖和 Chrome 的仓库目录运行。获取脚本调用本机 `curl`，只访问 `raw.githubusercontent.com` 的固定 HTTPS 地址，校验全部八个文件的 SHA-256 后写入全新目录。两份上游许可分别保存在 `LICENSE` 和 `mdn/LICENSE`。获取和校验过程均不运行下载的脚本。
+六组实验共用仓库根目录下的 `.any2mcp/explore/pages`。首次获取需要联网和本机 `curl`，如需代理可设置 `HTTPS_PROXY`。**已有该目录时跳过下载，直接离线复核。**
+
+```sh
+node examples/explore/fetch.mjs --out .any2mcp/explore/pages
+```
+
+脚本只访问 `raw.githubusercontent.com` 的固定 HTTPS 地址。全部八个文件的 SHA-256 匹配后才写入新目录，两份许可保存在 `LICENSE` 和 `mdn/LICENSE`。以下命令只核对本地文件。下载和复核均不运行网页代码。
+
+```sh
+node examples/explore/fetch.mjs --out .any2mcp/explore/pages --verify
+```
+
+复核通过并审阅原件后，可以回到原实验继续。若摘要不匹配，请先核实来源，必要时换新目录重新获取。自定义样本目录时，给 [探索器](explore.md)演示传 `--apps 目录`，给[桌面协作](desktop-live.md)、[跨页导航](navigation.md)、[弹窗](dialogs.md)、[列表](collections.md)和[跨连接保存](persistence.md)演示传 `--pages 目录`。
+
+## 生成与连接
+
+若要单独生成服务，安装项目依赖和 Chrome，审阅并信任来源后再运行以下命令。`--confirm-open` 允许打开指定页面，`--confirm-edit` 允许探索器在临时离线副本中填写、点击和观察变化。为每个结果指定新的输出目录。前三个工具的脚本和样式均已内嵌。笔记页需要明确列出两个相对文件名。
 
 ```sh
 npm run build
 root=.any2mcp/explore
-node examples/explore/fetch.mjs --out "$root/pages"
-node examples/explore/fetch.mjs --out "$root/pages" --verify
-```
-
-如需代理，首次获取时可设置 `HTTPS_PROXY`。`--verify` 使用本机现有文件，不发出网络请求。摘要不匹配时会报错。请重新核对来源，必要时使用新目录重新获取。下载完成后可以断开外网。
-
-## 生成与连接
-
-仅在审阅并信任来源后，运行以下命令。`--confirm-open` 允许打开指定页面，`--confirm-edit` 允许探索器在临时离线副本中填写、点击和观察变化。为每个结果指定新的输出目录。前三个工具的脚本和样式均已内嵌。笔记页需要明确列出两个相对文件名。
-
-```sh
 node dist/cli.js live-explore "$root/pages/text-diff.html" \
   --confirm-open --confirm-edit --out "$root/diff"
 node dist/cli.js live-explore "$root/pages/text-indentation.html" \

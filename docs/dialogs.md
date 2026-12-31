@@ -23,13 +23,16 @@ node dist/cli.js live-explore examples/dialogs/schedule.html \
 
 ## 运行可复验的本机任务
 
-按[模型说明](live.md)准备 llama-server 和本机 Qwen3-4B。首个命令只使用仓库里的自有网页，第二组命令还会获取固定版本的 [MDN 弹窗](dialog-sources.md)与[网页样例集](explore-sources.md)。获取阶段校验文件，不运行网页。审阅来源后再允许探索。去掉 `--visible` 可使用无头浏览器。
+按[模型说明](live.md)准备 llama-server 和本机 Qwen3-4B。首个命令只使用仓库里的自有网页。去掉 `--visible` 可使用无头浏览器。
 
 ```sh
 npm run dialogs:local -- --mode multi --visible --out .any2mcp/schedule-demo
+```
 
+完整实验还需要[准备或复核共用网页样本](explore-sources.md#准备共用网页样本)，并获取固定版本的 [MDN 弹窗](dialog-sources.md)。获取阶段校验文件，不运行网页。审阅来源后再允许探索。
+
+```sh
 node examples/dialogs/fetch.mjs --out .any2mcp/dialogs/pages
-node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 npm run dialogs:local -- --mode all --out .any2mcp/dialog-tests
 ```
 
