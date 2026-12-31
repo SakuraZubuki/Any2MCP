@@ -1,0 +1,239 @@
+import { z } from 'zod'
+import { launch } from '../browser.js'
+import { address, board, digest, requireWeb, WebFailure, snapshot, type Board } from './web-page.js'
+import { learn } from './explore-learn.js'
+import {
+  available,
+  perform,
+  profile,
+  schemaFor,
+  settle,
+  toolNames,
+  valid,
+  type Profile,
+  type Evidence,
+  type Step,
+} from './explore-action.js'
+import type { Surface } from './surface.js'
+import type { LiveApp, LiveTool } from './types.js'
+
+function failure(e: unknown): never {
+  if (e instanceof WebFailure) throw e
+  throw new WebFailure('LIVE_WEB_PAGE')
+}
+
+function session(
+  b: Board,
+  identity: Profile,
+  closeBrowser: () => Promise<void>,
+  scope?: string[],
+): LiveApp {
+  const names = toolNames(identity.actions)
+  const learned = new Map(identity.actions.map((action) => [action.control.key, action]))
+  const allowed = (key: string) => !scope?.length || scope.includes(names.get(key)!)
+  function view(s: Surface) {
+    const controls = s.controls.map((c) => {
+      const evidence = learned.get(c.key)
+      const tool =
+        evidence && allowed(c.key) && available(c, evidence.control) ? names.get(c.key) : undefined
+      return {
+        label: c.label,
+        kind: c.kind,
+        value: c.value,
+        ...(c.submit ? { submit: true } : {}),
+        ...(c.disabled ? { disabled: true } : {}),
+        ...(tool ? { tool } : {}),
+      }
+    })
+    return {
+      title: s.title,
+      ...(s.highlights ? { highlights: s.highlights } : {}),
+      text: s.text,
+      controls,
+    }
+  }
+  let closed = false,
+    busy = false
+  async function close() {
+    if (closed) return
+    closed = true
+    await closeBrowser()
+  }
+  async function use<T>(fn: () => Promise<T>) {
+    requireWeb(!closed, 'CLOSED')
+    requireWeb(!busy, 'BUSY')
+    busy = true
+    const timer = setTimeout(() => void close(), 15000)
+    try {
+      return await fn()
+    } catch (e) {
+      if (!(e instanceof WebFailure && e.message === 'LIVE_WEB_INPUT')) await close()
+      failure(e)
+    } finally {
+      clearTimeout(timer)
+      busy = false
+    }
+  }
+  function action(e: Evidence): LiveTool {
+    const c = e.control,
+      name = names.get(c.key)!
+    const inputSchema = schemaFor(c)
+    const verb = c.submit
+      ? 'Submit the completed form using'
+      : c.kind === 'press'
+        ? 'Press'
+        : c.kind === 'radio'
+          ? 'Choose'
+          : 'Set'
+    const hints = e.path
+      .slice(0, -1)
+      .map((s) => learned.get(s.key)?.control.label)
+      .filter(Boolean)
+    const description = [
+      verb +
+        ' ' +
+        JSON.stringify(c.label) +
+        ' (' +
+        (c.multiline ? 'multiline ' : '') +
+        c.kind +
+        ').',
+      e.example && 'Observed text change: ' + JSON.stringify(e.example) + '.',
+      c.submit && 'Fill the fields first. This action is needed to save the form.',
+      c.hint && 'Hint: ' + JSON.stringify(c.hint) + '.',
+      c.step && 'Step ' + c.step + '.',
+      hints.length && 'Observed after ' + JSON.stringify(hints) + '.',
+      e.revealed.length && 'May reveal ' + JSON.stringify(e.revealed.slice(0, 3)) + '.',
+      'Returns the current visible state. Only use when available.',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 2000)
+    return {
+      name,
+      description,
+      inputSchema,
+      mutates: true,
+      run: (input) =>
+        use(async () => {
+          const value = input.value as Step['value']
+          requireWeb(
+            allowed(c.key) &&
+              z.strictObject(inputSchema).safeParse(input).success &&
+              valid(c, value),
+            'INPUT',
+          )
+          const before = await settle(b)
+          const current = before.controls.find((x) => x.key === c.key)
+          if (!current || !available(current, c))
+            return {
+              applied: false,
+              reason: 'Control unavailable. Check current tools.',
+              ...view(before),
+            }
+          if (
+            (value !== undefined && current.value === value) ||
+            (c.kind === 'radio' && current.value === true)
+          )
+            return { applied: false, reason: 'Already set.', ...view(before) }
+          try {
+            const after = await perform(b, before, { key: c.key, value })
+            const lines = (s: Surface) =>
+              s.text
+                .split(/\n+/)
+                .map((x) => x.trim())
+                .filter(Boolean)
+            const prior = new Set(lines(before))
+            const addedLines = lines(after).filter(
+              (line) => !prior.has(line) && !after.controls.some((x) => x.label === line),
+            )
+            const changedValues =
+              c.kind === 'press'
+                ? after.controls
+                    .filter(
+                      (x) =>
+                        x.value !== '' &&
+                        x.value !== undefined &&
+                        before.controls.some((y) => y.key === x.key && y.value !== x.value),
+                    )
+                    .map(({ label, value }) => ({ label, value }))
+                : []
+            return {
+              applied: true,
+              ...(changedValues.length ? { changedValues } : {}),
+              ...(addedLines.length ? { addedLines } : {}),
+              ...view(after),
+            }
+          } catch (error) {
+            // A repeated press can be a no-op in a different state. Read it back,
+            // never press a second time or mark an unchanged screen as success.
+            if (error instanceof WebFailure && error.message === 'LIVE_WEB_UNVERIFIED') {
+              const now = await settle(b)
+              if (digest(before) === digest(now))
+                return { applied: false, reason: 'No observed change. Do not retry.', ...view(now) }
+            }
+            throw error
+          }
+        }),
+    }
+  }
+  const tools: LiveTool[] = [
+    {
+      name: 'web_read',
+      description:
+        'Read the current page text, values, and available actions. Use when unsure about the current view.',
+      inputSchema: {},
+      mutates: false,
+      run: (input) =>
+        use(async () => {
+          requireWeb(!Object.keys(input).length, 'INPUT')
+          return view(await settle(b))
+        }),
+    },
+    ...identity.actions.filter((a) => allowed(a.control.key)).map(action),
+  ]
+  return {
+    identity,
+    tools,
+    close,
+    screenshot: () =>
+      use(async () => {
+        await settle(b)
+        const bytes = await b.page.screenshot({ type: 'png', fullPage: false, timeout: 3000 })
+        await b.check()
+        return bytes
+      }),
+  }
+}
+
+export async function openExplorer(
+  url: string,
+  visible: boolean,
+  edit: boolean,
+  expected?: Record<string, unknown>,
+  scope?: string[],
+): Promise<LiveApp> {
+  const target = address(url)
+  let browser = await launch(visible && expected ? false : true).catch(failure)
+  const close = () => browser.close().catch(() => {})
+  const timeout = setTimeout(() => void close(), expected ? 30000 : 110000)
+  try {
+    const learned = expected ? profile.parse(expected) : undefined
+    const source = await snapshot(browser, target)
+    if (learned) requireWeb(learned.resourceDigest === source.resourceDigest, 'CHANGED')
+    let b = await board(browser, source)
+    const start = await settle(b)
+    const identity = learned ?? (await learn(browser, source, start, edit))
+    if (!learned && visible) {
+      await close()
+      browser = await launch(false)
+      b = await board(browser, source)
+    }
+    requireWeb(digest(await settle(b)) === identity.initial, 'CHANGED')
+    return session(b, identity, close, scope)
+  } catch (e) {
+    await close()
+    failure(e)
+  } finally {
+    clearTimeout(timeout)
+  }
+}

@@ -68,7 +68,10 @@ try {
   if (!started || failed || child.exitCode !== null) throw new Error('LOCAL_MODEL_START')
   console.log('本机模型已就绪。任务结束后会关闭服务。')
   process.argv.push('--endpoint', endpoint)
-  await import('./demo.mjs')
+  if (process.argv[2] === '--explore') {
+    process.argv.splice(2, 1)
+    await import('../explore/demo.mjs')
+  } else await import('./demo.mjs')
 } finally {
   stop()
   const timer = setTimeout(() => {

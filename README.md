@@ -2,9 +2,35 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.27.0 私有原型**　[自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.28.0 私有原型**　[自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
 
-## 给 AI 一个目标
+## 给一个网页，自动生成 MCP
+
+准备一份允许自动试用的本机 HTML。需要 Chrome、Node.js 20.19+ 和 npm。下面的单文件示例可以换成自己的应用。`--confirm-edit` 会授权在多个断网副本里填写和点击，去掉它可以只生成读取工具。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node dist/cli.js live-explore ./my-app.html \
+  --confirm-open --confirm-edit --visible --out .any2mcp/my-page
+```
+
+把 `.any2mcp/my-page/mcp.json` 中的条目加入 MCP 客户端。让 AI 先查看当前页面，再使用这个应用。程序从实际控件和操作结果生成工具，支持在同一会话中连续执行。当前适用于经授权的本地离线网页。支持范围和已知限制见[生成器说明](docs/explore.md)。
+
+### 真实的双网页任务
+
+> 用第一个网页计算文件传输时间，大小填 4，速度填 128。把它显示的分钟数和单位写进第二个网页，创建标题为 Transfer 的笔记。
+
+同一个生成器分别打开 Simon Willison 的传输时间计算器和 MDN 的浏览器笔记应用。AI 自己填入数字，从页面读到 `4.3 minutes`，再填写并提交笔记。验收直接检查两个页面，确认笔记列表的正文与计算器的结果完全一致。
+
+用[四个第三方原版网页](docs/explore-sources.md)重复实验。先准备[本机模型和 llama-server](docs/live.md)，核对网页来源后执行以下命令。模型和网页源码均不随仓库分发。
+
+```sh
+node examples/explore/fetch.mjs --out .any2mcp/explore/pages
+npm run explore:local -- --mode handoff --visible --out .any2mcp/two-windows
+```
+
+## 让 AI 协作使用桌面软件和网页
 
 > 请读取 VS Code 里的清单，每一行在网页中新增一项待办。只勾选第二项，告诉我还有几项没做。
 
@@ -14,7 +40,7 @@
 - [为网页生成 MCP](docs/live-web.md)　从可见控件试出新增、勾选、撤回和筛选动作。目前支持本机空白待办应用，已验证 TodoMVC 及两种不同结构的页面。
 - [让本机模型自主操作](docs/live.md)　可直接用生成的 `mcp.json` 接入已有 AI 客户端，也可让本机模型同时调用两个独立服务。原始文件不变，网页运行在新会话里。
 
-### 生成第一个服务
+### 生成 VS Code 服务
 
 需要 macOS、标准安装的 VS Code 和 Node.js 20.19+。准备一份允许 AI 读取的纯文本，例如 `notes.txt`，输出到新目录。
 

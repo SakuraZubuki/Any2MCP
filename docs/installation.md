@@ -21,6 +21,17 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 安装时不会启动学习、读取用户目录或修改 MCP 客户端配置。
 
+## 从应用本身生成网页工具
+
+对已审阅、允许在断网副本中执行的本机 HTML，可以直接让 `live-explore` 从可见界面生成 MCP。示例文件 `my-app.html` 内嵌脚本和样式。对外置静态资源，每个文件须另加 `--asset 文件名`。仅查看时去掉 `--confirm-edit`。
+
+```sh
+./node_modules/.bin/any2mcp live-explore ./my-app.html \
+  --confirm-open --confirm-edit --visible --out page-service
+```
+
+将 `page-service/mcp.json` 里的服务加入支持 stdio 的客户端即可。连接后调用 `web_read` 获取实际可用动作。生成器会在独立临时副本中为每条候选路径尝试两次，包括可能改变页面的操作。`--only` 限制发布给模型的工具。只使用可信、非敏感、允许自动试用的页面，禁止外部联网效果、普通表单导航和剪贴板访问。使用独立的 Chrome 上下文，不登录，断开即清空。隔离措施无法保障运行不可信网页的安全。
+
 ## 让 AI 操作一个真实软件窗口
 
 `live-code` 可以把本机 macOS 稳定版 VS Code 的一份临时纯文本文档交给 AI 连续操作。下面的命令生成服务，核对可用命令并真实启动验证。使用新的输出目录。
@@ -49,7 +60,7 @@ printf '标题\npear\napple\npear\n结束' > "$sample"
   --model local-operator --goal '先读取文档，只给中间三行去重、排序。' --out editor-result
 ```
 
-使用 `--with 另一份服务目录 --with-pin 另一份摘要 --confirm-share` 可以将网页和编辑器同时交给同一个模型。只给它处理任务所需的权限。若只需要从编辑器抽取文本，创建编辑器服务时省略 `--confirm-edit`。安装包不附带模型、VS Code、Chrome 或网页源码。
+使用 `--with 另一份服务目录 --with-pin 另一份摘要 --confirm-share` 可以让同一个模型操作两个网页、两个编辑器或一对网页和编辑器。只给它处理任务所需的权限。若只需要从编辑器抽取文本，创建编辑器服务时省略 `--confirm-edit`。安装包不附带模型、VS Code、Chrome 或网页源码。
 
 ## 用同一入口接入表格和程序
 

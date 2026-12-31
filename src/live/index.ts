@@ -12,6 +12,7 @@ import { identifier } from '../primitives.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
 import { openCode } from './code.js'
+import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
 import { getSource, readCode, hash, jsonFile, source, mounted, type Source } from './local.js'
 import type { LiveApp } from './types.js'
@@ -30,6 +31,7 @@ const manifest = z.strictObject({
   engine: z.literal(VERSION),
   source,
   visible: z.boolean(),
+  explore: z.boolean().optional(),
   edit: z.boolean(),
   identity: proof,
   actions: z.array(action).min(1).max(80),
@@ -43,13 +45,17 @@ async function open(
   s: Source,
   visible: boolean,
   expected?: Manifest['identity'],
+  explore = false,
+  edit = false,
+  scope?: string[],
 ): Promise<LiveApp> {
   if (s.type === 'code') {
     const initial = await readCode(s.file)
     if (initial.digest !== s.digest) throw new Error('LIVE_CHANGED')
     return openCode(initial.text)
   }
-  const launch = (url: string) => openWeb(url, visible, expected)
+  const launch = (url: string) =>
+    explore ? openExplorer(url, visible, edit, expected, scope) : openWeb(url, visible, expected)
   return s.type === 'url' ? launch(s.url) : mounted(s, launch)
 }
 function describe(app: LiveApp) {
@@ -86,7 +92,7 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
 function readName(s: Source) {
   return s.type === 'code' ? 'code_read' : 'web_read'
 }
-export async function createLive(family: 'code' | 'web', target: string, o: Create) {
+export async function createLive(family: 'code' | 'web' | 'explore', target: string, o: Create) {
   authorize(o, false)
   const dest = resolve(o.out)
   if (
@@ -96,9 +102,9 @@ export async function createLive(family: 'code' | 'web', target: string, o: Crea
     })
   )
     throw new Error('LIVE_DESTINATION_EXISTS')
-  const s = await getSource(family, target, o.asset)
-  const visible = family === 'web' && !!o.visible
-  const app = await open(s, visible)
+  const s = await getSource(family === 'explore' ? 'web' : family, target, o.asset)
+  const visible = family !== 'code' && !!o.visible
+  const app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
   let m: Manifest
   try {
     const discovered = describe(app)
@@ -118,6 +124,7 @@ export async function createLive(family: 'code' | 'web', target: string, o: Crea
       version: 1,
       engine: VERSION,
       source: s,
+      ...(family === 'explore' ? { explore: true } : {}),
       visible,
       edit: selected.some((t) => t.mutates),
       identity: app.identity,
@@ -132,7 +139,13 @@ export async function createLive(family: 'code' | 'web', target: string, o: Crea
   try {
     await save(join(temp, 'live.json'), m)
     await save(join(temp, 'mcp.json'), {
-      mcpServers: { ['any2mcp_' + family]: transport(dest, pin, m.edit) },
+      mcpServers: {
+        ['any2mcp_' + family + (m.explore ? '_' + pin.slice(0, 8) : '')]: transport(
+          dest,
+          pin,
+          m.edit,
+        ),
+      },
     })
     const report = {
       version: 1,
@@ -180,7 +193,14 @@ export async function withLive<T>(
 
 export async function liveRuntime(directory: string, pin: string, o: Grant) {
   const m = await loadLive(directory, pin, o)
-  const app = await open(m.source, m.visible, m.identity)
+  const app = await open(
+    m.source,
+    m.visible,
+    m.identity,
+    m.explore,
+    m.edit,
+    m.actions.map((a) => a.name),
+  )
   try {
     const current = describe(app)
     if (
@@ -204,7 +224,14 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
         {
           description: a.description,
           inputSchema: z.strictObject(tool.inputSchema),
-          annotations: { readOnlyHint: !a.mutates, destructiveHint: false, openWorldHint: false },
+          ...(m.explore && a.name === 'web_read'
+            ? { _meta: { 'any2mcp/visible-controls': true } }
+            : {}),
+          annotations: {
+            readOnlyHint: !a.mutates,
+            destructiveHint: !!m.explore && a.mutates,
+            openWorldHint: false,
+          },
         },
         async (input) => {
           if (busy)

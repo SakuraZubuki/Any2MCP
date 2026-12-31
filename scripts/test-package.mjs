@@ -53,6 +53,34 @@ try {
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  // No site-specific metadata is supplied to the installed generator.
+  const field = 'Notes'
+  await writeFile(
+    join(temp, 'work.html'),
+    '<label>' +
+      field +
+      '<input></label><button>Mirror</button><output></output><script>document.querySelector("button").onclick = ()=> document.querySelector("output").value = "You typed " + document.querySelector("input").value</script>',
+  )
+  const live = await runAsync(
+    'live-explore',
+    'work.html',
+    '--confirm-open',
+    '--confirm-edit',
+    '--out',
+    'mirror',
+  )
+  assert.deepEqual(live.actions, ['web_read', 'web_set_notes', 'web_press_mirror'])
+  const mirrorConfig = JSON.parse(await readFile(join(temp, 'mirror/mcp.json'), 'utf8'))
+  const explorer = new Client({ name: 'installed-web', version: pkg.version })
+  try {
+    await explorer.connect(new StdioClientTransport(Object.values(mirrorConfig.mcpServers)[0]))
+    const set = await explorer.callTool({ name: 'web_set_notes', arguments: { value: 'Kite 784' } })
+    assert.equal(set.structuredContent.controls[0].value, 'Kite 784')
+    const shown = await explorer.callTool({ name: 'web_press_mirror', arguments: {} })
+    assert.match(shown.structuredContent.text, /You typed Kite 784/)
+  } finally {
+    await explorer.close()
+  }
   const demos = [
     ...(await readFile(join(installed, 'README.md'), 'utf8')).matchAll(
       /^```json\n([\s\S]*?)\n```$/gm,

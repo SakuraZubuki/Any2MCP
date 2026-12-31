@@ -37,6 +37,7 @@ export async function operate(bundle: string, o: RunOptions) {
   try {
     const result = await connected(bundle, o, async (peer, first, second) => {
       const response = await runAgent(peer, {
+        observeLivePages: true,
         model: o.model,
         endpoint: o.endpoint,
         goal: o.goal,
@@ -44,11 +45,14 @@ export async function operate(bundle: string, o: RunOptions) {
         onEvent: o.trace ? (event) => console.error(JSON.stringify(event)) : undefined,
       })
       if (!response.steps.length) throw new Error('LIVE_AGENT_NO_CALLS')
-      async function readBack({ client, code }: { client: Client; code: boolean }) {
+      async function readBack({ client, code }: { client: Client; code: boolean }, prefix = '') {
         const final = await call(client, code ? 'code_read' : 'web_read', {})
         if (code) {
           if (typeof final.text !== 'string') throw new Error('LIVE_READBACK')
-          await writeFile(join(stage, 'result.txt'), final.text, { flag: 'wx', mode: 0o600 })
+          await writeFile(join(stage, prefix + 'result.txt'), final.text, {
+            flag: 'wx',
+            mode: 0o600,
+          })
         } else {
           const image = (await client.readResource({ uri: 'live://session/view' })).contents[0]
           if (
@@ -58,7 +62,7 @@ export async function operate(bundle: string, o: RunOptions) {
             image.mimeType !== 'image/png'
           )
             throw new Error('LIVE_READBACK')
-          await writeFile(join(stage, 'page.png'), Buffer.from(image.blob, 'base64'), {
+          await writeFile(join(stage, prefix + 'page.png'), Buffer.from(image.blob, 'base64'), {
             flag: 'wx',
             mode: 0o600,
           })
@@ -66,7 +70,12 @@ export async function operate(bundle: string, o: RunOptions) {
         return final
       }
       const final = await readBack(first)
-      const shared = second ? { withPin: o.withPin, other: await readBack(second) } : {}
+      const shared = second
+        ? {
+            withPin: o.withPin,
+            other: await readBack(second, second.code === first.code ? 'other-' : ''),
+          }
+        : {}
       return { version: 1, pin: o.pin, model: o.model, goal: o.goal, ...response, final, ...shared }
     })
     await save(join(stage, 'session.json'), result)
@@ -86,12 +95,16 @@ export function liveCommands(program: Command) {
         'allow inspection and isolated execution of the approved application',
       )
       .option('--confirm-edit', 'allow the client to modify the isolated copy during its session')
-  for (const family of ['code', 'web'] as const) {
-    const cmd = base(family === 'code' ? 'live-code <text-file>' : 'live-web <url-or-html>')
+  for (const family of ['code', 'web', 'explore'] as const) {
+    const cmd = base(
+      family === 'code' ? 'live-code <text-file>' : 'live-' + family + ' <url-or-html>',
+    )
       .description(
         family === 'code'
           ? 'Generate an MCP server for a private live VS Code document.'
-          : 'Generate an MCP server by learning a local task-list application.',
+          : family === 'explore'
+            ? 'Generate tools by trying visible controls in fresh offline copies of an approved local web app.'
+            : 'Generate an MCP server by learning a local task-list application.',
       )
       .requiredOption('--out <folder>', 'new MCP server bundle directory')
       .option(
@@ -100,7 +113,7 @@ export function liveCommands(program: Command) {
         repeat,
         [],
       )
-    if (family === 'web')
+    if (family !== 'code')
       cmd
         .option('--visible', 'show the controlled Chrome window')
         .option(

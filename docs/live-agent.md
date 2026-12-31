@@ -55,6 +55,38 @@ node dist/cli.js live-agent "$bundle" \
 | `page.png`     | 网页会话的最后一张截图。与 `final` 核对任务标题、勾选状态和筛选视图。                                                              |
 | `result.txt`   | VS Code 会话读回的最终文档。网页会话没有这个文件。                                                                                 |
 
+对于 `live-explore`，客户端会先读取每个页面，把初始观察记入 `initial`。模型每轮只能选当前可用的动作，完整清单仍可通过 MCP 客户端查看。客户端会将同一按钮的重复描述压缩后发送给模型。每步的原始回读保留在记录中。如果填写后有唯一可用的提交动作，而模型提前给出答复，客户端会提示它按原始请求检查一次。复核没有自动提交权限。模型可以保留未提交状态，记录中会出现 `pendingForms`。需要从权限上阻止提交时，在生成服务时只授权所需的录入工具。
+
+## 4. 让模型在两个网页之间传值
+
+以下示例只需要本机 Chrome、已构建的 CLI 和第 1 节的模型，无需下载 TodoMVC。创建两个合成网页，分别代表发货单和收货单。先从发货单生成只读服务，再为收货单生成可填写的服务。页面文件要保留到运行结束。
+
+```sh
+work=$(mktemp -d)
+printf '%s\n' '<!doctype html><title>Shipping</title><h1>Shipping</h1><label>Parcel<input type="text" value="PK-7426"></label>' > "$work/from.html"
+printf '%s\n' '<!doctype html><title>Receiving</title><h1>Receiving</h1><label>Parcel<input type="text"></label>' > "$work/to.html"
+node dist/cli.js live-explore "$work/from.html" --confirm-open --visible --out "$work/from"
+node dist/cli.js live-explore "$work/to.html" --confirm-open --confirm-edit --visible --out "$work/to"
+```
+
+核对两份报告中的动作与指纹。第一份只应包含 `web_read`，第二份还应包含 `web_set_parcel`。只有允许模型将两边数据放进同一段对话时，才使用 `--confirm-share`。
+
+```sh
+pin=$(node -p "require(process.argv[1]).pin" "$work/from/report.json")
+other=$(node -p "require(process.argv[1]).pin" "$work/to/report.json")
+node dist/cli.js live-agent "$work/from" --pin "$pin" \
+  --with "$work/to" --with-pin "$other" --confirm-share \
+  --confirm-open --confirm-edit --endpoint http://127.0.0.1:18742 --model local-operator \
+  --goal '读取第一个窗口发货单的 Parcel 值，原样填入第二个窗口收货单的 Parcel 字段，最后核对两边。' \
+  --trace --out "$work/run"
+```
+
+两份目录的指纹和权限在打开窗口前分别检查。重复目录、指向同一目录的链接、指纹相同的副本都会被拒绝。两个独立的 MCP 服务各自维持会话状态，本次允许编辑收货单不会给发货单增加写权限。
+
+第一个窗口对应位置参数，第二个对应 `--with`。当目录中有任意重名工具时，模型看到的整份工具清单和控件提示都加上窗口前缀。这里可调用 `first_web_read`、`second_web_read` 和 `second_web_set_parcel`。工具名完全不重叠的组合（例如 VS Code 和网页）保留原名。工具描述中也标明窗口次序。
+
+核对 `$work/run/session.json` 中的 `steps`，确认第二站填入的值来自第一站的观察。`final` 和 `other` 分别由两个原始客户端独立读回，控件提示保留各自服务内的原名。检查 `page.png` 和 `other-page.png`，两边都应显示 `PK-7426`。两个编辑器的结果文件分别为 `result.txt` 和 `other-result.txt`。混合运行时各有一份 `page.png` 与 `result.txt`。
+
 ## 调用边界与故障处理
 
 - [模型连接](../src/live/agent-model.ts)只接受 `http://127.0.0.1:端口`，端口范围 1 至 65535。地址不含凭证、接口路径、查询参数或片段。客户端不发送凭证，也不跟随重定向。仅使用自己启动、可核实的本机服务。
@@ -66,3 +98,5 @@ node dist/cli.js live-agent "$bundle" \
 ## 本地回归
 
 构建后运行 `node --test test/live-agent.test.mjs`。[测试](../test/live-agent.test.mjs)使用可控的仿真模型与真实 MCP SDK 客户端和服务端，涵盖跨步传递随机标识、参数纠错、调用预算、响应过大、禁止重定向和丢确认时停止。它验证通信及执行行为，模型理解具体目标的能力仍需用实际应用和模型复验。
+
+`node --test test/live-combine.test.mjs` 还需要本机浏览器。[双窗口测试](../test/live-combine.test.mjs)用两个独立的本机 HTTP 站点核对任务传递、勾选隔离、重启和权限拒绝。另一个用例以仿真模型连接两个实际生成的网页 MCP 服务，从浏览器读回随机编号，按观察到的工具名填写另一页，再核对两份终态与截图。

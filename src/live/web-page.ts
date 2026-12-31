@@ -189,6 +189,14 @@ function restrict() {
     'prompt',
   ])
     Object.defineProperty(window, name, { value: deny })
+  // Local JS forms may update the interface in a submit handler. An actual
+  // form navigation is never an admissible action, even on a loopback page.
+  addEventListener('submit', (event) => {
+    if (!event.defaultPrevented) {
+      blocked = true
+      event.preventDefault()
+    }
+  })
   for (const name of ['sendBeacon', 'share'])
     Object.defineProperty(navigator, name, { value: deny })
   for (const name of ['clipboard', 'serviceWorker'])
