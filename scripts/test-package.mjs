@@ -1,13 +1,14 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promisify } from 'node:util'
+import { writeWorkbook as writeODS } from '../examples/ods/workbook.mjs'
 import { writeWorkbook } from '../examples/xlsx/workbook.mjs'
 import { warehouse } from '../examples/json/warehouse.mjs'
 import { catalogue } from '../examples/spec/catalogue.mjs'
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { strict as assert } from 'node:assert'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -433,6 +434,77 @@ try {
     ),
     { value: '2.5' },
   )
+  const odsPath = join(temp, 'mini.ods')
+  await writeODS(odsPath, [
+    ['id', 'kg'],
+    ['001', 1.25],
+    ['002', 2.5],
+  ])
+  const ods = request(
+    'learn-dataset',
+    odsPath,
+    '--key',
+    'id',
+    '--name',
+    'ods_mass',
+    '--tools',
+    'excel',
+  )
+  assert.equal(ods.rows, 2)
+  const pairedFiles = []
+  for (const name of ['lookup_mass', 'ods_mass']) {
+    const f = join(temp, name + '.json')
+    const examples = [
+      ['001', '002', '1.25', '2.5'],
+      ['002', '001', '2.5', '1.25'],
+      ['001', '001', '1.25', '1.25'],
+    ].map(([left, right, x, y]) => ({ input: { left, right }, output: { x, y } }))
+    await writeFile(
+      f,
+      JSON.stringify({
+        version: 1,
+        name: 'paired_' + name,
+        maxSteps: 2,
+        maxUsesPerTool: 2,
+        sources: [{ name, kind: 'catalog' }],
+        examples,
+      }),
+    )
+    pairedFiles.push(f)
+  }
+  const dual = request(
+    'generate',
+    ...pairedFiles,
+    '--confirm-samples',
+    '--tools',
+    'excel',
+    '--allow-dataset',
+    workbook,
+    '--allow-dataset',
+    odsPath,
+    '--out',
+    'pair',
+    '--agree-as',
+    'weight_check',
+  )
+  assert.equal(dual.agreement.verification.passed, 3)
+  const paired = new Client({ name: 'paired-check', version: pkg.version })
+  try {
+    const checked = JSON.parse(await readFile(join(temp, 'pair/agreement.json'), 'utf8')).mcpServers
+      .any2mcp_agreement
+    await paired.connect(new StdioClientTransport({ ...checked, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await paired.listTools()).tools.map((t) => t.name),
+      ['weight_check'],
+    )
+    const result = await paired.callTool({
+      name: 'weight_check',
+      arguments: { left: '002', right: '002' },
+    })
+    assert.deepEqual(result.structuredContent, { x: '2.5', y: '2.5' })
+  } finally {
+    await paired.close()
+  }
   const automatic = request(
     'generate',
     join(root, 'examples/generate/discover.json'),
@@ -495,6 +567,8 @@ try {
         diagnosed: diagnosis.status,
         datasetRows: data.rows,
         xlsxRows: excel.rows,
+        odsRows: ods.rows,
+        agreementVerified: dual.agreement.verification.passed,
         generatedTasks: batch.tasks.map((t) => t.name),
         synthesizedSteps: proposal.search.depth,
       },

@@ -1,3 +1,4 @@
+import { agreementPlan } from './agreement.js'
 import { mkdir, mkdtemp, rm, lstat } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { saveTool } from '../capability.js'
@@ -54,6 +55,7 @@ export async function generateProjects(
   if (!projects.length || projects.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
   if (new Set(projects.map((p) => p.name.toLowerCase())).size !== projects.length)
     throw new Error('GENERATE_DUPLICATE_NAME')
+  const plan = agreementPlan(policy.agreeAs, projects)
   const batch = projects.length > 1
   const dest = resolve(target)
   const exists = await lstat(dest).catch((e) => {
@@ -85,7 +87,9 @@ export async function generateProjects(
       servers['any2mcp_' + project.name] = config
       reports.push(report)
     }
-    const result = batch ? await writeBatch(stage, dest, policy, servers, reports, {}) : reports[0]!
+    const result = batch
+      ? await writeBatch(stage, dest, policy, servers, reports, {}, false, plan)
+      : reports[0]!
     await publish(stage, dest)
     return result
   } finally {

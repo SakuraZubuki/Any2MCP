@@ -26,7 +26,7 @@ import { learnVim } from './vim/index.js'
 import { learnEditor } from './editor/index.js'
 import { importGraphql } from './graphql/index.js'
 import { discoverWidget } from './widget/index.js'
-import { importSpec } from './spec/index.js'
+import { importSpec, importSpecLookup } from './spec/index.js'
 import { learnJson } from './json/index.js'
 import { discoverJourney } from './journey/index.js'
 import { discoverOffice } from './office/index.js'
@@ -47,7 +47,7 @@ import { catalog } from './catalog.js'
 import { draftFilter } from './filter/draft.js'
 import { learnFilter } from './filter/index.js'
 import { discoverSite } from './site/index.js'
-import { discoverTable } from './table/index.js'
+import { discoverTable, learnTableExamples } from './table/index.js'
 import { discoverHelp } from './help/index.js'
 import { compareTools, promoteTools } from './maintenance/index.js'
 import { fromRea } from './rea/index.js'
@@ -370,7 +370,7 @@ cmd('import-rpc <file>')
   })
 cmd('learn-dataset <file>')
   .description(
-    'Find a unique key in a reviewed CSV, TSV, JSON, XLSX or SQLite snapshot and select output columns.',
+    'Find a unique key in a reviewed CSV, TSV, JSON, XLSX, ODS or SQLite snapshot and select output columns.',
   )
   .requiredOption('--name <name>')
   .option('--key <name>', 'exact column header for lookup')
@@ -421,16 +421,36 @@ cmd('learn-site <urls...>')
   })
 cmd('learn-table <url>')
   .description('Learn a read-only row lookup from a visible local HTML table.')
-  .requiredOption('--key <header>', 'unique key column by exact visible header')
+  .option('--key <header>', 'unique key column by exact visible header')
+  .option('--examples <file>', 'learn a key and a projection from three reviewed row examples')
   .requiredOption('--name <name>', 'MCP tool name')
   .option('--caption <text>', 'exact visible table caption')
   .action(async (url, o) => {
     await ensureVacant(o.tools, o.name)
-    const spec = await discoverTable(url, o.key, o.caption)
+    if (
+      (o.examples === undefined) === (o.key === undefined) ||
+      (o.examples !== undefined && o.caption !== undefined)
+    )
+      throw new Error('TABLE_SOURCE_OPTIONS')
+    let spec
+    if (o.examples !== undefined) {
+      const info = await lstat(o.examples)
+      if (!info.isFile() || info.size > 512 * 1024) throw new Error('TABLE_EXAMPLES')
+      spec = await learnTableExamples(url, parseJson(await readFile(o.examples)))
+    } else spec = await discoverTable(url, o.key, o.caption)
     const tool = learned({ name: o.name, ...spec })
     const file = await saveTool(o.tools, tool)
     console.log(
-      JSON.stringify({ file, key: spec.contract.key, columns: spec.contract.columns }, null, 2),
+      JSON.stringify(
+        {
+          file,
+          key: spec.contract.key,
+          columns: spec.contract.columns,
+          projection: spec.contract.projection,
+        },
+        null,
+        2,
+      ),
     )
   })
 cmd('learn-help <program> <file>')
@@ -640,12 +660,18 @@ cmd('import-spec <file>')
   )
   .requiredOption('--origin <origin>')
   .option('--operation <id>', 'consider only these operation IDs (repeatable)', add, [])
+  .option(
+    '--lookup-key <column>',
+    'select one array operation and expose a local lookup by unique column',
+  )
   .action(async (file, o) => {
-    const { report, tools } = importSpec(
-      JSON.parse(await readFile(file, 'utf8')),
-      o.origin,
-      o.operation,
-    )
+    if (o.lookupKey !== undefined && o.operation.length !== 1)
+      throw new Error('SPEC_LOOKUP_OPERATION')
+    const doc = parseJson(await readFile(file))
+    const { report, tools } =
+      o.lookupKey !== undefined
+        ? importSpecLookup(doc, o.origin, o.operation[0], o.lookupKey)
+        : importSpec(doc, o.origin, o.operation)
     const files = await install(
       o.tools,
       tools.map((t) => learned(t)),
@@ -836,7 +862,11 @@ runtime('serve-batch <tasks...>')
     'Expose the public read tasks in one reviewed batch over stdio. Requires the batch --pin.',
   )
   .option('--recorded', 'serve approved recorded workflows with repeated operations')
-  .action((tasks, o) => serveBatch(o.tools, tasks, o, o.recorded))
+  .option(
+    '--agree-as <name>',
+    'expose just one operation that requires every approved task to agree',
+  )
+  .action((tasks, o) => serveBatch(o.tools, tasks, o, o.recorded, o.agreeAs))
 runtime('serve')
   .description('Serve approved tools over stdio.')
   .action((o) => serve(o.tools, o))
@@ -875,6 +905,7 @@ program
     console.log(batchPin(rows))
   })
 runtime('refresh <project...>')
+  .option('--agree-as <name>', 'recheck and include an agreement service in the new batch')
   .description(
     'Diagnose a pinned read-only bundle. Use --out to relearn interrupted sources in a new directory.',
   )
@@ -940,6 +971,10 @@ runtime('challenge <project>')
     ),
   )
 runtime('generate <project...>')
+  .option(
+    '--agree-as <name>',
+    'verify and export an exact agreement service for two to four read tasks',
+  )
   .option(
     '--discover',
     'allow a project with sources set to granted to search the approved read-only catalog',

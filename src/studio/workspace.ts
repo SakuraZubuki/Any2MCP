@@ -20,6 +20,7 @@ export type Lesson = {
   examples: Project['examples']
   conversions?: Project['conversions']
   candidates?: string[]
+  maxUsesPerTool?: number
   maxSteps?: number
   maxCalls?: number
 }
@@ -70,6 +71,7 @@ function project(lesson: Lesson) {
     examples: lesson.examples,
     conversions: lesson.conversions,
     sources: 'granted',
+    maxUsesPerTool: lesson.maxUsesPerTool,
     maxSteps: lesson.maxSteps ?? 3,
     maxCalls: lesson.maxCalls ?? 128,
   })

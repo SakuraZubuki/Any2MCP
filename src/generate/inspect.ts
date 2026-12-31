@@ -8,6 +8,7 @@ import { workflowDefinition } from '../workflows/index.js'
 import { identifier } from '../primitives.js'
 import { workflowPin } from '../workflows/serve.js'
 import { resolveGrants } from '../grants.js'
+import { invocationId, producer, structuralKey } from './occurrences.js'
 import { confirmDirections } from './conversions.js'
 import { readProject, type Project } from './project.js'
 import { requireReadOnly, type Grants } from './sources.js'
@@ -30,7 +31,7 @@ export async function destination(root: string, out: string) {
 }
 
 type Identity = Pick<Project, 'name' | 'sources'> &
-  Partial<Pick<Project, 'examples' | 'conversions'>>
+  Partial<Pick<Project, 'examples' | 'conversions' | 'maxUsesPerTool'>>
 export async function snapshot(root: string, project: Identity, recorded = false) {
   if (!(await lstat(root)).isDirectory()) throw new Error('REFRESH_BUNDLE')
   const file = join(root, project.name + '.json')
@@ -54,26 +55,38 @@ export async function snapshot(root: string, project: Identity, recorded = false
   const tools = await loadTools(join(root, 'tools'))
   const steps = graph.steps
   if (
-    (recorded
-      ? project.sources.length !== 0 ||
-        steps.length > 8 ||
-        steps.some((s) => !tools.some((t) => t.name === s.tool))
-      : steps.length > 4 || steps.length !== tools.length || steps.some((s) => s.id !== s.tool)) ||
-    steps.some((s) => s.write) ||
+    steps.length > (recorded ? 8 : 4) ||
+    (recorded && project.sources.length !== 0) ||
+    steps.some((s) => s.write || !tools.some((t) => t.name === s.tool)) ||
     tools.some(isWrite)
   )
     throw new Error('REFRESH_READ_ONLY')
+  if (!recorded) {
+    // Studio and batch launches have the pinned graph, not the lesson.
+    // A refresh with a lesson must also respect its explicit use limit.
+    const numbered = steps.every((s, i) => s.id === invocationId(s.tool, i, 4))
+    const uses = project.maxUsesPerTool ?? (!project.examples && numbered ? 4 : 1)
+    if (
+      steps.some((s, i) => s.id !== invocationId(s.tool, i, uses)) ||
+      tools.some((t) => steps.filter((s) => s.tool === t.name).length > uses) ||
+      (numbered && structuralKey()(steps) === undefined)
+    )
+      throw new Error('REFRESH_READ_ONLY')
+  }
   // Confirm the exact source identities and any current handoff restrictions.
   for (const t of tools) {
     const source = project.sources.length
       ? project.sources.find((s) => s.name === t.name)
       : { kind: 'catalog' as const, name: t.name, from: undefined }
-    const step = steps.find((s) => s.tool === t.name)
+    const calls = steps.filter((s) => s.tool === t.name)
     if (
       !source ||
-      !step ||
-      Object.values(step.args).some(
-        (ref) => typeof ref === 'string' && source.from && !source.from.includes(ref),
+      !calls.length ||
+      calls.some((s) =>
+        Object.values(s.args).some(
+          (ref) =>
+            typeof ref === 'string' && source.from && !source.from.includes(producer(ref, steps)),
+        ),
       )
     )
       throw new Error('REFRESH_SCOPE')
@@ -81,7 +94,11 @@ export async function snapshot(root: string, project: Identity, recorded = false
     if (
       source.kind !== t.contract.provider ||
       ('url' in source && source.url !== t.origin + t.path) ||
-      (source.kind === 'spec' && source.origin !== t.origin) ||
+      (source.kind === 'table' && (t.contract.provider !== 'table' || !t.contract.projection)) ||
+      (source.kind === 'spec' &&
+        (source.origin !== t.origin ||
+          t.contract.provider !== 'spec' ||
+          source.lookupKey !== t.contract.lookup?.key)) ||
       ('operation' in source &&
         (!('operation' in t.contract) || source.operation !== t.contract.operation))
     )
@@ -111,6 +128,8 @@ export function compatible(old: Capability, fresh: Capability, confirmRpcRebind 
     !same(a.outputs, b.outputs)
   )
     return false
+  if (a.provider === 'table' && b.provider === 'table')
+    return !!a.projection && !!b.projection && a.key === b.key && a.caption === b.caption
   if (a.provider === 'json' && b.provider === 'json')
     return same(a.query, b.query) && same(a.pagination, b.pagination)
   if (a.provider === 'rpc' && b.provider === 'rpc')
@@ -120,7 +139,7 @@ export function compatible(old: Capability, fresh: Capability, confirmRpcRebind 
       a.result === b.result
     )
   if (a.provider === 'spec' && b.provider === 'spec')
-    return a.route === b.route && same(a.parameters, b.parameters)
+    return a.route === b.route && same(a.parameters, b.parameters) && same(a.lookup, b.lookup)
   if (a.provider === 'graphql' && b.provider === 'graphql')
     return a.operation === b.operation && same(a.parameters, b.parameters)
   return a.provider === 'widget'
@@ -133,7 +152,13 @@ export async function inspect(files: string[], root: string, policy: Grants) {
   requireReadOnly({ ...policy, pin: undefined })
   if (
     policy.recorded &&
-    projects.some((p) => p.sources.length || p.conversions || p.examples.some((e) => e.via))
+    projects.some(
+      (p) =>
+        p.sources.length ||
+        p.conversions ||
+        p.maxUsesPerTool !== undefined ||
+        p.examples.some((e) => e.via),
+    )
   )
     throw new Error('REFRESH_RECORDING_ONLY')
   return bindProjects(projects, root, policy, policy.recorded)

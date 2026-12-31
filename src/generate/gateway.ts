@@ -16,11 +16,19 @@ import { VERSION } from '../version.js'
 import { createServer, type Policy } from '../server.js'
 import { transportOptions } from '../client.js'
 import { workflowTool } from '../workflows/index.js'
+import { agreementTool } from './agreement.js'
+import { checkValues } from '../workflows/contracts.js'
 import { bindProjects } from './inspect.js'
 
 // Build the public schemas from validated read-only declarations. Listing
 // tasks never starts a task process or evaluates an example.
-export async function gateway(root: string, names: string[], policy: Policy, recorded = false) {
+export async function gateway(
+  root: string,
+  names: string[],
+  policy: Policy,
+  recorded = false,
+  agreeAs?: string,
+) {
   if (names.length < 2 || names.length > 16 || !policy.pin)
     throw new Error('BATCH_REQUIRES_PIN_AND_TASKS')
   const { grants, tasks } = await bindProjects(
@@ -66,12 +74,14 @@ export async function gateway(root: string, names: string[], policy: Policy, rec
     }
   }
 
+  const visible = [...routes.values()].map((r) => r.tool)
+  const agreed = agreeAs === undefined ? undefined : agreementTool(agreeAs, visible)
   const server = new Server(
     { name: 'any2mcp-batch', version: VERSION },
     { capabilities: { tools: {} } },
   )
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...routes.values()].map((r) => r.tool),
+    tools: agreed ? [agreed] : visible,
   }))
   const active = new Map<string, Client>()
   let closing = false
@@ -80,36 +90,73 @@ export async function gateway(root: string, names: string[], policy: Policy, rec
     await Promise.allSettled([...active.values()].map((c) => c.close()))
   }
   const error = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] })
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const route = routes.get(params.name)
+  async function dispatch(name: string, args: Record<string, unknown>) {
+    const route = routes.get(name)
     if (!route) return error('BATCH_UNKNOWN_TASK')
-    if (closing || active.size >= 4 || active.has(params.name)) return error('BATCH_BUSY')
+    if (closing || active.size >= 4 || active.has(name)) return error('BATCH_BUSY')
     const c = new Client({ name: 'any2mcp-dispatch', version: VERSION })
-    active.set(params.name, c)
+    active.set(name, c)
     try {
       // A fresh worker receives just this task's allowlist and pin. Never
       // interpret command lines or environment variables stored in the bundle.
       await c.connect(new StdioClientTransport({ ...route.options, stderr: 'ignore' }))
       const { tools, nextCursor } = await c.listTools()
       if (nextCursor !== undefined || !same(tools, [route.tool])) return error('BATCH_TASK_CHANGED')
-      const result = await c.callTool({ name: params.name, arguments: params.arguments ?? {} })
-      if (result.isError || !result.structuredContent) return error('BATCH_TASK_FAILED')
+      const result = await c.callTool({ name, arguments: args })
+      const output = result.structuredContent
+      if (result.isError || !output || typeof output !== 'object' || Array.isArray(output))
+        return error('BATCH_TASK_FAILED')
       return {
-        content: [{ type: 'text' as const, text: JSON.stringify(result.structuredContent) }],
-        structuredContent: result.structuredContent,
+        content: [{ type: 'text' as const, text: JSON.stringify(output) }],
+        structuredContent: output as Record<string, unknown>,
       }
     } catch {
       return error('BATCH_TASK_UNAVAILABLE')
     } finally {
       await c.close().catch(() => {})
-      active.delete(params.name)
+      active.delete(name)
+    }
+  }
+  let comparing = false
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    const args = params.arguments ?? {}
+    if (!agreed) return dispatch(params.name, args)
+    if (params.name !== agreed.name) return error('BATCH_UNKNOWN_TASK')
+    if (closing || comparing) return error('BATCH_BUSY')
+    if (!checkValues(agreed.inputSchema, args)) return error('AGREEMENT_INPUT')
+    comparing = true
+    try {
+      let first: Record<string, unknown> | undefined
+      for (const name of names) {
+        const result = await dispatch(name, args)
+        if (
+          !('structuredContent' in result) ||
+          !result.structuredContent ||
+          !checkValues(agreed.outputSchema, result.structuredContent)
+        )
+          return error('AGREEMENT_UNAVAILABLE')
+        if (first && !same(first, result.structuredContent)) return error('AGREEMENT_MISMATCH')
+        first = result.structuredContent
+      }
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify(first) }],
+        structuredContent: first!,
+      }
+    } finally {
+      comparing = false
     }
   })
   return { server, stop }
 }
 
-export async function serveBatch(root: string, names: string[], policy: Policy, recorded = false) {
-  const { server, stop } = await gateway(root, names, policy, recorded)
+export async function serveBatch(
+  root: string,
+  names: string[],
+  policy: Policy,
+  recorded = false,
+  agreeAs?: string,
+) {
+  const { server, stop } = await gateway(root, names, policy, recorded, agreeAs)
   const close = () => {
     void server.close().finally(stop)
   }

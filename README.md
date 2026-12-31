@@ -4,7 +4,26 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.15.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.16.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 试用整套工具库
+
+这台测试机上有 **10 类来源、168 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
+
+## 从示范学会反复查价，让三种来源互相核对
+
+给两组货号和期望结果，再留一组独立验收。生成器分别从 [ODS 表格](docs/ods.md)、[OpenAPI 列表](docs/spec-lookup.md)和[可见网页表格](docs/table-examples.md)学习查价，推断如何调用同一个工具两次，再把两项单价交给 WebAssembly 计算差价。每组示范都使用本机合成数据，无需模型密钥或办公软件。
+
+使用 Node.js 20.19+、npm 和已安装的 Chrome 或 Playwright Chromium。在仓库根目录执行以下命令，输出目录要选新路径。
+
+```sh
+npm ci --ignore-scripts
+npm run quotes -- --out .any2mcp/quotes --live
+```
+
+在[只读试用窗口](docs/trial.md)输入 `P12` 和 `P10`，运行 `price_gap`，三条流程都应返回 4500 分和 310 分，差价为 4190 分。试着交换货号或输入不存在的 `P00`。程序先对 12 组新输入做真实调用，再演示一处价格变化和一条缺失记录。只要有一方无法回答或结果不同，就不给出报价。三个来源共用合成台账，不能据此证明原始数据正确。
+
+关闭窗口后可以打开 `.any2mcp/quotes/index.html` 查看结果，或使用同目录的 `quotes.json` 接入 stdio 客户端。[实验说明](docs/quotes.md)列出示范、推断、留出和故障场景。想用同一窗口试用另外六个已生成的任务，见[文本和图书检索工作台](docs/portfolio.md)。
 
 ## 用一张表和一个计算网页学会运费报价
 
@@ -183,7 +202,7 @@ node dist/cli.js generate examples/generate/scores.json examples/generate/review
 | 可选实验 | 实际操作 |
 | --- | --- |
 | `npm run spec` | 将 FastAPI 生成的 OpenAPI 文档导入，连接本地响应示例，按展品编号查询，再用其展馆字段调用另一个工具 |
-| `npm run benchmark:api` | 使用 uv 和 Python 3.12 临时启动真实 FastAPI 服务。按文档导入两项 GET，再对导入器未支持的第三项数组查询使用样例学习，逐项验证。[复现说明](docs/spec.md) |
+| `npm run benchmark:api` | 使用 uv 和 Python 3.12 临时启动真实 FastAPI 服务。按文档导入两项 GET，再对默认模式拒绝的数组查询使用样例学习。也可[显式指定唯一键](docs/spec-lookup.md)，逐项验证。[复现说明](docs/spec.md) |
 | `npm run native` | 在两种 AppKit 布局上学习大小写转换和库存计算。参见[源码与运行边界](docs/native.md) |
 | `npm run team-readback` | 标题生成、日程写入与独立查询由三个 MCP 进程负责。跨客户端重复请求只写入一次。[团队回读](docs/teams.md) |
 
@@ -318,7 +337,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 来源 | 当前可以学习的能力 | 约束 |
 | --- | --- | --- |
 | [网站能力发现](docs/site.md) | 识别指定静态页面上的可见表格、[键值卡片](docs/cards.md)和唯一查询键，报告可后续示范的操作 | 同批 1 至 8 个明确指定的同源页面，发现阶段不执行脚本、不跟随链接 |
-| [结构化文件](docs/dataset.md) | CSV、TSV、JSON 对象数组、[简单 XLSX](docs/xlsx.md) 和 [SQLite 单表快照](docs/sqlite.md)自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
+| [结构化文件](docs/dataset.md) | CSV、TSV、JSON 对象数组、[简单 XLSX](docs/xlsx.md)、[单表 ODS](docs/ods.md) 和 [SQLite 单表快照](docs/sqlite.md)自动推断唯一键，按键查询指定列 | 受审小型文件，按内容与格式授权，文件变化即停止 |
 | [Vim](docs/vim.md) | 从 15 个固定文本动作中学习单步或[两步序列](docs/vim-chain.md) | 已在 macOS 系统 Vim 实测，必须通过独立输入管道探针 |
 | [网页小工具](docs/show.md) | 试验输入顺序、可见按钮与输出的组合，或示范数字框和固定单选菜单 | 已审阅的单页本机纯计算工具，文档或控件结构变化时停止 |
 | GraphQL | 从 SDL 离线生成固定查询，支持受限输入对象和标量、枚举及根列表 | 本机可信只读服务，拒绝写入、订阅与部分响应 |
@@ -328,7 +347,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | [系统单位换算](docs/units.md) | 验证固定方向，比较有歧义的单位 | macOS Darwin units，限受支持的正十进制数 |
 | LibreOffice | 文本转 HTML、文档统计、TSV 转 CSV 和 HTML | 固定转换，临时独立配置，不接触已打开的文档 |
 | 跨页检索 | 通过两次原生 GET 表单提交学习同源结果表 | 只读静态 HTML，结果为字符串字段和 JSON 数组文本 |
-| 网页表格 | 从可见表头学习按唯一键查询，支持中文列名 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
+| 网页表格 | 指定表头或[用样例推断](docs/table-examples.md)表、键与输出列，支持中文 | 本机静态 HTML，最多 16 列和 1000 行数据，读取时重新验证 |
 | 网页示范 | 单页表单的必填文本、长度、按钮与确认字段 | 单个带 aria-label 的 form 和 output，每个文本框有 label 和 name，提交后同页 output 精确显示一个输入值 |
 | [示例 JSON 查询](docs/json.md) | 用户指定的 GET 地址、参数别名、嵌套字段、列表和数字分页 | 需要多组变化样例和独立复验，明确页长与行键，最多 100 条，序列化输出上限 4096 字符 |
 | [本机 MCP 服务](docs/peer.md) | 读取已审核服务的工具列表，从示范与留出样例验证单个操作 | 仅接受受信任的单文件 SDK 服务与受限导入。`--allow-peer`、`--allow-peer-tool` 分别绑定文件和别名 |
@@ -336,7 +355,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | [ICU](docs/icu.md) | 验证已注册的转换标识、固定样例和独立输入 | 已审阅子集，`--allow-icu` 授权，可用 `--only` 选择单项 |
 | [OpenRPC](docs/rpc.md) | 从本地文档选取 JSON-RPC 2.0 方法，按名称或位置传值 | 仅限核实过的本机只读方法，同时传 `--allow-origin` 和 `--allow-rpc` |
 | [WebAssembly](docs/wasm.md) | 从多组样例定位数值导出函数和实参次序 | 仅限已审阅的无导入整数算术子集，按文件 `--allow-wasm`，运行时复核 |
-| [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |
+| [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET，可选[数组按键查行](docs/spec-lookup.md) | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |
 | 原生测试面板 | 学习 Swift AppKit 控件间的输入顺序、动作和读数 | 需提供并逐次批准测试源码，不访问其他应用或既有窗口 |
 | 原有 OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |

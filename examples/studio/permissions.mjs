@@ -1,6 +1,19 @@
 export function testGrants(office) {
   // Authorize only the built-in test recipe families. Never derive flags from a manifest.
-  const packs = [
+  const packs = demoPacks()
+  return [
+    ...packs.flatMap((name) => ['--allow-pack', name]),
+    '--allow-help',
+    'jq',
+    '--allow-help',
+    'python_json',
+    '--allow-pandoc',
+    ...(office ? ['--allow-office'] : []),
+  ]
+}
+
+export function demoPacks() {
+  return [
     'column',
     'cut',
     'expand',
@@ -21,14 +34,5 @@ export function testGrants(office) {
     'unexpand',
     'uniq',
     'wc',
-  ]
-  return [
-    ...packs.flatMap((name) => ['--allow-pack', name]),
-    '--allow-help',
-    'jq',
-    '--allow-help',
-    'python_json',
-    '--allow-pandoc',
-    ...(office ? ['--allow-office'] : []),
   ]
 }

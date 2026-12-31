@@ -11,6 +11,7 @@ const opts = new Command()
   .description(
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
   )
+  .option('--live', 'open a searchable local client after verification')
   .requiredOption('--out <folder>', 'new private folder')
   .option('--with-calc', 'verify LibreOffice Calc arithmetic in isolated temporary sheets')
   .option('--with-units', 'also verify system unit conversions')
@@ -77,6 +78,7 @@ const cfg = await run(
   ...flags,
 )
 await save('studio.json', cfg)
+let libraryPin
 const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, client }) => {
   const { resources } = await client.listResources()
   const { prompts } = await client.listPrompts()
@@ -92,6 +94,7 @@ const decision = await using(cfg.mcpServers.any2mcp_studio, async ({ call, clien
   }
   await save('resources.json', { summary, prompts })
   const catalog = await call('a2m_catalog', {})
+  libraryPin = catalog.pin
   assert.equal(catalog.approved, kit.total + 3)
   await save('catalog.json', catalog)
   // The default lesson supplies no tool names. Use --scoped for the control.
@@ -132,6 +135,7 @@ console.log(
     {
       directory: root,
       tools: count,
+      pin: libraryPin,
       kitProviders: kit.providers,
       independentProfiles: count,
       search: decision.search,
@@ -143,3 +147,7 @@ console.log(
     2,
   ),
 )
+if (opts.live) {
+  const { demoLibrary } = await import('../trial/library.mjs')
+  await demoLibrary(root, libraryPin, opts)
+}

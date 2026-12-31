@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';form-action 'none';base-uri 'none'"
+  />
+  <title>Any2MCP · 只读任务试用</title>
+  <style>
+    [hidden] {
+      display: none !important;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f5ee;
+      color: #193c35;
+      font:
+        16px/1.6 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(94%, 990px);
+      margin: 6vh auto;
+      padding: 12px;
+    }
+    header,
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    header {
+      border-bottom: 1px solid #ccd8d0;
+      padding-bottom: 18px;
+    }
+    strong {
+      font: bold 22px monospace;
+      letter-spacing: -1px;
+    }
+    small {
+      font-size: 13px;
+      color: #50665f;
+    }
+    header small {
+      background: #e1edda;
+      padding: 4px 12px;
+      border-radius: 100px;
+      color: #205844;
+    }
+    h1 {
+      margin: 34px 0 24px;
+      font-size: clamp(25px, 4vw, 39px);
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+    }
+    section {
+      min-width: 0;
+      padding: clamp(18px, 3vw, 32px);
+      background: #fff;
+      border: 1px solid #dce3d9;
+      border-radius: 18px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: start;
+      gap: 16px;
+    }
+    section + section {
+      background: #153f36;
+      color: #f3f7ee;
+      min-height: 285px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0;
+    }
+    section + section small {
+      color: #c0d5ca;
+    }
+    form,
+    dl {
+      margin: 0;
+    }
+    label,
+    dt {
+      font:
+        600 15px/1.5 ui-monospace,
+        monospace;
+      display: block;
+      margin-top: 20px;
+      overflow-wrap: anywhere;
+    }
+    #task,
+    textarea,
+    select,
+    button {
+      font:
+        16px/1.4 ui-monospace,
+        monospace;
+      border: 1px solid #bdcec5;
+      border-radius: 9px;
+      padding: 11px;
+      width: 100%;
+      margin-top: 6px;
+      color: inherit;
+      background: #fafbf8;
+    }
+    textarea {
+      resize: vertical;
+      vertical-align: top;
+    }
+    button {
+      font: 600 16px system-ui;
+      background: #176455;
+      color: white;
+      cursor: pointer;
+      border: 0;
+      margin-top: 26px;
+      padding: 14px;
+    }
+    button:hover {
+      background: #105042;
+    }
+    button:disabled {
+      opacity: 0.62;
+      cursor: progress;
+    }
+    :focus-visible {
+      outline: 3px solid #ecaf5d;
+      outline-offset: 2px;
+    }
+    #status {
+      font-size: 14px;
+      color: #c0d5ca;
+      margin: 19px 0 0;
+      overflow-wrap: anywhere;
+    }
+    #status[data-state='error'] {
+      color: #ffd49f;
+    }
+    dt {
+      border-top: 1px solid #41685b;
+      color: #b1d7c8;
+      padding-top: 14px;
+    }
+    dd {
+      font:
+        500 21px/1.45 ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 6px 0 0;
+      max-height: 280px;
+      overflow: auto;
+    }
+    dd:empty::after {
+      content: '空字符串';
+      font-size: 15px;
+      opacity: 0.7;
+    }
+    footer {
+      margin-top: 24px;
+    }
+    @media (max-width: 680px) {
+      main {
+        margin: 12px auto;
+      }
+      .grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      section + section {
+        min-height: 150px;
+      }
+      h1 {
+        margin: 20px 0;
+      }
+    }
+    #filters:not([hidden]) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    #query,
+    #provider {
+      border-radius: 10px;
+      border: 1px solid #bdcec5;
+      background: white;
+      padding: 12px 14px;
+      font: 16px system-ui;
+      color: inherit;
+      margin: 0;
+    }
+    #query {
+      flex: 2 1 320px;
+      width: 100%;
+      min-width: 0;
+    }
+    #provider {
+      flex: 1 1 180px;
+    }
+    #hint:not(:empty) {
+      display: block;
+      margin-top: 10px;
+      overflow-wrap: anywhere;
+    }
+    #task {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    details {
+      margin-top: 16px;
+      font-size: 14px;
+      color: #50665f;
+    }
+    summary {
+      cursor: pointer;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 185px;
+      overflow: auto;
+    }
+    .lines {
+      font: 13px system-ui;
+      color: #50665f;
+      text-align: right;
+      margin-top: 4px;
+    }
+    .lines select {
+      font-size: 13px;
+      width: auto;
+      margin: 0 0 0 8px;
+      padding: 3px 6px;
+    }
+  </style>
+  <main>
+    <header><strong>Any2MCP</strong><small>本机客户端 · 只读</small></header>
+    <h1 id="title">试用已生成的任务</h1>
+    <div id="filters" hidden>
+      <input
+        id="query"
+        aria-label="搜索工具"
+        placeholder="搜索中文、工具名或来源"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <select id="provider" aria-label="选择来源">
+        <option value="">全部来源</option>
+      </select>
+    </div>
+    <div class="grid">
+      <section>
+        <form id="trial" autocomplete="off">
+          <div class="row">
+            <h2><label for="task" style="margin: 0">选择任务</label></h2>
+            <small id="count"></small>
+          </div>
+          <select id="task"></select>
+          <small id="hint"></small>
+          <div id="fields"></div>
+          <details id="preview">
+            <summary>查看本次调用参数</summary>
+            <pre id="arguments"></pre>
+          </details>
+          <button id="run" type="submit">运行任务 →</button>
+        </form>
+      </section>
+      <section aria-live="polite" aria-atomic="true">
+        <div class="row">
+          <h2>运行结果</h2>
+          <small>MCP · stdio</small>
+        </div>
+        <p id="status"></p>
+        <dl id="answers"></dl>
+      </section>
+    </div>
+    <footer>
+      <small
+        >参数将发送给所选任务获准使用的程序和服务。请勿输入敏感信息。关闭窗口即可结束本次试用。</small
+      >
+    </footer>
+  </main>
+  <script>
+    const byId = (id) => document.getElementById(id)
+    const form = byId('trial'),
+      picker = byId('task'),
+      fields = byId('fields'),
+      answers = byId('answers'),
+      run = byId('run')
+    const messages = {
+      INPUT: '请检查参数长度和可选值。',
+      AGREEMENT_INPUT: '参数未通过各任务的共同检查。',
+      AGREEMENT_MISMATCH: '各项结果不一致，已隐藏所有候选值。',
+      AGREEMENT_UNAVAILABLE: '至少一项未能返回结果，请检查输入和数据来源。',
+      CHANGED: '任务定义或结果格式有变，请重新核对后启动。',
+      BUSY: '当前无法调用，请稍后再试。',
+      FAILED: '任务执行失败，请检查参数及授权。',
+    }
+    function say(text, state = 'idle') {
+      answers.replaceChildren()
+      byId('status').dataset.state = state
+      byId('status').textContent = text
+    }
+    window.renderTrial = (tasks, examples) => {
+      let busy = false
+      const groups = [...new Set(tasks.map((t) => t.group).filter(Boolean))].sort()
+      const provider = byId('provider'),
+        query = byId('query')
+      if (groups.length) {
+        byId('title').textContent = '试用工具库'
+        byId('filters').hidden = false
+        for (const group of groups)
+          provider.add(
+            new Option(group + ' · ' + tasks.filter((t) => t.group === group).length, group),
+          )
+      }
+      const current = () => tasks.find((t) => t.name === picker.value)
+      function filter() {
+        if (busy) return
+        const term = query.value.trim().toLowerCase()
+        const candidates = tasks.filter(
+          (t) =>
+            (!provider.value || t.group === provider.value) &&
+            [t.name, t.hint, t.group].some((s) => s.toLowerCase().includes(term)),
+        )
+        picker.replaceChildren()
+        for (const t of candidates)
+          picker.add(new Option(t.group && t.hint ? t.hint + ' · ' + t.name : t.name, t.name))
+        byId('count').textContent =
+          candidates.length === tasks.length
+            ? tasks.length + ' 项可用'
+            : candidates.length + ' / ' + tasks.length + ' 项'
+        show()
+      }
+      query.oninput = filter
+      provider.onchange = filter
+      // Browsers normalize CRLF to LF in textareas. Preserve the chosen
+      // wire representation and preview exactly what will reach the client.
+      const parameters = () =>
+        Object.fromEntries(
+          current().inputs.map(({ key }) => {
+            const value = byId('field-' + key).value
+            const lines = byId('lines-' + key)
+            if (lines) lines.parentElement.hidden = !value.includes('\n')
+            return [key, lines?.value === 'crlf' ? value.replaceAll('\n', '\r\n') : value]
+          }),
+        )
+      const clear = () => {
+        say('等待运行。修改参数后请重新运行。')
+        byId('arguments').textContent = JSON.stringify(parameters(), null, 2)
+      }
+      function show() {
+        fields.replaceChildren()
+        const task = current()
+        picker.disabled = run.disabled = byId('preview').hidden = !task
+        byId('arguments').textContent = ''
+        byId('hint').textContent = task?.group ? task.group + ' · ' + task.name : task?.hint || ''
+        if (!task) {
+          say('没有匹配的工具，请更换关键词或来源。')
+          return
+        }
+        for (const { key, choices, minLength, maxLength } of task.inputs) {
+          const label = document.createElement('label'),
+            el = document.createElement(choices ? 'select' : 'textarea')
+          el.id = label.htmlFor = 'field-' + key
+          label.textContent = key
+          if (choices) for (const choice of choices) el.add(new Option(choice, choice))
+          else {
+            el.rows = 1
+            el.spellcheck = false
+            el.placeholder =
+              minLength && maxLength === minLength
+                ? '请输入 ' + minLength + ' 个字符'
+                : '请输入参数'
+            el.required = !!minLength
+          }
+          const value = examples[task.name]?.[key]
+          if (typeof value === 'string') el.value = value
+          if (!choices) el.rows = Math.min(7, el.value.split('\n').length)
+          fields.append(label, el)
+          if (!choices) {
+            const lines = document.createElement('select'),
+              note = document.createElement('label')
+            note.className = 'lines'
+            lines.id = note.htmlFor = 'lines-' + key
+            lines.add(new Option('LF', 'lf'))
+            lines.add(new Option('CRLF', 'crlf'))
+            if (value?.includes('\r\n')) lines.value = 'crlf'
+            lines.onchange = clear
+            note.append('换行符', lines)
+            fields.append(note)
+          }
+        }
+        clear()
+      }
+      picker.onchange = show
+      fields.oninput = clear
+      form.onsubmit = async (e) => {
+        e.preventDefault()
+        if (busy || !current()) return
+        busy = true
+        const { name, outputs } = current()
+        const args = parameters()
+        query.disabled = provider.disabled = true
+        for (const el of form.elements) el.disabled = true
+        say('正在调用 ' + name + '…', 'pending')
+        run.textContent = '运行中…'
+        try {
+          const { error, values } = await window.executeRead(name, args)
+          if (error) {
+            say(messages[error] || messages.FAILED, 'error')
+            return
+          }
+          say(name + ' 已返回 ' + outputs.length + ' 个字段。', 'success')
+          for (const key of outputs) {
+            const label = document.createElement('dt'),
+              result = document.createElement('dd')
+            label.textContent = key
+            result.id = 'answer-' + key
+            result.textContent = values[key]
+            answers.append(label, result)
+          }
+        } catch {
+          say(messages.FAILED, 'error')
+        } finally {
+          busy = false
+          run.textContent = '运行任务 →'
+          query.disabled = provider.disabled = false
+          for (const el of form.elements) el.disabled = false
+        }
+      }
+      filter()
+    }
+  </script>
+</html>

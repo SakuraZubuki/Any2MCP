@@ -11,6 +11,8 @@ npm ci --ignore-scripts
 npm run workbench -- --out .any2mcp/workbench
 ```
 
+在生成命令末尾加 `--live` 即可在验收后打开[只读试用窗口](trial.md)，切换六项任务并输入新参数。需要已安装 Chrome 或 Playwright Chromium。
+
 打开 `.any2mcp/workbench/index.html`，可以逐项查看推断出的参数映射、任务指纹、共用的步骤和 60 条真实调用的回放。页面离线呈现，浏览页面不会执行 MCP 工具。省略 `--out` 会在临时目录运行并清理。指定输出时需要全新目录，构建中断时应检查该目录并重新选择输出位置。
 
 | 公开任务 | 示例参数 | 输出 |
@@ -26,7 +28,7 @@ npm run workbench -- --out .any2mcp/workbench
 
 ## 一个入口或逐项接入
 
-每个任务子目录都有自己的流程、工具清单、`mcp.json` 和 `report.json`。包的根目录另有三个文件。
+每个任务子目录都有自己的流程、工具清单、`mcp.json` 和 `report.json`。包的根目录默认另有三个文件。为具有相同样例的多个任务显式设置 [`--agree-as`](quotes.md) 还会生成 `agreement.json`。
 
 | 根目录文件 | 用途 |
 | --- | --- |

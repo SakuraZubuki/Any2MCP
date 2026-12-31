@@ -16,7 +16,7 @@ npm run spec
 | --- | --- | --- |
 | `exhibit_info` | 成功 | 路径参数 `number` 为 1 至 3 的整数，查询参数 `language` 只能是 `en` 或 `zh` |
 | `find_label` | 成功 | 查询参数 `term` 为 1 至 32 个字符的字符串 |
-| `recent_exhibits` | 拒绝 | 根响应是数组，缺少唯一的单条记录映射 |
+| `recent_exhibits` | 默认拒绝 | 根响应是数组。可在单独导入时[指定唯一列](spec-lookup.md) |
 
 输入 `{"number":"3","language":"zh"}` 会产生 `GET /exhibits/3?language=zh`。原始 JSON 中的 `gallery.name` 和 `gallery.level` 会被展开，布尔值和整数也转换为可传递的字符串。
 
@@ -79,6 +79,6 @@ node dist/cli.js pipe exhibit_info.gallery_name find_label.term '{"number":"3","
 | 标量 | 调用方统一传字符串。整数采用无前导零的十进制安全整数，布尔值使用 `true` 和 `false`。字符串拒绝控制字符，最小长度按 Unicode 码点检查，最大长度还受项目的 UTF-16 长度限制，最长 4096 |
 | 响应 | HTTP 200，UTF-8 `application/json`，限时 5 秒，最多 512 KiB，不跟随重定向。支持最多 6 层属性路径、16 个必填标量输出，嵌套名称以下划线连接。同名冲突、缺少字段、额外属性或类型变化均会被拒绝 |
 
-可选参数、数组、可空联合类型、浮点数、正则约束、复杂组合模式及自定义序列化目前不在支持范围。即便文档省略了 `additionalProperties`，运行时也要求返回字段与投影完全一致。该模式与原有 `import` 和 REA 接口相互独立。
+默认模式拒绝数组。显式选择 `--operation` 与 `--lookup-key` 时支持受限的根对象数组。可选参数、其他数组、可空联合类型、浮点数、正则约束、复杂组合模式及自定义序列化目前不在支持范围。即便文档省略了 `additionalProperties`，运行时也要求返回字段与投影完全一致。该模式与原有 `import` 和 REA 接口相互独立。
 
 执行 `npm run build` 和 `node --test test/spec.test.mjs` 可以复现[离线导入、真实本机 MCP 调用和拒绝路径测试](../test/spec.test.mjs)。实现依据 [OpenAPI 3.0.3](https://spec.openapis.org/oas/v3.0.3.html)、[OpenAPI 3.1.0](https://spec.openapis.org/oas/v3.1.0.html) 及 [FastAPI 路径参数验证说明](https://fastapi.tiangolo.com/tutorial/path-params-numeric-validations/)。

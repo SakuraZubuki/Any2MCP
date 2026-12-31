@@ -4,6 +4,13 @@ import { inspectTable } from './dom.js'
 import { cardLayout, inspectCards, type CardLayout } from './cards.js'
 import { cardKeys, privateFields } from './keys.js'
 import { withDocument } from '../site/page.js'
+import {
+  inferProjection,
+  parseTableExamples,
+  projection,
+  readProjection,
+  validProjection,
+} from './examples.js'
 
 const normalize = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim()
 const header = label.refine((s) => normalize(s) === s && !/[\p{Cc}\p{Cf}]/u.test(s))
@@ -27,17 +34,20 @@ export function columnsFor(headings: string[], reserved: string[] = []) {
     return { header, alias }
   })
 }
-function shapes(columns: z.infer<typeof column>[], key: string) {
+function shapes(columns: z.infer<typeof column>[], key: string, projected = false) {
   const input = { name: key, min: 1, max: 256 }
   return {
     inputs: [input],
-    outputs: columns.map((c) => (c.alias === key ? input : { name: c.alias, min: 0, max: 4096 })),
+    outputs: (projected ? columns.slice(1) : columns).map((c) =>
+      c.alias === key ? input : { name: c.alias, min: 0, max: 4096 },
+    ),
   }
 }
 export const tableContract = z
   .strictObject({
     provider: z.literal('table'),
     cards: cardLayout.optional(),
+    projection: projection.optional(),
     caption: header.nullable(),
     key: identifier,
     columns: z.array(column).min(1).max(16),
@@ -47,7 +57,7 @@ export const tableContract = z
   })
   .refine((c) => {
     const headers = c.columns.map((i) => i.header)
-    const expected = shapes(c.columns, c.key)
+    const expected = shapes(c.columns, c.key, !!c.projection)
     return (
       c.columns.some((i) => i.alias === c.key) &&
       (!c.cards || (!c.headings && headers.length >= 2 && !privateFields(c.caption, headers))) &&
@@ -56,7 +66,12 @@ export const tableContract = z
           new Set(c.headings.map((v) => v.normalize('NFKC').toLowerCase())).size ===
             headers.length)) &&
       new Set(headers.map((v) => v.normalize('NFKC').toLowerCase())).size === headers.length &&
-      JSON.stringify(c.columns) === JSON.stringify(columnsFor(headers)) &&
+      (c.projection
+        ? !c.cards &&
+          !c.headings &&
+          c.key === c.columns[0]?.alias &&
+          validProjection(c.caption, c.columns, c.projection)
+        : JSON.stringify(c.columns) === JSON.stringify(columnsFor(headers))) &&
       JSON.stringify(c.inputs) === JSON.stringify(expected.inputs) &&
       JSON.stringify(c.outputs) === JSON.stringify(expected.outputs)
     )
@@ -170,6 +185,14 @@ export async function discoverTable(url: string, key: string, caption?: string) 
 }
 
 export function describeTable(contract: TableContract) {
+  if (contract.projection)
+    return (
+      'Look up one visible table row by exact ' +
+      contract.key +
+      '. Return only ' +
+      contract.outputs.map((f) => f.name).join(', ') +
+      '.'
+    )
   return (
     (contract.cards
       ? 'Read one visible article card by exact '
@@ -179,6 +202,33 @@ export function describeTable(contract: TableContract) {
     contract.columns.map((c) => c.alias).join(', ') +
     '.'
   )
+}
+
+export async function learnTableExamples(url: string, examples: unknown) {
+  const { key, aliases, training, heldOut } = parseTableExamples(examples)
+  const { origin, path, caption, columns, projection } = await inferProjection(url, {
+    key,
+    aliases,
+    training,
+  })
+  const parsed = tableContract.safeParse({
+    provider: 'table',
+    caption,
+    key,
+    columns,
+    projection,
+    ...shapes(columns, key, true),
+  })
+  if (!parsed.success) throw new Error('TABLE_STRUCTURE')
+  const contract = parsed.data
+  // Freeze the sole explanation before a fresh, independent lookup. Never
+  // search again if the third example or the underlying page disagrees.
+  const observed = await runTable(origin, path, contract, heldOut.input).catch(() => {
+    throw new Error('TABLE_HOLDOUT_FAILED')
+  })
+  if (aliases.some((name) => observed[name] !== heldOut.output[name]))
+    throw new Error('TABLE_HOLDOUT_FAILED')
+  return { origin, path, contract }
 }
 
 async function readCard(
@@ -225,6 +275,7 @@ export async function runTable(
   if (!parsed.success) throw new ExecutionFailure('TABLE_INPUT')
   const value = normalize(parsed.data[c.key]!)
   if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw new ExecutionFailure('TABLE_INPUT')
+  if (c.projection) return readProjection(origin, path, c, value)
   const headings = c.headings ?? c.columns.map((i) => i.header)
   const key = headings[c.columns.findIndex((i) => i.alias === c.key)]!
   const filter = { key, caption: c.caption, headings, value }

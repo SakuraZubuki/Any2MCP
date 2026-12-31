@@ -1,0 +1,40 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Fictional museum floor directory", "version": "1.0" },
+  "paths": {
+    "/floors": {
+      "get": {
+        "operationId": "floor_wing",
+        "responses": { "200": { "$ref": "#/components/responses/Floors" } }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Floors": {
+        "description": "The three public floors",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/FloorList" } }
+        }
+      }
+    },
+    "schemas": {
+      "FloorList": {
+        "type": "array",
+        "items": { "$ref": "#/components/schemas/Floor" },
+        "minItems": 3,
+        "maxItems": 3,
+        "uniqueItems": true
+      },
+      "Floor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": { "type": "integer", "minimum": 1, "maximum": 3 },
+          "wing": { "type": "string", "minLength": 1, "maxLength": 32 }
+        },
+        "required": ["level", "wing"]
+      }
+    }
+  }
+}

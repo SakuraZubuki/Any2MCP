@@ -1,5 +1,39 @@
 # 验证记录
 
+## v0.16.0
+
+实测环境为 macOS arm64、Node.js 20.20.2。本节将自动化测试、安装包验证和示例调用分开计数。全部使用本机授权程序和合成数据。浏览器需 Chrome 或 Playwright Chromium，编辑器验证会打开使用独立配置的实例。完整参考测试还需安装对应的工作簿导出器。请按顺序执行，演示选择新目录。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  node --test --test-concurrency=1 test/*.test.mjs
+npm run test:trial
+npm run test:package
+npm run quotes -- --out .any2mcp/quotes --check-trial
+npm run workbench -- --out .any2mcp/workbench
+npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
+```
+
+| 检查 | 结果 |
+| --- | --- |
+| 串行回归 | 74 个测试文件，433 项通过，0 项失败，0 项跳过。用时约 16 分 44 秒 |
+| 窗口契约 | 另有 3 项通过，覆盖只读标记、输入约束、换行、输出文本、重复提交与目录变化 |
+| 私有安装包 | SHA-256 为 `4e99aa0f88f3bbb84d35dab4ecf1804933e00fc94e58a202b33cd2c10e0ce315`。临时项目中安装成功，列出 59 项受控操作，XLSX 和 ODS 的双路任务复验 3 组通过 |
+| [三路比价](quotes.md) | 直接从源码和安装包分别运行。三个任务分别使用 14、12、14 次搜索调用。通过 3 组联合复验、两次连接上的 12 组新输入、同差价但单价偏移、缺行和恢复场景 |
+| [学习来源](generate.md) | 实际由 LibreOfficeDev 导出的 ODS 读回通过。用 FastAPI 实例按键查询三条展品记录，再传递字段。网页列重排后重新验证，标题变更阻止自动替换 |
+| [独立任务](portfolio.md) | 六项业务任务合计 60 组新输入，复核生成时的 18 条示范。通过同一个窗口对六项业务任务各实际执行一次 |
+| [工具库](library.md) | 本机 10 类来源共 168 项操作，每项通过单独的 SDK 连接和结果检查。全目录任务考虑 3016 个候选，实际调用 470 次。通过独立连接继续核对 12 笔货单 |
+| [试用界面](trial.md) | 168 份表单逐一核对发送参数，各类来源分别实调一项，共 10 项。另测 3 个视口宽度、错版摘要、缺少授权、无匹配项及中文搜索 |
+
+### 并发实验与限制
+
+最初运行 432 项、并发度为 3 时，有 1 项 Writer 和 Calc 集成测试返回 `OFFICE_CHANGED`。加入网页更新测试后，分组运行 433 项。Office 等 4 个文件串行的 20 项通过，其余测试并发运行时 1 项返回 `ICU_FAILED`。两次失败都没有得到成功响应。对这两组文件单独串行复测，10 项通过。
+
+多个批量实验同时运行时，ICU 也曾在单项工具配置验证和窗口抽查中报错。单独重复同一转换 40 次未能复现，根因未确定。工具库的示范程序将 ICU、Office 和 Calc 的单项验证改为逐个运行，保留执行期限，无自动重试。用生成的 168 份配置重新核对命令及授权，随后完成上述全量单项验证与浏览器检查。这里的通过结果只覆盖记录的测试机和执行方式。
+
 ## v0.15.0
 
 macOS arm64、Node.js 20.20.2。在安装了相应本机程序的测试机上，全量测试 **405 项通过，0 项失败，0 项跳过**。启用独立编辑器和两种工作簿导出器。使用合成数据，编辑器测试会短暂启动独立窗口。以下各条按顺序执行，演示使用新输出目录。

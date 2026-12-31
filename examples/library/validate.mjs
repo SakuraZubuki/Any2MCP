@@ -16,7 +16,7 @@ const documents = {
     '<section>\n  <p>Warehouse</p>\n</section>',
   ],
 }
-function example({ provider, name }) {
+export function example({ provider, name }) {
   switch (provider) {
     case 'pack': {
       const [input, expected] = examples[name]
@@ -110,8 +110,18 @@ export async function verifyProfiles(records, read) {
       return { name, input, output }
     })
   }
-  for (let i = 0; i < records.length; i += 3) {
-    const batch = await Promise.allSettled(records.slice(i, i + 3).map(trial))
+  // Give native programs that start helpers or run several version checks
+  // their own slot. Keep the normal deadlines and never retry a failed call.
+  const exclusive = (record) => ['icu', 'office', 'calc'].includes(record.provider)
+  for (let i = 0; i < records.length;) {
+    const page = [records[i]]
+    if (!exclusive(records[i])) {
+      for (const next of records.slice(i + 1, i + 3)) {
+        if (exclusive(next)) break
+        page.push(next)
+      }
+    }
+    const batch = await Promise.allSettled(page.map(trial))
     for (const [k, r] of batch.entries()) {
       if (r.status === 'rejected')
         throw new Error('Profile verification failed for ' + records[i + k].name, {
@@ -119,6 +129,7 @@ export async function verifyProfiles(records, read) {
         })
       results.push(r.value)
     }
+    i += page.length
   }
   return results
 }

@@ -1,8 +1,16 @@
-type Filter = { caption?: string | null; key: string; headings?: string[]; value?: string }
+type Filter = {
+  caption?: string | null
+  key?: string
+  headings?: string[]
+  value?: string
+  project?: number[]
+  training?: { key: string; output: string[] }[]
+}
 
 // Executed entirely in a script-disabled page. The caller receives no rows at
 // discovery and at most one exact match at runtime. No cell values in errors.
 export function inspectTable(filter: Filter) {
+  if (filter.training && filter.training.length !== 2) return { error: 'TABLE_EXAMPLES' }
   const text = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim()
   const unclipped = new WeakMap<HTMLElement, boolean>()
   function withinLayout(e: HTMLElement): boolean {
@@ -87,11 +95,22 @@ export function inspectTable(filter: Filter) {
   if (filter.headings && JSON.stringify(filter.headings) !== JSON.stringify(headings))
     return { error: 'TABLE_DRIFT' }
   const unique = new Set(headings.map((h) => h.normalize('NFKC').toLowerCase()))
-  const index = headings.indexOf(filter.key)
-  if (unique.size !== headings.length || index === -1) return { error: 'TABLE_HEADER' }
+  const index = filter.key === undefined ? -1 : headings.indexOf(filter.key)
+  if (unique.size !== headings.length || (!filter.training && index === -1))
+    return { error: 'TABLE_HEADER' }
   if (table.rows.length > 1001) return { error: 'TABLE_LIMIT' }
 
   const seen = new Set<string>()
+  // In training mode scan every possible key once. Only the coordinates of
+  // matching columns leave this script-disabled page, never candidate rows.
+  const training = filter.training
+  const trials = training
+    ? headings.map(() => ({
+        seen: new Set<string>(),
+        valid: true,
+        rows: new Map<string, string[]>(),
+      }))
+    : []
   let match: string[] | null = null
   for (const row of Array.from(table.rows).slice(1)) {
     if (!visible(row)) continue
@@ -105,11 +124,45 @@ export function inspectTable(filter: Filter) {
       if (value.length > 4096) return { error: 'TABLE_LIMIT' }
       values.push(value)
     }
+    if (training) {
+      for (const [i, trial] of trials.entries()) {
+        if (!trial.valid) continue
+        const value = values[i]!
+        if (
+          !value ||
+          value.length > 256 ||
+          /[\p{Cc}\p{Cf}]/u.test(value) ||
+          trial.seen.has(value)
+        ) {
+          trial.valid = false
+          continue
+        }
+        trial.seen.add(value)
+        if (training.some((s) => s.key === value)) trial.rows.set(value, values)
+      }
+      continue
+    }
     const key = values[index]!
     if (!key || key.length > 256 || /[\p{Cc}\p{Cf}]/u.test(key)) return { error: 'TABLE_KEY' }
     if (seen.has(key)) return { error: 'TABLE_DUPLICATE_KEY' }
     seen.add(key)
-    if (filter.value !== undefined && key === filter.value) match = values
+    if (filter.value !== undefined && key === filter.value)
+      match = filter.project ? filter.project.map((i) => values[i]!) : values
+  }
+  if (training) {
+    const candidates: { key: number; choices: number[][] }[] = []
+    for (const [key, trial] of trials.entries()) {
+      if (!trial.valid || trial.rows.size !== training.length) continue
+      const choices = training[0]!.output.map((_, out) =>
+        headings.flatMap((_, i) =>
+          key !== i && training.every((s) => trial.rows.get(s.key)![i] === s.output[out])
+            ? [i]
+            : [],
+        ),
+      )
+      if (choices.every((c) => c.length)) candidates.push({ key, choices })
+    }
+    return { caption, headings, match: null, candidates }
   }
   if (!seen.size) return { error: 'TABLE_EMPTY' }
   if (filter.value !== undefined && !match) return { error: 'TABLE_NOT_FOUND' }

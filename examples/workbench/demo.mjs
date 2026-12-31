@@ -13,6 +13,7 @@ import { cases } from './cases.mjs'
 
 const options = new Command()
   .option('--out <folder>', 'keep a new private example directory')
+  .option('--live', 'open an interactive read-only MCP client after verification')
   .option('--installed', 'use the reviewed any2mcp package installed in the current npm project')
   .parse()
   .opts()
@@ -171,6 +172,13 @@ try {
       2,
     ),
   )
+  if (options.live) {
+    const { withTrial } = await import('../trial/app.mjs')
+    const examples = Object.fromEntries(
+      jobs.map(({ name }) => [name, results.find((r) => r.name === name).input]),
+    )
+    await withTrial(gateway, { examples })
+  }
 } finally {
   await client.close()
   if (!options.out) await rm(root, { recursive: true, force: true })

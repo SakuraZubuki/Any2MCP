@@ -1,8 +1,17 @@
 import { localOrigin } from '../primitives.js'
-import { accepts, pathValue, specContract, type Projection, type SpecContract } from './schema.js'
+import { parseJson } from '../strict-json.js'
+import {
+  accepts,
+  keyColumn,
+  visibleKey,
+  pathValue,
+  specContract,
+  type Projection,
+  type SpecContract,
+} from './schema.js'
 
 export { specContract, isSpecIdentity, type SpecContract } from './schema.js'
-export { importSpec } from './compile.js'
+export { importSpec, importSpecLookup } from './compile.js'
 
 const invalid = () => new Error('SPEC_INVALID_INPUT')
 const responseError = () => new Error('SPEC_INVALID_RESPONSE')
@@ -17,6 +26,23 @@ export function describeSpec(contract: SpecContract) {
       (rule.type === 'integer' ? ' ' + rule.min + '..' + rule.max : '') +
       ')',
   )
+  if (c.lookup) {
+    const rule = keyColumn(c.projection, c.lookup.key)!.rule
+    fields.push('key (' + rule.type + ', local only)')
+    return (
+      'Read ' +
+      c.operation +
+      ' using a fixed local GET. Supply strings for ' +
+      fields.join(', ') +
+      '. Match one record by ' +
+      c.lookup.key +
+      ' in a response of ' +
+      c.lookup.minItems +
+      '..' +
+      c.lookup.maxItems +
+      ' rows. The key is never sent. Nested results are flattened with underscores.'
+    )
+  }
   return (
     'Read ' +
     c.operation +
@@ -32,7 +58,16 @@ function endpoint(origin: string, c: SpecContract, input: Record<string, string>
     !input ||
     typeof input !== 'object' ||
     Array.isArray(input) ||
-    Object.keys(input).length !== c.parameters.length
+    Object.keys(input).length !== c.inputs.length
+  )
+    throw invalid()
+  const filter = c.lookup ? input.key : undefined
+  if (
+    c.lookup &&
+    (!Object.hasOwn(input, 'key') ||
+      typeof filter !== 'string' ||
+      !visibleKey(filter) ||
+      !accepts(keyColumn(c.projection, c.lookup.key)!.rule, filter))
   )
     throw invalid()
   const query = new URLSearchParams()
@@ -50,7 +85,7 @@ function endpoint(origin: string, c: SpecContract, input: Record<string, string>
   if (url.origin !== origin || url.pathname !== path || path.includes('{')) throw invalid()
   url.search = query.toString()
   if (url.href.length > 8192) throw invalid()
-  return url
+  return { url, filter }
 }
 
 // Check every object layer, including extra/missing properties, before
@@ -78,6 +113,36 @@ function project(value: unknown, columns: Projection[]) {
   return output
 }
 
+function lookup(bytes: Buffer, c: SpecContract, key: string) {
+  const rows = parseJson(bytes)
+  const rule = c.lookup!
+  if (!Array.isArray(rows) || rows.length < rule.minItems || rows.length > rule.maxItems)
+    throw responseError()
+  // JSON.parse can round a fractional token to an integer. Only the
+  // canonical safe decimal form is supported in an array binding.
+  for (const match of bytes
+    .toString('utf8')
+    .matchAll(/"(?:\\.|[^"\\])*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)) {
+    const n = match[1]
+    if (n && (!Number.isSafeInteger(Number(n)) || String(Number(n)) !== n)) throw responseError()
+  }
+  const seen = new Set<string>()
+  let selected: Record<string, string> | undefined
+  for (const raw of rows) {
+    const row = project(raw, c.projection)
+    const value = row[rule.key]!
+    const normalized = value.normalize('NFC')
+    if (!visibleKey(value) || seen.has(normalized)) throw responseError()
+    seen.add(normalized)
+    if (value === key) {
+      delete row[rule.key]
+      selected = row
+    }
+  }
+  if (!selected) throw responseError()
+  return selected
+}
+
 export async function runSpec(
   origin: string,
   contract: SpecContract,
@@ -85,7 +150,7 @@ export async function runSpec(
 ): Promise<Record<string, string>> {
   const parsed = specContract.safeParse(contract)
   if (!parsed.success) throw new Error('SPEC_INVALID_BINDING')
-  const url = endpoint(origin, parsed.data, input)
+  const { url, filter } = endpoint(origin, parsed.data, input)
   try {
     const r = await fetch(url, {
       method: 'GET',
@@ -96,6 +161,10 @@ export async function runSpec(
     })
     if (
       r.status !== 200 ||
+      (parsed.data.lookup &&
+        ['www-authenticate', 'proxy-authenticate', 'set-cookie', 'content-range', 'link'].some(
+          (name) => r.headers.has(name),
+        )) ||
       !/^application\/json(?:\s*;|$)/i.test(r.headers.get('content-type') ?? '') ||
       !r.body
     ) {
@@ -109,7 +178,9 @@ export async function runSpec(
       if (total > 512 * 1024) throw responseError()
       chunks.push(chunk)
     }
-    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
+    const bytes = Buffer.concat(chunks)
+    if (parsed.data.lookup) return lookup(bytes, parsed.data, filter!)
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     return project(JSON.parse(decoded), parsed.data.projection)
   } catch {
     throw responseError()

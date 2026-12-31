@@ -162,6 +162,7 @@ function details(tool: Capability | undefined): Detail {
       d['ui.captionDigest'] = digest(c.caption)
       break
     case 'table':
+      if (c.projection) d['ui.projectionDigest'] = digest(c.projection)
       if ('cards' in c && c.cards) d['ui.cardsDigest'] = digest(c.cards)
       d['ui.columnsDigest'] = digest(c.columns)
       d['ui.headingsDigest'] = digest(c.headings ?? c.columns.map((i) => i.header))
@@ -266,6 +267,7 @@ function details(tool: Capability | undefined): Detail {
       d['evidence.specDigest'] = c.source.documentDigest
       break
     case 'spec':
+      if (c.lookup) d['check.lookupDigest'] = digest(c.lookup)
       d['target.method'] = 'GET'
       d['target.routeDigest'] = digest(c.route)
       d['target.parametersDigest'] = digest(c.parameters)

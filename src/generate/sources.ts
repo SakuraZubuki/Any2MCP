@@ -3,12 +3,14 @@ import { isWrite, type Policy } from '../catalog.js'
 import { resolveGrants } from '../grants.js'
 import { importRpc } from '../rpc/index.js'
 import { importGraphql } from '../graphql/index.js'
-import { importSpec } from '../spec/index.js'
+import { importSpec, importSpecLookup } from '../spec/index.js'
 import { learnJson } from '../json/index.js'
+import { learnTableExamples } from '../table/index.js'
 import { discoverWidget } from '../widget/index.js'
 import { maxCandidates, type Project } from './project.js'
 
 export type Grants = Policy & {
+  agreeAs?: string
   discover?: boolean
   confirmSamples?: boolean
   keepExamples?: boolean
@@ -74,13 +76,16 @@ export async function prepareSources(
     if (!policy.allowOrigin.includes(origin)) throw new Error('GENERATE_ORIGIN_REQUIRED')
     if (source.kind === 'widget' && !policy.confirmWidget)
       throw new Error('GENERATE_CONFIRM_WIDGET')
-    if (source.kind === 'json' && !policy.confirmRead) throw new Error('GENERATE_CONFIRM_READ')
+    if ((source.kind === 'json' || source.kind === 'table') && !policy.confirmRead)
+      throw new Error('GENERATE_CONFIRM_READ')
     if (source.kind === 'rpc' && !policy.allowRpc?.includes(source.name))
       throw new Error('GENERATE_RPC_REQUIRED')
     if (source.kind === 'spec' || source.kind === 'graphql' || source.kind === 'rpc') {
       const compiled =
         source.kind === 'spec'
-          ? importSpec(source.document, origin, [source.operation])
+          ? source.lookupKey
+            ? importSpecLookup(source.document, origin, source.operation, source.lookupKey)
+            : importSpec(source.document, origin, [source.operation])
           : source.kind === 'rpc'
             ? importRpc(source.document, source.url, [source.operation])
             : importGraphql(source.sdl, source.url, [source.operation])
@@ -91,7 +96,7 @@ export async function prepareSources(
   }
   return async () => {
     for (const source of project.sources) {
-      if (source.kind !== 'json' && source.kind !== 'widget') continue
+      if (source.kind !== 'json' && source.kind !== 'widget' && source.kind !== 'table') continue
       const key = declarationKey(source)
       const result =
         shared?.get(key) ??
@@ -99,7 +104,9 @@ export async function prepareSources(
           name: source.name,
           ...(source.kind === 'json'
             ? (await learnJson(source.url, source.examples)).spec
-            : await discoverWidget(source.url, { examples: source.examples })),
+            : source.kind === 'table'
+              ? await learnTableExamples(source.url, source.examples)
+              : await discoverWidget(source.url, { examples: source.examples })),
         })
       shared?.set(key, result)
       tools.push(result)
@@ -111,7 +118,12 @@ export async function prepareSources(
       for (const field of contract.outputs) fields.add(name + '.' + field.name)
     }
     for (const s of project.sources)
-      if (s.from?.some((f) => !fields.has(f) || f.startsWith(s.name + '.')))
+      if (
+        s.from?.some(
+          (f) =>
+            !fields.has(f) || ((project.maxUsesPerTool ?? 1) === 1 && f.startsWith(s.name + '.')),
+        )
+      )
         throw new Error('GENERATE_INVALID_FLOW')
     return {
       approved,

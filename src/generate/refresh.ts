@@ -1,3 +1,4 @@
+import { agreementPlan } from './agreement.js'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
@@ -88,7 +89,7 @@ function impact(states: State[], updates: Updates, recorded = false) {
         const upstream = lineage(original.graph, [field])
         return steps.some((id) => upstream.includes(id))
       })
-      return [{ name, outputs, ...(recorded ? { steps } : {}) }]
+      return [{ name, outputs, ...(recorded || steps.length > 1 ? { steps } : {}) }]
     }),
   }))
 }
@@ -227,6 +228,11 @@ export async function refresh(
   const dest = out !== undefined ? await destination(root, out) : undefined
   const checked = await inspect(files, root, policy)
   const { batch, pin, base, grants, recorded } = checked
+  const plan = agreementPlan(
+    policy.agreeAs,
+    checked.tasks.map((t) => t.project),
+  )
+  if (plan && !dest) throw new Error('AGREEMENT_REQUIRES_OUTPUT')
   const replacements = await rebind(checked, pairs, policy.allowColumnReorder)
   const reviewed = peers.length ? await import('./rebind-peer.js') : undefined
   if (reviewed) {
@@ -307,6 +313,7 @@ export async function refresh(
             },
           },
           recorded,
+          plan,
         )
       : reports[0]!
     if (policy.restore && result.pin !== pin) throw new Error('REFRESH_REVISION_CHANGED')

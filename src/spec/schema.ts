@@ -93,14 +93,53 @@ export const source = z.strictObject({
   documentDigest: z.string().regex(/^[a-f0-9]{64}$/),
   pointer: z.string().max(300),
 })
+export const maxLookupItems = 256
+const lookup = z.strictObject({
+  key,
+  minItems: z.int().min(1).max(maxLookupItems),
+  maxItems: z.int().min(1).max(maxLookupItems),
+})
+export type Lookup = z.infer<typeof lookup>
+export function keyColumn(columns: Projection[], name: string) {
+  return columns.find((p) => p.keys.length === 1 && p.keys[0] === name)
+}
+export function visibleKey(value: string) {
+  return value.length > 0 && value.trim() === value && !/[\p{Cc}\p{Cf}]/u.test(value)
+}
+
+// Derive the public shape the same way during import and on every load.
+// The full row projection includes the key so its type remains verifiable.
+export function signature(parameters: Parameter[], projection: Projection[], lookup?: Lookup) {
+  const inputs = parameters.map((p) => asField(p.name, p.rule))
+  const outputs = projection.map((p) => asField(p.keys.join('_'), p.rule))
+  if (!lookup) return { inputs, outputs }
+  const matched = keyColumn(projection, lookup.key)
+  if (
+    !matched ||
+    matched.rule.type === 'boolean' ||
+    matched.rule.choices?.some((value) => !visibleKey(value)) ||
+    (matched.rule.choices &&
+      new Set(matched.rule.choices.map((s) => s.normalize('NFC'))).size < lookup.minItems) ||
+    (matched.rule.type === 'integer' &&
+      matched.rule.max - matched.rule.min + 1 < lookup.minItems) ||
+    parameters.some((p) => p.name.toLowerCase() === 'key') ||
+    lookup.minItems > lookup.maxItems
+  )
+    return
+  const filter = asField('key', matched.rule)
+  inputs.push({ ...filter, min: Math.max(1, filter.min) })
+  return { inputs, outputs: outputs.filter((f) => f.name !== lookup.key) }
+}
+
 export const specContract = z
   .strictObject({
     provider: z.literal('spec'),
     source,
     operation: key,
     route: z.string().max(256),
-    parameters: z.array(parameter).min(1).max(16),
+    parameters: z.array(parameter).max(16),
     projection: z.array(projection).min(1).max(16),
+    lookup: lookup.optional(),
     inputs: z.array(io).min(1).max(16),
     outputs: z.array(io).min(1).max(16),
   })
@@ -119,8 +158,8 @@ export const specContract = z
       if (p.in === 'path' && p.rule.type === 'string' && (p.rule.min < 1 || p.rule.max > 128))
         return false
     }
-    const outputs = c.projection.map((p) => asField(p.keys.join('_'), p.rule))
-    if (new Set(outputs.map((f) => f.name)).size !== outputs.length) return false
+    if (new Set(c.projection.map((p) => p.keys.join('_'))).size !== c.projection.length)
+      return false
     for (const item of c.projection)
       if (
         !valid(item.rule) ||
@@ -129,11 +168,11 @@ export const specContract = z
         )
       )
         return false
+    const fields = signature(c.parameters, c.projection, c.lookup)
     return (
-      isDeepStrictEqual(
-        c.inputs,
-        c.parameters.map((p) => asField(p.name, p.rule)),
-      ) && isDeepStrictEqual(c.outputs, outputs)
+      !!fields &&
+      isDeepStrictEqual(c.inputs, fields.inputs) &&
+      isDeepStrictEqual(c.outputs, fields.outputs)
     )
   }, 'Invalid local specification binding')
 export type SpecContract = z.infer<typeof specContract>

@@ -3,7 +3,10 @@ import { z } from 'zod'
 import { identifier, localOrigin } from '../primitives.js'
 import {
   pointer,
-  asField,
+  keyColumn,
+  maxLookupItems,
+  signature,
+  type Lookup,
   reserved,
   segments,
   specContract,
@@ -111,7 +114,7 @@ function scalar(s: Dict, path = false): Scalar {
   reject('UNSUPPORTED_TYPE')
 }
 
-function parameters(doc: Dict, path: Dict, get: Dict) {
+function parameters(doc: Dict, path: Dict, get: Dict, localKey: boolean) {
   const list: Parameter[] = []
   for (const parent of [path, get]) {
     if (parent.parameters === undefined) continue
@@ -148,13 +151,20 @@ function parameters(doc: Dict, path: Dict, get: Dict) {
       })
     }
   }
-  if (!list.length || list.length > 16) reject('PARAMETER_LIMIT')
+  if (localKey && list.some((p) => p.name.toLowerCase() === 'key'))
+    reject('LOOKUP_PARAMETER_COLLISION')
+  if (localKey ? list.length > 15 : !list.length || list.length > 16) reject('PARAMETER_LIMIT')
   if (new Set(list.map((p) => p.name)).size !== list.length) reject('DUPLICATE_PARAMETER')
   return list
 }
 
-function projection(doc: Dict, get: Dict) {
+function projection(doc: Dict, get: Dict, lookupKey?: string) {
   const responses = obj(get.responses, 'UNSUPPORTED_RESPONSE')
+  if (
+    lookupKey !== undefined &&
+    ['401', '403', '407'].some((code) => Object.hasOwn(responses, code))
+  )
+    reject('AUTH_REQUIRED')
   if (
     !Object.hasOwn(responses, '200') ||
     Object.keys(responses).some((k) => k !== '200' && !/^[45](?:[0-9]{2}|XX)$/.test(k))
@@ -192,14 +202,39 @@ function projection(doc: Dict, get: Dict) {
       reject('OPTIONAL_RESPONSE_FIELD')
     for (const key of names) visit(fields[key], [...keys, name(key, 'INVALID_RESPONSE_FIELD')])
   }
-  visit(media.schema, [])
+  let lookup: Lookup | undefined
+  if (lookupKey === undefined) visit(media.schema, [])
+  else {
+    const array = resolve(doc, 'schemas', media.schema)
+    if (array.type !== 'array') reject('EXPECTED_ARRAY_RESPONSE')
+    expectKeys(
+      array,
+      [...notes, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems'],
+      'UNSUPPORTED_ARRAY',
+    )
+    const min = bounds(array.minItems, 0),
+      max = bounds(array.maxItems, maxLookupItems)
+    if (
+      min < 0 ||
+      min > max ||
+      max < 1 ||
+      max > maxLookupItems ||
+      (array.uniqueItems !== undefined && typeof array.uniqueItems !== 'boolean')
+    )
+      reject('UNSUPPORTED_ARRAY')
+    visit(array.items, [])
+    const field = keyColumn(result, lookupKey)
+    if (!field || field.rule.type === 'boolean') reject('INVALID_LOOKUP_KEY')
+    if (result.length < 2) reject('NO_LOOKUP_OUTPUT')
+    lookup = { key: lookupKey, minItems: Math.max(min, 1), maxItems: max }
+  }
   const aliases = result.map((p) => p.keys.join('_'))
   if (
     new Set(aliases).size !== aliases.length ||
     aliases.some((a) => !identifier.safeParse(a).success)
   )
     reject('AMBIGUOUS_PROJECTION')
-  return result
+  return { fields: result, lookup }
 }
 
 // A template must not also identify a different route declared in this document.
@@ -221,6 +256,7 @@ function compile(
   get: Dict,
   id: string,
   documentDigest: string,
+  lookupKey?: string,
 ) {
   const slots = segments(route)
   if (!slots) reject('UNSAFE_ROUTE')
@@ -249,13 +285,15 @@ function compile(
     'UNSUPPORTED_OPERATION',
   )
   if (get.deprecated !== undefined && get.deprecated !== false) reject('DEPRECATED')
-  const params = parameters(doc, item, get)
+  const params = parameters(doc, item, get, lookupKey !== undefined)
   if (
     params.filter((p) => p.in === 'path').length !== slots.length ||
     params.some((p) => (p.in === 'path') !== slots.includes(p.name))
   )
     reject('PATH_PARAMETER_MISMATCH')
-  const fields = projection(doc, get)
+  const { fields, lookup } = projection(doc, get, lookupKey)
+  const io = signature(params, fields, lookup)
+  if (!io) reject('INVALID_LOOKUP_KEY')
   const contract = specContract.safeParse({
     provider: 'spec',
     source: { version: doc.openapi, documentDigest, pointer: pointer(route) },
@@ -263,8 +301,8 @@ function compile(
     route,
     parameters: params,
     projection: fields,
-    inputs: params.map((p) => asField(p.name, p.rule)),
-    outputs: fields.map((p) => asField(p.keys.join('_'), p.rule)),
+    ...(lookup ? { lookup } : {}),
+    ...io,
   })
   if (!contract.success) reject('UNSUPPORTED_CONSTRAINT')
   return contract.data
@@ -289,6 +327,21 @@ function digest(document: Dict) {
 }
 
 export function importSpec(document: unknown, origin: string, operations: string[] = []) {
+  return selected(document, origin, operations)
+}
+
+export function importSpecLookup(
+  document: unknown,
+  origin: string,
+  operation: string,
+  key: string,
+) {
+  if (!identifier.safeParse(key).success || reserved(key))
+    throw new Error('SPEC_INVALID_LOOKUP_KEY')
+  return selected(document, origin, [operation], key)
+}
+
+function selected(document: unknown, origin: string, operations: string[], lookupKey?: string) {
   if (!localOrigin.safeParse(origin).success) throw new Error('SPEC_INVALID_ORIGIN')
   if (
     !z.array(identifier).max(256).safeParse(operations).success ||
@@ -346,7 +399,7 @@ export function importSpec(document: unknown, origin: string, operations: string
         if (method !== 'get') reject('METHOD_NOT_GET')
         const operation = name(id, 'INVALID_OPERATION_ID')
         if (counts.get(operation) !== 1) reject('DUPLICATE_OPERATION_ID')
-        const contract = compile(doc, paths, route, item, get, operation, documentDigest)
+        const contract = compile(doc, paths, route, item, get, operation, documentDigest, lookupKey)
         tools.push({ name: operation, origin, path: '/' + operation, contract })
         decision.status = 'accepted'
       }

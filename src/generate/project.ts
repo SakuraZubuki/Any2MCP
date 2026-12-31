@@ -39,6 +39,7 @@ const base = {
 const source = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.literal('catalog') }),
   z.strictObject({ ...base, kind: z.literal('widget'), url: endpoint, examples: z.json() }),
+  z.strictObject({ ...base, kind: z.literal('table'), url: endpoint, examples: z.json() }),
   z.strictObject({ ...base, kind: z.literal('json'), url: endpoint, examples: z.json() }),
   z.strictObject({
     ...base,
@@ -58,6 +59,7 @@ const source = z.discriminatedUnion('kind', [
     ...base,
     kind: z.literal('spec'),
     origin: localOrigin,
+    lookupKey: identifier.optional(),
     document: z.json(),
     operation: identifier,
   }),
@@ -83,6 +85,14 @@ export const lessonExample = z.strictObject({
       'One observed value passed to the next operation per transition. Training only. Never include on the last example.',
     ),
 })
+export const maxUsesPerTool = z
+  .int()
+  .min(1)
+  .max(4)
+  .optional()
+  .describe(
+    'Maximum invocations of each approved read-only operation in the learned workflow. Defaults to 1. Set to 2 for paired lookups. maxSteps still bounds the whole workflow.',
+  )
 const project = z.strictObject({
   version: z.literal(1),
   name: identifier.refine((v) => !['mcp', 'report', 'input'].includes(v.toLowerCase())),
@@ -92,6 +102,7 @@ const project = z.strictObject({
   ]),
   examples: z.array(lessonExample).min(3).max(12),
   conversions,
+  maxUsesPerTool,
   maxSteps: z.int().min(1).max(4).default(3),
   maxCalls: z.int().min(1).max(512).default(128),
 })
@@ -110,7 +121,7 @@ export function parseProject(value: unknown): Project {
       traces.length < 2 ||
       traces.some((values) => values.length !== count) ||
       count >= p.maxSteps ||
-      (p.sources.length && p.sources.length <= count) ||
+      (p.sources.length && p.sources.length * (p.maxUsesPerTool ?? 1) <= count) ||
       traces[0]!.some((_, i) => new Set(traces.map((values) => values[i])).size < 2)
     )
       throw new Error('GENERATE_INVALID_HANDOFFS')

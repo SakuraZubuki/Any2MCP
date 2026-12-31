@@ -5,6 +5,7 @@ import { planWorkflow, type workflowDefinition, type WorkflowPeer } from '../wor
 import { checkValues, compatible, shape, type Scalar, type Shape } from '../workflows/contracts.js'
 import type { Training } from './project.js'
 import { matchesDirection, unitQuestions } from './conversions.js'
+import { invocationId, producer, structuralKey } from './occurrences.js'
 import { inputDomain } from './domains.js'
 
 type Graph = z.infer<typeof workflowDefinition>
@@ -38,12 +39,12 @@ function* product<T>(
     yield* product(options, i + 1, row)
   }
 }
-function assignments(op: Operation, columns: Columns) {
+function assignments(op: Operation, columns: Columns, steps: Step[]) {
   const choices = op.inputs.required.map((key): [string, Wire[]] => {
     const spec = op.inputs.properties[key]!
     const wires: Wire[] = []
     for (const [ref, values] of columns) {
-      if (op.from && !op.from.includes(ref)) continue
+      if (op.from && !op.from.includes(producer(ref, steps))) continue
       if (values.every((v) => compatible(spec, v))) wires.push(ref)
     }
     if (spec.type === 'string')
@@ -89,11 +90,6 @@ function inputSchema(steps: Step[], ops: Operation[], fields: string[]) {
   })
   return Object.fromEntries(entries)
 }
-function graphKey(steps: Step[]) {
-  // Independent branches commute. Sorting their identities avoids counting
-  // different topological orders of one graph as different explanations.
-  return JSON.stringify([...steps].sort((a, b) => (a.id < b.id ? -1 : 1)))
-}
 type Row = Training['training'][number]['input']
 
 // The ordinary path still aborts on the second explanation. Only an explicit
@@ -135,7 +131,10 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     eligible.set(step, new Set(available.map((t) => t.name)))
   }
   const observations = links ? { links, demonstrations: traced.length, rejected: 0 } : undefined
+  const uses = p.maxUsesPerTool ?? 1
+  const graphKey = structuralKey()
   const stats = {
+    ...(uses === 1 ? {} : { maxUsesPerTool: uses }),
     ...(observations ? { observations } : {}),
     poolSize: ops.length,
     ...(required.size ? { constrainedSteps: [...required.keys()].sort() } : {}),
@@ -150,6 +149,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
   }
   async function run(
     op: Operation,
+    id: string,
     args: Step['args'],
     columns: Columns,
     size = p.training.length,
@@ -170,7 +170,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     // An observed transition has to be the same output field on all
     // demonstrations. Abort before sending further samples when no field fits.
     let matching = op.outputs.required
-    const result: Columns = new Map(op.outputs.required.map((k) => [op.name + '.' + k, []]))
+    const result: Columns = new Map(op.outputs.required.map((k) => [id + '.' + k, []]))
     for (let i = 0; i < size; i++) {
       const input = Object.fromEntries(
         Object.entries(args).map(([k, v]) => [
@@ -223,8 +223,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
         observations!.rejected++
         return
       }
-      for (const field of op.outputs.required)
-        result.get(op.name + '.' + field)!.push(output[field]!)
+      for (const field of op.outputs.required) result.get(id + '.' + field)!.push(output[field]!)
     }
     return new Map([...columns, ...result])
   }
@@ -241,7 +240,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     let columns: Columns = new Map(inputs.map((k) => ['input.' + k, [input[k]!]]))
     for (const step of graph.steps) {
       const op = ops.find((o) => o.name === step.tool)!
-      const next = await run(op, step.args, columns, 1)
+      const next = await run(op, step.id, step.args, columns, 1)
       if (!next) return null
       columns = next
     }
@@ -250,8 +249,8 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     )
   }
   let level: State[] = [{ steps: [], columns: start }]
-  const limit = links || required.size ? links + 1 : Math.min(p.maxSteps, ops.length)
-  if (limit > p.maxSteps || limit > ops.length) throw new Error('GENERATE_NO_MATCH')
+  const limit = links || required.size ? links + 1 : Math.min(p.maxSteps, ops.length * uses)
+  if (limit > p.maxSteps || limit > ops.length * uses) throw new Error('GENERATE_NO_MATCH')
   for (let depth = 1; depth <= limit; depth++) {
     stats.depth = depth
     const allowed = eligible.get(depth)
@@ -261,17 +260,18 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     for (const state of level)
       for (const op of ops) {
         if (allowed && !allowed.has(op.name)) continue
-        if (state.steps.some((s) => s.tool === op.name)) continue
-        for (const args of assignments(op, state.columns)) {
+        if (state.steps.filter((s) => s.tool === op.name).length >= uses) continue
+        const id = invocationId(op.name, state.steps.length, uses)
+        for (const args of assignments(op, state.columns, state.steps)) {
           tick()
           if (
             state.handoff &&
             !Object.values(args).some((v) => typeof v === 'string' && state.handoff!.includes(v))
           )
             continue
-          const steps = [...state.steps, { id: op.name, tool: op.name, args }]
+          const steps = [...state.steps, { id, tool: op.name, args }]
           const key = graphKey(steps)
-          if (seen.has(key)) continue
+          if (key === undefined || seen.has(key)) continue
           seen.add(key)
           const refs = steps.flatMap((s) =>
             Object.values(s.args).filter((v): v is string => typeof v === 'string'),
@@ -283,6 +283,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
           const traceStep = depth <= links ? depth - 1 : undefined
           const columns = await run(
             op,
+            id,
             args,
             state.columns,
             p.training.length,
@@ -292,7 +293,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
           if (!columns) continue
           if (traceStep !== undefined) {
             const handoff = op.outputs.required
-              .map((k) => op.name + '.' + k)
+              .map((k) => id + '.' + k)
               .filter((key) =>
                 p.training.every((r, i) => !r.via || columns.get(key)![i] === r.via[traceStep]),
               )

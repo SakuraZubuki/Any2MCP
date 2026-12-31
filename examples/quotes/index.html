@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>三方核价 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f5ee;
+      color: #232f29;
+      font:
+        16px/1.65 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(1120px, 91%);
+      margin: auto;
+      padding: 24px 0 46px;
+    }
+    header,
+    footer,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      font-size: 14px;
+      color: #53615a;
+      padding: 10px 0 20px;
+    }
+    header {
+      border-bottom: 1px solid #d5dbd2;
+    }
+    header b {
+      font:
+        bold 19px ui-monospace,
+        monospace;
+      color: #164435;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(28px, 4vw, 48px);
+      letter-spacing: -0.05em;
+      line-height: 1.25;
+      margin: 30px 0 12px;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 12px;
+    }
+    h3 {
+      font-size: 16px;
+    }
+    p {
+      color: #506259;
+      max-width: 730px;
+    }
+    a {
+      color: #07664f;
+      text-underline-offset: 4px;
+    }
+    .cta {
+      background: #1c503d;
+      color: white;
+      font-weight: 650;
+      text-decoration: none;
+      padding: 10px 19px;
+      border-radius: 9px;
+    }
+    #board,
+    .checks {
+      display: grid;
+      grid-template-columns: 1.16fr 1fr;
+      gap: 18px;
+      margin: 24px 0 18px;
+    }
+    .panel {
+      background: white;
+      border: 1px solid #dde1d7;
+      border-radius: 15px;
+      padding: 22px;
+      min-width: 0;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      align-items: center;
+      margin: 18px 0;
+    }
+    .item {
+      padding: 14px;
+      border-radius: 8px;
+      background: #f6f6f0;
+      min-width: 0;
+    }
+    small,
+    .muted {
+      color: #5e6d62;
+      font-size: 14px;
+    }
+    code,
+    .amount {
+      font-family: ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .amount {
+      font-size: clamp(18px, 2.7vw, 28px);
+      font-weight: 650;
+      display: block;
+    }
+    .total {
+      background: #183f35;
+      color: #eefbf7;
+      border-radius: 10px;
+      padding: 16px;
+    }
+    #delta {
+      font-size: clamp(25px, 3.6vw, 40px);
+    }
+    #status {
+      color: #b6f1ce;
+    }
+    ul {
+      padding: 0;
+      margin: 12px 0 0;
+    }
+    li {
+      display: flex;
+      gap: 10px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      list-style: none;
+      border-bottom: 1px solid #e6eae2;
+      padding: 10px 0;
+    }
+    li code {
+      font-size: 14px;
+    }
+    #cases {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 17px 0;
+    }
+    button {
+      background: white;
+      text-align: left;
+      cursor: pointer;
+      color: inherit;
+      border: 1px solid #d7ded3;
+      border-radius: 8px;
+      padding: 11px 8px;
+      font: 600 14px/1.5 system-ui;
+      min-width: 0;
+    }
+    button small {
+      font:
+        500 13px/1.6 ui-monospace,
+        monospace;
+      display: block;
+    }
+    button:hover {
+      background: #f5f8ef;
+    }
+    button[aria-pressed='true'] {
+      background: #e2efe7;
+      border-color: #1b654b;
+    }
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #ae5900;
+      outline-offset: 3px;
+    }
+    .checks {
+      grid-template-columns: 1fr 1fr;
+      margin: 0 0 12px;
+    }
+    .checks article {
+      background: #f4ecd9;
+      padding: 17px 22px;
+      border-radius: 10px;
+    }
+    .checks code {
+      color: #86490b;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .checks p,
+    .panel > p {
+      font-size: 14px;
+    }
+    @media (max-width: 800px) {
+      #board,
+      .checks {
+        grid-template-columns: 1fr;
+      }
+      .panel {
+        padding: 16px;
+      }
+      .row {
+        gap: 5px;
+      }
+      .item {
+        padding: 10px;
+      }
+    }
+    @media (max-width: 490px) {
+      #cases {
+        grid-template-columns: 1fr 1fr;
+      }
+      #board {
+        margin-top: 15px;
+      }
+      .line {
+        gap: 6px;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      .panel {
+        padding: 13px;
+      }
+      .total {
+        padding: 12px;
+      }
+      .item {
+        padding: 8px;
+      }
+      .cta {
+        margin-top: 10px;
+      }
+    }
+  </style>
+  <main>
+    <header><b>▧ Any2MCP</b> <span>画材店 · 离线实验记录</span></header>
+    <h1>查两件商品，核对三份报价</h1>
+    <div class="line">
+      <p>
+        工作簿、接口和网页分别学出一条比价流程。每条流程查两次价格，再调用同一个减法工具。三条流程的单价和差价都一致时，客户端才会收到结果。
+      </p>
+      <a class="cta" href="quotes.json">查看 MCP 配置 ↗</a>
+    </div>
+    <div id="board">
+      <section class="panel" aria-live="polite">
+        <div class="line">
+          <h2>本次核价</h2>
+          <code>price_gap</code>
+        </div>
+        <div class="row">
+          <div class="item"><small id="first"></small><b class="amount" id="a"></b></div>
+          <b>−</b>
+          <div class="item"><small id="second"></small><b class="amount" id="b"></b></div>
+        </div>
+        <div class="total line">
+          <div>左侧比右侧的差价<b id="delta" class="amount"></b></div>
+          <b id="status"></b>
+        </div>
+        <ul>
+          <li><a href="prices.ods">工作簿</a> <code>sheet_price × 2</code></li>
+          <li><a href="api_view.json">OpenAPI 列表</a> <code>api_price × 2</code></li>
+          <li><a href="page_view.json">网页可见表格</a> <code>page_price × 2</code></li>
+        </ul>
+      </section>
+      <section class="panel">
+        <div class="line">
+          <h2>切换新输入</h2>
+          <span class="muted" id="score"></span>
+        </div>
+        <p>每一组都由独立 MCP 客户端实际调用。按货号选择，复看单价与差价。</p>
+        <div id="cases"></div>
+        <p>单位为人民币元，原始输出按分计。所有来源使用同一份合成数据，页面不会发起新调用。</p>
+      </section>
+    </div>
+    <div class="checks">
+      <article>
+        <h3>接口里的两件商品同时涨 5 分</h3>
+        <p>差价没变，但两项单价有出入，服务拒绝返回报价。</p>
+        <code id="mismatch"></code>
+      </article>
+      <article>
+        <h3>网页缺少画板的记录</h3>
+        <p>工作簿和接口仍然有报价。网页核对失败，服务不返回部分结果。</p>
+        <code id="missing"></code>
+      </article>
+    </div>
+    <footer>
+      <span>只公开一个只读工具 · 两轮示范，一轮留出</span>
+      <div class="line">
+        <a href="results.json">调用记录</a><a href="bundle/report.json">生成报告</a
+        ><a href="sheet_view.json">工作簿任务</a>
+      </div>
+    </footer>
+  </main>
+  <script>
+    const {summary,ledger,outcomes}=@@DATA@@
+    const el=id=>document.getElementById(id)
+    const put=(id,v)=>el(id).textContent=v
+    const price=v=>(Number(v)<0?'−':'')+'¥'+(Math.abs(Number(v))/100).toFixed(2)
+    const label=id=>id+' · '+ledger.find(r=>r[0]===id)[2]
+    const valid=({actual,output})=>['delta','leftCents','rightCents'].every(k=>actual[k]===output[k])
+    function select(i){
+     const row=outcomes[i],{input,actual}=row
+     put('first',label(input.left));put('second',label(input.right))
+     put('a',price(actual.leftCents));put('b',price(actual.rightCents))
+     put('delta',price(actual.delta))
+     put('status',valid(row)?'✓ 三方一致':'请重新核对')
+     Array.from(el('cases').children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+    }
+    outcomes.forEach(({input,actual},i)=>{
+     const b=document.createElement('button')
+     b.textContent=input.left+' − '+input.right
+     const n=document.createElement('small')
+     n.textContent=price(actual.delta);b.append(n)
+     b.onclick=()=>select(i);el('cases').append(b)
+    })
+    put('score',outcomes.filter(valid).length+' / '+outcomes.length+' 通过')
+    put('mismatch',summary.refused[0]);put('missing',summary.refused[1])
+    select(1)
+  </script>
+</html>

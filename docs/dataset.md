@@ -1,4 +1,6 @@
-# 把 CSV、TSV 和 JSON 数组变成查询工具
+# 把结构化文件变成查询工具
+
+这里演示 CSV、TSV 与 JSON 数组。另见[单表 ODS](ods.md)、[单表 XLSX](xlsx.md)和 [SQLite 快照](sqlite.md)。
 
 `learn-dataset` 从一份已审阅的本地数据文件生成只读 MCP 工具。调用方提供一个精确的 `key`，工具返回唯一匹配行中预先选择的列。适合非敏感的小型目录、时刻表或公开代码表。
 

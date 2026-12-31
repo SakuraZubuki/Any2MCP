@@ -1,3 +1,4 @@
+import { verifyAgreement, type Agreement } from './agreement.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { identifier } from '../primitives.js'
@@ -46,6 +47,7 @@ export async function writeBatch<T extends Report, E extends object>(
   tasks: T[],
   extra: E,
   recorded = false,
+  plan?: Agreement,
 ) {
   const report = {
     version: 1,
@@ -63,13 +65,16 @@ export async function writeBatch<T extends Report, E extends object>(
     recorded,
   )
   const scope = grants.scope(checked.flatMap((t) => t.original.tools))
-  const gateway = transportOptions(
-    target,
-    { ...scope, only: [...new Set(scope.only)], pin: report.pin },
-    recorded ? { recorded: names } : names,
-  )
+  const settings = { ...scope, only: [...new Set(scope.only)], pin: report.pin }
+  const gateway = transportOptions(target, settings, recorded ? { recorded: names } : names)
+  const agreement = plan ? await verifyAgreement(root, names, settings, recorded, plan) : undefined
+  if (agreement) {
+    const service = { ...gateway, args: [...gateway.args, '--agree-as', agreement.name] }
+    await save(join(root, 'agreement.json'), { mcpServers: { any2mcp_agreement: service } })
+  }
   await save(join(root, 'gateway.json'), { mcpServers: { any2mcp: gateway } })
   await save(join(root, 'mcp.json'), { mcpServers: servers })
-  await save(join(root, 'report.json'), report)
-  return report
+  const result = agreement ? { ...report, agreement } : report
+  await save(join(root, 'report.json'), result)
+  return result
 }

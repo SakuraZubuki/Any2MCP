@@ -8,7 +8,7 @@ import {
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
 import { conversions } from '../generate/conversions.js'
-import { row, lessonExample, maxCandidates } from '../generate/project.js'
+import { row, lessonExample, maxCandidates, maxUsesPerTool } from '../generate/project.js'
 import type { Grants } from '../generate/sources.js'
 import { VERSION } from '../version.js'
 import { registerDiscovery } from './discovery.js'
@@ -22,6 +22,7 @@ const taskName = identifier.refine(
 const example = z.strictObject({ input: row, output: row })
 const lesson = {
   conversions,
+  maxUsesPerTool,
   name: taskName,
   examples: z
     .array(lessonExample)
