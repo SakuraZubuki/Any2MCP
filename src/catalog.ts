@@ -20,6 +20,8 @@ export interface Policy {
   allowPeerTool?: string[]
   allowPython?: string[]
   allowFunction?: string[]
+  allowJsdoc?: string[]
+  allowExport?: string[]
   allowImages?: string[]
   allowReader?: string[]
   allowWasm?: string[]
@@ -48,6 +50,8 @@ export function access(tool: Capability) {
       return { flag: '--allow-lsp', value: spec.language } as const
     case 'peer':
       return { flag: '--allow-peer-tool', value: tool.name } as const
+    case 'jsdoc':
+      return { flag: '--allow-export', value: spec.method } as const
     case 'python':
       return {
         flag: '--allow-function',
@@ -115,6 +119,7 @@ export function authorizedTools(
   peers: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   images: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
   python: ReadonlyMap<string, PythonSource> = new Map(),
+  jsdoc: ReadonlyMap<string, { sourceDigest: string }> = new Map(),
 ) {
   const origins = new Set(policy.allowOrigin.map((v) => localOrigin.parse(v)))
   const writes = new Set(policy.allowWrite.map((v) => identifier.parse(v)))
@@ -139,6 +144,12 @@ export function authorizedTools(
             t.contract.provider === 'peer' &&
             policy.allowPeerTool?.includes(grant.value) &&
             peers.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
+          )
+        case '--allow-export':
+          return (
+            t.contract.provider === 'jsdoc' &&
+            policy.allowExport?.includes(grant.value) &&
+            jsdoc.get(t.contract.sourceDigest)?.sourceDigest === t.contract.sourceDigest
           )
         case '--allow-function': {
           if (t.contract.provider !== 'python' || !policy.allowFunction?.includes(grant.value))
@@ -218,6 +229,7 @@ export function catalog(tools: Capability[], query = '') {
         ...(grant.flag === '--allow-images'
           ? grant.readers.flatMap((r) => ['--allow-reader', r])
           : []),
+        ...(grant.flag === '--allow-export' ? ['--allow-jsdoc', 'REVIEWED_JS_FILE'] : []),
         ...(grant.flag === '--allow-function' ? ['--allow-python', grant.source] : []),
         grant.flag,
         ...('value' in grant ? [grant.value] : []),
@@ -237,6 +249,7 @@ export function catalog(tools: Capability[], query = '') {
         fingerprint: t.evidence.fingerprint,
         ...(c.provider === 'native' ||
         c.provider === 'dataset' ||
+        c.provider === 'jsdoc' ||
         c.provider === 'python' ||
         c.provider === 'raster' ||
         c.provider === 'wasm' ||

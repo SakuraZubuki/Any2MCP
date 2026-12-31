@@ -206,6 +206,17 @@ function details(tool: Capability | undefined): Detail {
       d['binary.version'] = c.version
       d['evidence.demonstrations'] = c.samples + c.heldOut
       break
+    case 'jsdoc':
+      d['binary.version'] = c.version
+      d['binary.bridgeDigest'] = c.engineDigest
+      d['binary.operation'] = c.method
+      d['target.snapshotDigest'] = c.sourceDigest
+      d['target.parametersDigest'] = digest(c.types)
+      d['check.result'] = c.result
+      d['evidence.examplesDigest'] = c.group
+      d['check.witnessDigest'] = c.checksDigest
+      d['evidence.demonstrations'] = c.training + c.heldOut
+      break
     case 'python':
       d['binary.programDigest'] = c.programDigest
       d['binary.version'] = c.version

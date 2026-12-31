@@ -277,6 +277,70 @@ try {
       await consumer.close()
     }
   }
+  const jsdocEvidence = await (async () => {
+    const lib = join(root, 'node_modules/inflection/lib/inflection.js')
+    const docs = request(
+      'compare-jsdoc',
+      lib,
+      '--reference',
+      join(root, 'node_modules/inflection/README.md'),
+    )
+    assert.deepEqual(
+      docs.conflicts.map((c) => [c.sourceLine, c.referenceLine]),
+      [
+        [609, 76],
+        [650, 140],
+      ],
+    )
+    const preview = request('inspect-jsdoc', lib)
+    assert.equal(docs.sourceDigest, preview.sourceDigest)
+    const samples = [
+      ['pluralize', ['child'], 'children'],
+      ['inflect', ['chairs', 1], 'chair'],
+    ]
+    const tasks = samples.map(([method, args, expected]) => ({
+      name: 'js_' + method,
+      group: preview.groups.find((g) => g.method === method && g.types.length === args.length).id,
+      checks: [{ args, expected }],
+    }))
+    await writeFile(join(temp, 'js.json'), JSON.stringify({ version: 1, tools: tasks }))
+    const allow = ['--allow-export', 'pluralize', '--allow-export', 'inflect']
+    const seen = request(
+      'learn-jsdoc',
+      lib,
+      '--plan',
+      'js.json',
+      '--tools',
+      'js',
+      '--pin',
+      preview.sourceDigest,
+      '--confirm-jsdoc',
+      ...allow,
+    )
+    assert.equal(seen.verified, 2)
+    const jsConfig = request('config', '--tools', 'js', '--allow-jsdoc', lib, ...allow).mcpServers
+      .any2mcp
+    const jsClient = new Client({ name: 'installed-documentation', version: pkg.version })
+    try {
+      await jsClient.connect(new StdioClientTransport({ ...jsConfig, cwd: tmpdir() }))
+      assert.deepEqual((await jsClient.listTools()).tools.map((t) => t.name).sort(), [
+        'js_inflect',
+        'js_pluralize',
+      ])
+      for (const [name, args, result] of [
+        ['js_inflect', { arg1: 'octopus', arg2: '2' }, 'octopuses'],
+        ['js_pluralize', { arg1: 'octopus' }, 'octopuses'],
+        ['js_pluralize', { arg1: 'category' }, 'categories'],
+        ['js_inflect', { arg1: 'box', arg2: '3' }, 'boxes'],
+      ]) {
+        const response = await jsClient.callTool({ name, arguments: args })
+        assert.deepEqual(response.structuredContent, { result })
+      }
+    } finally {
+      await jsClient.close()
+    }
+    return { documentationConflicts: docs.conflicts.length, jsdocVerified: seen.verified }
+  })()
   let wizardChecked = false
   if (process.env.ANY2MCP_WIZARD_TEST === '1') {
     const print = await printWizard()
@@ -388,7 +452,11 @@ try {
     ...flags,
   ).mcpServers.any2mcp_studio
   const installedReadme = await readFile(join(installed, 'README.md'), 'utf8')
-  const lesson = JSON.parse(installedReadme.split('```json\n')[1].split('\n```')[0])
+  const lessons = [...installedReadme.matchAll(/^```json\n([\s\S]*?)\n```$/gm)]
+    .map(([, json]) => JSON.parse(json))
+    .filter((example) => example.name === 'distinct_records')
+  assert.equal(lessons.length, 1, 'expected one distinct_records lesson in the installed README')
+  const [lesson] = lessons
   const desk = request(
     'teacher-config',
     '--workspace',
@@ -830,6 +898,7 @@ try {
         imageChecked,
         pythonChecked,
         wizardChecked,
+        ...jsdocEvidence,
         pagedJson: true,
         openApiProjection: true,
         verifiedTools: kit.total,

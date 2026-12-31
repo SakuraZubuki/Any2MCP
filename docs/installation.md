@@ -42,6 +42,33 @@ CLI=./node_modules/.bin/any2mcp
 
 网页功能需要 Chrome 或已安装的 Playwright Chromium。仅接入自己拥有或明确获准操作的本机测试应用。使用 `teach`、`teach-flow` 与 `teach-journey` 做示范会执行真实动作。跨页教学需要 2 到 6 组样例，预览参数进入 URL，每组最多实际提交一次。对网页写入应使用独立的 `--allow-write` 授权，可通过 `--write-journal` 记录重试编号。不确定是否已经写入时，应先到目标应用独立核对。
 
+## 从程序文档示例批量生成工具
+
+`inspect-jsdoc` 读取单个自包含 CommonJS 文件的 `@example`，静态列出可复验的调用组和行号。`compare-jsdoc` 还可对照一份 Markdown 文件，单独报告相同参数的答案冲突。示例值默认省略，仅在已确认材料可以显示时添加 `--show-examples`。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" inspect-jsdoc ./library.cjs
+"$CLI" compare-jsdoc ./library.cjs --reference ./README.md
+```
+
+只对已审阅、完全可信、无副作用的本机程序使用学习命令。确认后会运行整个文件的初始化代码，并调用选中的导出。Worker 和 VM 上下文不能安全运行不受信任的代码。仅支持无需导入、同步返回单个字符串、数字或布尔值的运算。不要把未审查的下载文件作为输入。
+
+为每个选中的组添加 1 至 3 个独立验收值。假设报告中 `pluralize` 组已有两条以上示例且不含 `child`，将下面的 `group` 换成该组 `id`，保存为 `review.json`。`PIN` 取已审阅文件的 `sourceDigest`。
+
+```json
+{"version":1,"tools":[{"name":"children_label","group":"REVIEWED_GROUP_ID","checks":[{"args":["child"],"expected":"children"}]}]}
+```
+
+```sh
+"$CLI" learn-jsdoc ./library.cjs --plan review.json --pin "$PIN" --confirm-jsdoc \
+  --allow-export pluralize --tools .any2mcp/names
+"$CLI" call children_label '{"arg1":"category"}' --tools .any2mcp/names \
+  --allow-jsdoc ./library.cjs --allow-export pluralize --only children_label
+```
+
+验收计划中的参数和答案类型与源码保持一致。生成后的 MCP 按 `arg1` 至 `arg3` 的顺序接收字符串，在受控运行器中还原类型。输出为 `result` 字符串。来源文件变化时要重新检查版本。CLI 包不包含 Lodash 和 inflection，私有源码通过开发依赖提供这两份可复现实验。
+
 ## 从多步本机网页生成工具
 
 `learn-wizard` 从合成输入和预期结果学习 2 至 4 次点击。只在自己审阅过的、无登录、无副作用的单文件本机 HTML 上试用。学习会尝试页面上的多个按钮。初始 GET 必须是只读的，JavaScript 需内联。每次点击切换到下一组有标签的输入框、单选下拉框和普通按钮。终屏仅显示 `output` 或 `role="status"` 结果。详情随私有源码提供，见 `docs/wizard.md`。

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inputDomain } from '../dist/generate/domains.js'
+import { inputDomain, outputDomain } from '../dist/generate/domains.js'
 import { compareShortest, infer } from '../dist/generate/infer.js'
 
 // The client double deliberately has a permissive string schema. The local
@@ -177,4 +177,47 @@ test('multi-parameter domains prune edges before a wide table can exhaust the pr
   assert.ok(calls.length > 0 && calls.every((r) => Object.values(r).every((s) => /^\d+$/.test(s))))
   assert.ok(stats.proposals < 50 && stats.prunedEdges >= 54)
   assert.equal(stats.calls, calls.length + 2)
+})
+
+test('output pruning uses observed values only and leaves unobserved boolean handoffs intact', async () => {
+  const flag = {
+    provider: 'jsdoc',
+    inputs: [{ name: 'value' }],
+    types: ['string'],
+    result: 'boolean',
+  }
+  assert.equal(outputDomain(flag)('false'), true)
+  assert.equal(outputDomain(flag)('False'), false)
+  const make = () => {
+    const f = fixture([
+      ['flag', 'jsdoc', (s) => String(s === 'A')],
+      ['word', 'dataset', (s) => ({ true: 'on', false: 'off' })[s] ?? null],
+    ])
+    f.tools[0].contract = flag
+    f.task.training = [pair('A', 'on'), pair('B', 'off')]
+    f.task.maxSteps = 2
+    f.task.maxCalls = 16
+    return f
+  }
+  const f = make()
+  assert.deepEqual(
+    (await infer(f.client, f.task, f.tools)).workflow.steps.map((s) => s.tool),
+    ['flag', 'word'],
+  )
+  const g = make()
+  g.task.maxUsesPerTool = 2
+  g.task.training.forEach((row, i) => (row.via = [i ? 'false' : 'true']))
+  const { workflow, stats } = await infer(g.client, g.task, g.tools)
+  assert.deepEqual(
+    workflow.steps.map((s) => s.tool),
+    ['flag', 'word'],
+  )
+  assert.ok(stats.prunedByOutput > 0)
+  assert.deepEqual(
+    g.calls.filter(([name]) => name === 'flag'),
+    [
+      ['flag', 'A'],
+      ['flag', 'B'],
+    ],
+  )
 })

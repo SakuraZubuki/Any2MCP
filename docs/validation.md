@@ -1,5 +1,32 @@
 # 验证记录
 
+## v0.24.0
+
+macOS arm64、Node.js 20.20.2 和 Chrome。最终全量测试 596 项通过，失败、取消、跳过均为 0。包括 [JSDoc 提取](../test/jsdoc-parse.test.mjs)、[文档对照](../test/jsdoc-reference.test.mjs)、[执行和批量网关](../test/jsdoc.test.mjs)与[可观察的输出约束](../test/domains.test.mjs)。独立安装包复验还运行了多步网页、Python 和图片测试。运行下列命令前确认本机软件和示例程序可信，完整测试需具备对应的桌面软件与系统工具。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 ANY2MCP_ODS_REFERENCE=1 \
+  ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 ANY2MCP_EDITOR_CHAIN_TEST=1 \
+  node --test --test-concurrency=2 test/*.test.mjs
+ANY2MCP_WIZARD_TEST=1 ANY2MCP_PYTHON_TEST=1 ANY2MCP_RASTER_TEST=1 npm run test:package
+node examples/jsdoc/demo.mjs --out .any2mcp/docs
+node examples/jsdoc-desk/window.mjs --out .any2mcp/naming --check
+node examples/jsdoc/labels.mjs --out .any2mcp/packing
+```
+
+| 场景 | 实测结果 |
+| --- | --- |
+| [提取与核对](jsdoc-reference.md) | Inflection 3.0.2 的源码与 README 分别解析出 32 和 35 条。28 对答案一致，2 对冲突，另外 7 条只存在于一边。静态对照不加载模块。 |
+| [批量学习](jsdoc-demo.md) | Lodash 4.18.1 与 Inflection 3.0.2 合计解析 163 条，83 条进入本次训练，涉及 31 个方法、32 个签名。逐项从独立客户端调用。两库组合通过 2 组新输入和 9 个拒绝检查，恢复原文件后 `refresh` 通过。 |
+| [命名窗口](jsdoc-desk.md) | 核对三个原始行号和一条留出。错误答案、重复样例、错误摘要、多余字段、无效输入均拒绝。窗口内两次实调，重启服务再核对两次。 |
+| [装箱标签](../examples/jsdoc/labels.mjs) | CSV 与两个库共四个候选，9 次调用选出三步，只授权两个导出函数。验收后调用三组新输入，覆盖服务重启。未知货号、非规范数字和数据文件变化均被拒绝。 |
+| [完整目录](library.md) | 13 类来源、222 个独立配置全部实调。界面检查 222 份参数预览及每类一次实调。从完整目录学习运费，465 次调用找出三步，12 个新包裹均正确。 |
+
+验证期间曾遇到三处问题。首次测试有一条双菜单用例在 30 秒时取消，原文件的 6 个用例单独复测全部通过。安装测试原先固定读取 README 第一段 JSON，增加学习计划后取错示例，已改为按任务名查找并验证唯一性。首次生成工具库后，运行时看到的 LibreOffice 启动器与应用信息合并摘要发生变化，版本号相同。原配置调用 `calc_abs` 失败。重新从当前安装生成整个目录后逐项验证通过，未放宽任何摘要检查。
+
 ## v0.23.0
 
 macOS arm64、Node.js 20.20.2、Chrome。原有 562 个测试通过，新增[控件](../test/wizard-dom.test.mjs)和[多步学习](../test/wizard.test.mjs)各 7 个测试，合计 576 个不同测试。独立的 52 个专项复测包含新增的 14 个测试和相关旧用例，均无失败和跳过。安装包在新目录安装后，用生成的配置在不同工作目录启动真实 MCP 客户端。

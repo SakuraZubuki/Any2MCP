@@ -6,6 +6,14 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 软件自带示例能提供多少证据
+
+[JSDoc 的 `@example`](https://jsdoc.app/tags-example)允许在同一条注释里写多个用法，也允许带说明文字。它没有要求示例必须可运行或提供标准答案。本项目用 [Acorn 的注释和行号接口](https://github.com/acornjs/acorn/blob/master/acorn/README.md)定位材料，保留能读出字面参数和预期结果的子集。遇到需要外部状态、变量或多行准备的例子，就记录缺口。
+
+[Lodash 的 kebabCase](https://lodash.com/docs/#kebabCase)示范不同拼法如何得到同一个名称。[Inflection 的 pluralize](https://github.com/dreamerslab/node.inflection#pluralizestr-plural)示范单词复数和可选覆盖参数。对两份固定安装文件实际核对后，我们把同名方法的不同参数签名分别处理，并要求独立验收。[源码和 README 在两处给出不同答案](jsdoc-reference.md)，因此报告分列材料来源、行号和各自结论，验证时再单独记录程序行为。
+
+[Node.js VM 文档](https://nodejs.org/docs/latest-v20.x/api/vm.html)明确警告不可用它执行不受信任的代码。[Worker 的运行限制](https://nodejs.org/docs/latest-v20.x/api/worker_threads.html)覆盖部分 JavaScript 引擎资源，不能约束所有外部内存。因而[执行器](../src/jsdoc/worker.ts)仅用于经过审阅的可信程序。上下文重建、时间限制和重复试验用来发现状态依赖或执行异常。
+
 ### 从可见操作检验多步假设
 
 [Playwright 的操作条件](https://playwright.dev/docs/actionability)包括可见性、接收事件以及元素边框是否稳定。页面上按钮已经能点，并不代表计算已完成。因而在[多步学习](wizard.md)中，我们另行检查布局变化、字段回读、结果文字是否稳定以及是否符合样例。选择 [HTML output](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/output) 作为候选区域，符合该元素展示计算结果的用途。一个页面有多个结果时，仍需示范确定要返回哪一项。

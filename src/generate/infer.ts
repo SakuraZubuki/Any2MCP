@@ -7,7 +7,7 @@ import { checkValues, compatible, shape, type Scalar, type Shape } from '../work
 import type { Training } from './project.js'
 import { matchesDirection, unitQuestions } from './conversions.js'
 import { invocationId, producer, structuralKey } from './occurrences.js'
-import { inputDomain } from './domains.js'
+import { inputDomain, outputDomain } from './domains.js'
 
 type Bindings = NonNullable<Training['bindings']>
 type Graph = z.infer<typeof workflowDefinition>
@@ -24,6 +24,7 @@ type Operation = {
   inputs: Shape
   outputs: Shape
   domain: ReturnType<typeof inputDomain>
+  emits: ReturnType<typeof outputDomain>
   from?: string[]
 }
 
@@ -153,6 +154,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
       inputs: shape(tool.inputSchema, t.name),
       outputs: shape(tool.outputSchema, t.name),
       domain: inputDomain(t.contract),
+      emits: outputDomain(t.contract),
       from: sources.find((s) => s.name === t.name)?.from,
     }
   })
@@ -191,6 +193,7 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
     ...(required.size ? { constrainedSteps: [...required.keys()].sort() } : {}),
     prunedByInput: 0,
     prunedEdges: 0,
+    prunedByOutput: 0,
     calls: 0,
     cacheHits: 0,
     proposals: 0,
@@ -314,6 +317,20 @@ async function search(client: WorkflowPeer, p: Training, tools: Capability[], en
       for (const op of ops) {
         if ((needed && !needed.has(op.name)) || (allowed && !allowed.has(op.name))) continue
         if (state.steps.filter((s) => s.tool === op.name).length >= uses) continue
+        // A traced step must emit the observed value. The last traced
+        // operation must supply at least one public output in each row.
+        // Never apply this to an unobserved intermediate or a held-out row.
+        const emits = op.emits
+        if (
+          emits &&
+          links &&
+          (depth <= links
+            ? traced.some((row) => !emits(row.via![depth - 1]!))
+            : depth === limit && p.training.some((row) => !Object.values(row.output).some(emits)))
+        ) {
+          stats.prunedByOutput++
+          continue
+        }
         const id = invocationId(op.name, state.steps.length, uses)
         for (const args of assignments(op, state.columns, state.steps, stats, policy)) {
           tick()

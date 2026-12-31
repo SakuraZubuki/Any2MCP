@@ -12,6 +12,8 @@ import { runUnits, describeUnits } from './units/index.js'
 import { runIcu, describeIcu } from './icu/index.js'
 import { runLsp, describeLsp } from './lsp/index.js'
 import { runPeer, describePeer, type PeerSource } from './peer/index.js'
+import { runJsdoc } from './jsdoc/index.js'
+import type { JsdocSource } from './jsdoc/engine.js'
 import { runPython, describePython, type PythonSource } from './python/index.js'
 import { runRaster, describeRaster } from './raster/index.js'
 import type { Collection } from './raster/collection.js'
@@ -60,6 +62,7 @@ function bind(
   peers: ReadonlyMap<string, PeerSource>,
   images: ReadonlyMap<string, Collection>,
   python: ReadonlyMap<string, PythonSource>,
+  jsdoc: ReadonlyMap<string, JsdocSource>,
 ) {
   const spec = tool.contract
   switch (spec.provider) {
@@ -106,6 +109,13 @@ function bind(
         outputSchema: strings(spec.outputs),
         execute: (input: Arguments) => runRpc(tool.origin + tool.path, spec, input),
         failure: 'RPC_FAILED: check the approved method, endpoint and result contract.',
+      }
+    case 'jsdoc':
+      return {
+        description: `Run reviewed ${spec.method}(${spec.types.join(', ')}) returning ${spec.result}. Verified ${spec.training} documented calls and ${spec.heldOut} independent checks.`,
+        outputSchema: strings(spec.outputs),
+        execute: (input: Arguments) => runJsdoc(spec, input, jsdoc),
+        failure: 'JSDOC_FAILED: check the approved module version and argument types.',
       }
     case 'python':
       return {
@@ -309,6 +319,7 @@ export function createServer(
   peers: ReadonlyMap<string, PeerSource> = new Map(),
   images: ReadonlyMap<string, Collection> = new Map(),
   python: ReadonlyMap<string, PythonSource> = new Map(),
+  jsdoc: ReadonlyMap<string, JsdocSource> = new Map(),
 ) {
   const server = new McpServer({ name: 'any2mcp', version: VERSION })
   const enabled = authorizedTools(
@@ -321,6 +332,7 @@ export function createServer(
     peers,
     images,
     python,
+    jsdoc,
   )
   const revision = catalogPin(enabled, policy.writeJournal)
   checkPin(policy.pin, revision)
@@ -343,6 +355,7 @@ export function createServer(
       peers,
       images,
       python,
+      jsdoc,
     )
     const journal = read ? undefined : policy.writeJournal
     if (
@@ -431,7 +444,8 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     return teamRuntime(directory, policy, policy.team, undefined, observer)
   if (policy.readback?.length && policy.workflow?.length)
     throw new Error('Choose either --readback or --workflow for the exposed tools.')
-  const { filters, native, datasets, wasm, peers, images, python } = await resolveGrants(policy)
+  const { filters, native, datasets, wasm, peers, images, python, jsdoc } =
+    await resolveGrants(policy)
   const internal = createServer(
     await loadTools(directory),
     policy.workflow?.length ? { ...policy, pin: undefined } : policy,
@@ -442,6 +456,7 @@ export async function runtimeFor(directory: string, policy: Policy, observer?: S
     peers,
     images,
     python,
+    jsdoc,
   )
   if (policy.readback?.length) return createReadbackRuntime(internal, policy.readback)
   return policy.workflow?.length

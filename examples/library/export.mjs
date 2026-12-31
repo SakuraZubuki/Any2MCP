@@ -8,7 +8,7 @@ export async function exportProfiles({ root, run, flags, read, decision, results
   const { total, records, providers, pin } = await read('profiles/index.json')
   assert.equal(total, status.total)
   assert.equal(pin, (await read('catalog.json')).pin)
-  const trials = await verifyProfiles(records, read)
+  const trials = await verifyProfiles(records, read, root)
   await writeFile(join(root, 'trials.json'), JSON.stringify(trials, null, 2) + '\n', {
     flag: 'wx',
     mode: 0o600,

@@ -13,6 +13,7 @@ import { resolveGrants } from '../../dist/grants.js'
 import { trialCatalog, trialWindow } from './app.mjs'
 import { demoPacks } from '../studio/permissions.mjs'
 import { readers } from '../raster/task.mjs'
+import { jsdocEntries } from '../jsdoc/kit.mjs'
 import { example, pythonModule } from '../library/validate.mjs'
 import { pythonNames, pythonModules } from '../library/python.mjs'
 
@@ -49,6 +50,15 @@ export async function openLibrary(directory, policy, options = {}, action) {
         : policy.allowFunction?.length || policy.allowPython?.length
     )
       throw new Error('TRIAL_PYTHON_SCOPE')
+    if (
+      t.contract.provider === 'jsdoc'
+        ? policy.allowJsdoc?.length !== 1 ||
+          policy.allowExport?.length !== 1 ||
+          policy.allowExport[0] !== t.contract.method ||
+          grants.jsdocPaths.get(t.contract.sourceDigest) !== policy.allowJsdoc[0]
+        : policy.allowJsdoc?.length || policy.allowExport?.length
+    )
+      throw new Error('TRIAL_JSDOC_SCOPE')
     scopes.set(t.name, { policy, listing: { tools: [entry] } })
     groups[t.name] = t.contract.provider
   }
@@ -63,6 +73,7 @@ export async function openLibrary(directory, policy, options = {}, action) {
 // Only built-in example permissions and the bundled delivery plugin.
 // The on-disk catalog cannot add origins, executable files or write access.
 export function demoPolicy(root, pin, opts) {
+  const entries = opts.withJsdoc ? jsdocEntries(resolve(root)) : []
   return {
     pin,
     allowOrigin: [],
@@ -71,6 +82,8 @@ export function demoPolicy(root, pin, opts) {
     allowHelp: ['jq', 'python_json'],
     allowPandoc: true,
     allowIcu: true,
+    allowJsdoc: [...new Set(entries.map((e) => e.file))],
+    allowExport: [...new Set(entries.map((e) => e.method))],
     allowPython: opts.withPython ? [...pythonModules] : [],
     allowFunction: opts.withPython ? [...pythonNames] : [],
     allowOffice: !!opts.withOffice,
@@ -92,6 +105,17 @@ export async function demoLibrary(root, pin, opts = {}, action) {
   )
   const examples = {}
   for (const { name, contract } of await loadTools(directory)) {
+    if (contract.provider === 'jsdoc') {
+      const entry = jsdocEntries(root).find((e) => e.name === name)
+      if (
+        !entry ||
+        contract.method !== entry.method ||
+        contract.sourceDigest !== entry.sourceDigest ||
+        JSON.stringify(contract.types) !== JSON.stringify(entry.check.args.map((v) => typeof v)) ||
+        contract.result !== typeof entry.check.expected
+      )
+        throw new Error('TRIAL_JSDOC_SCOPE')
+    }
     if (contract.provider === 'python' && contract.source !== pythonModule(name))
       throw new Error('TRIAL_PYTHON_SCOPE')
     examples[name] = example({ name, provider: contract.provider })[0]
@@ -114,6 +138,7 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
     .description('Try a reviewed examples/library catalog in a local browser.')
     .requiredOption('--library <path>')
     .requiredOption('--pin <digest>')
+    .option('--with-jsdoc')
     .option('--with-python')
     .option('--with-images')
     .option('--with-office')

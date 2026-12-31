@@ -5,6 +5,7 @@ import { Command } from 'commander'
 import { testGrants } from '../studio/permissions.mjs'
 import { commands, consume, lesson, records, using, verifyPlugin } from '../walkthrough/support.mjs'
 import { exportProfiles } from './export.mjs'
+import { includeJsdoc, jsdocCount } from '../jsdoc/kit.mjs'
 import { includePython, pythonNames } from './python.mjs'
 import { includeImages } from './images.mjs'
 import { measure } from './measure.mjs'
@@ -12,6 +13,10 @@ import { measure } from './measure.mjs'
 const opts = new Command()
   .description(
     'Exercise local software and generate a scoped business tool from a large reviewed catalog.',
+  )
+  .option(
+    '--with-jsdoc',
+    'verify selected JSDoc examples in the reviewed lodash and inflection sources',
   )
   .option('--with-python', 'learn a reviewed set of functions in four Python standard modules')
   .option('--live', 'open a searchable local client after verification')
@@ -66,8 +71,13 @@ await run(
   'tools',
 )
 const expected =
-  kit.total + 3 + (opts.withImages ? 2 : 0) + (opts.withPython ? pythonNames.length : 0)
+  kit.total +
+  3 +
+  (opts.withImages ? 2 : 0) +
+  (opts.withPython ? pythonNames.length : 0) +
+  (opts.withJsdoc ? jsdocCount : 0)
 const flags = [
+  ...(opts.withJsdoc ? await includeJsdoc(root, run, save) : []),
   ...(opts.withPython ? await includePython(root, run, save) : []),
   ...(opts.withImages ? await includeImages(root, run, save) : []),
   ...testGrants(opts.withOffice),
@@ -136,7 +146,7 @@ await save('decision.json', decision)
 const published = await read('tasks/' + decision.config)
 assert.ok(
   !published.mcpServers.any2mcp.args.some((s) =>
-    ['--allow-function', '--allow-python'].includes(s),
+    ['--allow-function', '--allow-python', '--allow-jsdoc', '--allow-export'].includes(s),
   ),
 )
 const results = await consume(published)

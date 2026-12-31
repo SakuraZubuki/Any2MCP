@@ -23,6 +23,8 @@
 npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
 ```
 
+用 [JavaScript 示例](jsdoc-demo.md)扩充目录时，创建和打开都加 `--with-jsdoc`。试试 `js_pluralize`，将 `arg1` 改为 `child`，应返回 `children`。每次调用只把一个已批准的源文件、一个导出名和一个工具名交给服务。与下列其他选项合用可查看[完整目录](library.md)。
+
 使用[Python 标准库操作](python-library.md)时，在创建与打开目录两次命令中都加 `--with-python`。在 `py_monthrange` 中用 `2000` 年、`2` 月检查 `days` 为 `29`，改为 `2100` 年后应为 `28`。
 
 如需同时使用[图片工具](library.md#在-170-项操作中加入图片工具)，在生成和重新打开时分别加 `--with-images`。本机扩展目录中选择 `measure`，输入 `label5`，得到 320、146 与 46720。选择 `read_mark`，输入 `label7`，得到 `8927`。

@@ -21,6 +21,7 @@ import { discoverCalc } from './calc/index.js'
 import { discoverUnits } from './units/index.js'
 import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
+import { inspectJsdoc, prepareJsdoc } from './jsdoc/index.js'
 import { planKit } from './python/kit.js'
 import { previewPython, preparePython, reviewedSource } from './python/index.js'
 import { snapshot as imageCollection } from './raster/collection.js'
@@ -147,6 +148,13 @@ const runtime = (name: string) =>
       [],
     )
     .option('--allow-reader <name>', 'approve one native image reader (repeatable)', add, [])
+    .option(
+      '--allow-jsdoc <file>',
+      'approve a reviewed single-file CommonJS library (repeatable)',
+      add,
+      [],
+    )
+    .option('--allow-export <method>', 'allow a reviewed JS export (repeatable)', add, [])
     .option('--allow-wasm <file>', 'approve one reviewed pure numeric module (repeatable)', add, [])
     .option('--allow-dataset <file>', 'grant one reviewed data snapshot (repeatable)', add, [])
     .option('--allow-native <file>', 'approve this reviewed Swift test panel (repeatable)', add, [])
@@ -368,6 +376,38 @@ program
   .action(async (file, o) => {
     const kit = await planKit(await reviewedExamples(file), o.allowPython)
     console.log(JSON.stringify(await kit.install(o.out, o.expectPlan), null, 2))
+  })
+program
+  .command('compare-jsdoc <file>')
+  .description('Compare literal examples in JSDoc and Markdown without running either file.')
+  .requiredOption('--reference <file>', 'one approved Markdown document')
+  .option('--show-examples', 'include the literal inputs and answers')
+  .action(async (file, o) => {
+    const { compareJsdoc } = await import('./jsdoc/reference.js')
+    console.log(JSON.stringify(await compareJsdoc(file, o.reference, o.showExamples), null, 2))
+  })
+program
+  .command('inspect-jsdoc <file>')
+  .description('Statically group literal JSDoc examples. Does not execute module code.')
+  .option('--show-examples', 'include raw approved literal arguments and expected results')
+  .action(async (file, o) =>
+    console.log(JSON.stringify(await inspectJsdoc(file, o.showExamples), null, 2)),
+  )
+cmd('learn-jsdoc <file>')
+  .description('Check named exports against their own documentation and independent tests.')
+  .requiredOption('--plan <file>')
+  .requiredOption('--pin <digest>', 'exact reviewed source digest')
+  .requiredOption('--confirm-jsdoc', 'run a trusted pure CommonJS module')
+  .option('--allow-export <method>', 'allow exactly the reviewed exports (repeatable)', add, [])
+  .action(async (file, o) => {
+    const batch = await prepareJsdoc(file, o.pin, o.allowExport, await reviewedExamples(o.plan))
+    for (const name of batch.names) await ensureVacant(o.tools, name)
+    const { declarations, report } = await batch.learn()
+    const files = await install(
+      o.tools,
+      declarations.map((t) => learned(t)),
+    )
+    console.log(JSON.stringify({ ...report, files }, null, 2))
   })
 program
   .command('inspect-python <module>')

@@ -1,3 +1,4 @@
+import { loadJsdocSources } from './jsdoc/engine.js'
 import { loadPythonSources } from './python/index.js'
 import { loadCollections } from './raster/collection.js'
 import { loadPeerSources } from './peer/index.js'
@@ -16,6 +17,8 @@ export async function resolveGrants(policy: Policy) {
   const filters = await bindings(profiles)
   const native = await loadNativeSources(policy.allowNative ?? [])
   const datasets = await loadDatasets(policy.allowDataset ?? [])
+  const jsdoc = await loadJsdocSources(policy.allowJsdoc)
+  const jsdocPaths = new Map([...jsdoc].map(([id, v]) => [id, v.file]))
   const python = await loadPythonSources(policy.allowPython ?? [])
   const pythonPaths = new Map([...python].map(([id, v]) => [id, v.file]))
   const images = await loadCollections(policy.allowImages ?? [])
@@ -38,6 +41,7 @@ export async function resolveGrants(policy: Policy) {
       peers,
       images,
       python,
+      jsdoc,
     )
   const scope = (tools: Capability[]) =>
     restrict(
@@ -50,6 +54,7 @@ export async function resolveGrants(policy: Policy) {
       peerPaths,
       imagePaths,
       pythonPaths,
+      jsdocPaths,
     )
   return {
     authorize,
@@ -68,5 +73,7 @@ export async function resolveGrants(policy: Policy) {
     imagePaths,
     python,
     pythonPaths,
+    jsdoc,
+    jsdocPaths,
   }
 }

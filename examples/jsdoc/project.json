@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "collection_slug",
+  "maxSteps": 2,
+  "maxCalls": 24,
+  "sources": [
+    { "kind": "catalog", "name": "js_pluralize" },
+    { "kind": "catalog", "name": "js_kebab_case" }
+  ],
+  "examples": [
+    { "input": { "label": "__SalesCategory__" }, "output": { "slug": "sales-categories" } },
+    { "input": { "label": "Print Job" }, "output": { "slug": "print-jobs" } },
+    { "input": { "label": "PurchaseOrder" }, "output": { "slug": "purchase-orders" } }
+  ]
+}

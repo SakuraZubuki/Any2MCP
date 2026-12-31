@@ -30,6 +30,17 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
+## 让 222 项操作参加同一次学习
+
+```sh
+npm run library -- --out .any2mcp/whole --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc
+npm run try-library -- --library .any2mcp/whole --pin 目录摘要 --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --check
+```
+
+`--with-jsdoc` 加入 [Lodash 与 Inflection](jsdoc-demo.md) 的 32 项操作。运行前请核对这两份自包含程序。演示将已固定摘要的文件复制到本机输出目录，逐批核对文档答案和独立验收，再把每个工具单独交给真实 MCP 客户端。请保留原路径。两条命令使用相同选项，第二条的占位符换成已核对的首条命令的 `pin`。可省略不需要的提供方。
+
+本机的完整目录有 13 类来源、222 项操作。两条训练记录都带两个交接值。搜索检查了 3002 个方案，因输出类型与已知值不符提前过滤 76 次，实际调用 465 次，上限 512 次。生成的运费任务只保留查货单、查区域和计费，未授予 JavaScript 权限。另测的 12 份新货单全部通过。以下较小目录的实测数字保留各自版本的搜索规则。
+
 ## 从 190 项操作中自动选择
 
 ```sh

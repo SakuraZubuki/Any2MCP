@@ -54,6 +54,7 @@ export function restrict(
   peerFiles = new Map<string, string>(),
   imageFiles = new Map<string, string>(),
   pythonFiles = new Map<string, string>(),
+  jsdocFiles = new Map<string, string>(),
 ): Policy {
   const names = tools.map((t) => t.name)
   const subset: Policy = {
@@ -95,6 +96,14 @@ export function restrict(
         add(subset.allowOrigin, grant.origin)
         add((subset.allowRpc ??= []), grant.value)
         break
+      case '--allow-export': {
+        const file =
+          tool.contract.provider === 'jsdoc' && jsdocFiles.get(tool.contract.sourceDigest)
+        if (!file) throw new Error('TEAM_MISSING_JSDOC')
+        add((subset.allowJsdoc ??= []), file)
+        add((subset.allowExport ??= []), grant.value)
+        break
+      }
       case '--allow-function': {
         const entry =
           tool.contract.provider === 'python' && pythonFiles.get(tool.contract.sourceDigest)
@@ -219,6 +228,7 @@ export function draftTeam(file: string, raw: unknown, authorized: Capability[], 
     const source =
       c.provider === 'native' ||
       c.provider === 'dataset' ||
+      c.provider === 'jsdoc' ||
       c.provider === 'python' ||
       c.provider === 'raster' ||
       c.provider === 'wasm' ||
@@ -278,6 +288,7 @@ export async function assignTeam(
   peerFiles = new Map<string, string>(),
   imageFiles = new Map<string, string>(),
   pythonFiles = new Map<string, string>(),
+  jsdocFiles = new Map<string, string>(),
 ) {
   const raw = proposed ?? (await readFile(file, 'utf8'))
   let data: unknown
@@ -325,6 +336,7 @@ export async function assignTeam(
         peerFiles,
         imageFiles,
         pythonFiles,
+        jsdocFiles,
       ),
     })
   }

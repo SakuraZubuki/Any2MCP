@@ -53,6 +53,8 @@ export function transportOptions(
         '--allow-python',
         file.startsWith('stdlib:') ? file : resolve(file),
       ]),
+      ...(policy.allowJsdoc ?? []).flatMap((file) => ['--allow-jsdoc', resolve(file)]),
+      ...(policy.allowExport ?? []).flatMap((name) => ['--allow-export', name]),
       ...(policy.allowFunction ?? []).flatMap((name) => ['--allow-function', name]),
       ...(policy.allowImages ?? []).flatMap((file) => ['--allow-images', resolve(file)]),
       ...(policy.allowReader ?? []).flatMap((name) => ['--allow-reader', name]),

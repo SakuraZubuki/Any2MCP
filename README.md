@@ -4,7 +4,24 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.23.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.24.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 从软件自带的示例生成工具
+
+用两份真实的 JavaScript 库试一次。从文档注释找出函数、参数和答案，核对原始行号，再用独立样例验证实际函数。组合后的 `collection_slug` 可以把 `--OrderEntry--` 变成 `order-entries`。给客户端的配置只公开这一个任务。
+
+需要 Node.js 20.19+ 和 npm。窗口还需要 Chrome 或 Playwright Chromium。先审阅所用程序，使用新的输出目录。
+
+```sh
+npm ci --ignore-scripts
+npm run jsdoc -- --out .any2mcp/docs
+npm run jsdoc-desk -- --out .any2mcp/naming
+```
+
+- [批量实验](docs/jsdoc-demo.md)从 Lodash 与 Inflection 的示例中选取 32 组，逐项生成并实调。最后学出“先分词再变复数”的调用顺序。
+- [装箱标签](docs/jsdoc-demo.md#给两个库再接一份-csv)把两个库和一份 CSV 组合起来。它能从示范学到先查数量上下限、再调整数量，最后选择英文单复数。
+- [教学窗口](docs/jsdoc-desk.md)可从六种命名转换中选一个。尝试验收 `Red Bag → red-bag`，再换 `Spring Festival` 试用。
+- [命令行](docs/jsdoc.md)支持自己的单文件模块。先用[文档对照](docs/jsdoc-reference.md)查冲突。静态检查不加载目标程序，学习和调用会运行整个模块，只能使用已审核、可信、无副作用的程序。
 
 ## 从答案学会操作多步网页
 
@@ -104,7 +121,7 @@ npm run labels -- --out .any2mcp/first
 
 ## 试用整套工具库
 
-这台测试机同时启用图片和 Python 等选项后有 **12 类来源、190 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
+这台测试机同时启用图片、Python 和 JavaScript 等选项后有 **13 类来源、222 项可调用操作**，包括命令行处理、ICU 文本转换、语言服务、单位换算、办公软件、结构化文件、图像处理和插件。同一个软件可以提供多项操作。[工具库](docs/library.md)可以按中文名称查找，修改参数后实时运行。每次只向执行进程开放一个操作。生成和验证目录需要本机安装相应软件，具体步骤见[试用指南](docs/trial.md)。
 
 ## 从示范学会反复查价，让三种来源互相核对
 
