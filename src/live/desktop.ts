@@ -1,6 +1,8 @@
 import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
 import { learnDesktopTask, learnOperations, type TaskBinding } from './desktop-task.js'
 import { learnDesktopEffects } from './desktop-effects.js'
+import { effectPlanner } from './desktop-effect-suggest.js'
+import { effectSamples } from './desktop-effect-samples.js'
 import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -261,19 +263,110 @@ export function desktopApproval(
   })
 }
 
-type Request = { task: Discovery; approval?: string } | { operations: true; approval?: string }
+type EffectProposal = { menu: string | null; controls: Pick<Candidate, 'name' | 'title'>[] }
+type Request =
+  | { task: Discovery; approval?: string }
+  | { operations: true; approval?: string }
+  | {
+      approval?: never
+      suggest: (
+        view: DesktopView,
+        bundle: string,
+        bridgeDigest: string,
+      ) => Promise<EffectProposal | null>
+    }
+
+// Match the trial requirements locally. Field contents and enabled state
+// must not be part of the model request.
+function effectCandidates(view: DesktopView) {
+  return inspect(view).filter(({ control }) => {
+    if (control.kind === 'press' || control.kind === 'menu') return true
+    const field = locate(view, control)
+    if (!field) return false
+    try {
+      effectSamples(field)
+      return true
+    } catch (error) {
+      if (error instanceof Error && error.message === 'DESKTOP_EFFECT_SCOPE') return false
+      throw error
+    }
+  })
+}
+
+async function previewEffects(source: DesktopSource, planner: ReturnType<typeof effectPlanner>) {
+  // Inspect headings without expanding them. Close the app before asking
+  // which branch to read in a fresh instance of the same verified source.
+  const bridge = await script(!!source.linux)
+  const host = await startApp(source, bridge)
+  let initial: DesktopView
+  try {
+    initial = await settle(host, host.view)
+  } finally {
+    await host.close()
+  }
+  const { menus = [], ...baseline } = initial
+  const menu = await planner.menu(menus, effectCandidates(initial))
+  check(menu == null || menus.includes(menu), 'EFFECT_SCOPE')
+  // With a button-only plan the approved follow-up must also omit menus.
+  const { menus: _, ...plain } = source
+  const scoped = menu == null ? plain : desktopSource.parse({ ...plain, menus: [menu] })
+  return openDesktop(scoped, undefined, undefined, {
+    async suggest({ menus: roots, controls, ...view }, bundle, bridgeDigest) {
+      check(
+        host.bundle === bundle &&
+          hash(bridge) === bridgeDigest &&
+          (menu == null || same(menus, roots)) &&
+          same(baseline, { ...view, controls: controls.filter((c) => c.kind !== 'menu') }),
+        'CHANGED',
+      )
+      if (menu === undefined) return null
+      const chosen = await planner.controls(effectCandidates({ ...view, controls }))
+      if (!chosen) return null
+      return { menu, controls: chosen.map(({ name, title }) => ({ name, title })) }
+    },
+  })
+}
 export type DesktopPreview =
-  { taskProposal: TaskProposal | null } | { operationProposal: OperationProposal | null }
+  | { taskProposal: TaskProposal | null }
+  | { operationProposal: OperationProposal | null }
+  | { effectProposal: EffectProposal | null }
 
 export async function createDesktop(
   target: string,
   o: DesktopOptions & {
+    suggestEffects?: string
+    endpoint?: string
+    model?: string
     approveTask?: string
     readOnly?: boolean
     discoverOperations?: boolean
     approveOperations?: string
   },
 ) {
+  if (o.suggestEffects !== undefined || o.endpoint !== undefined || o.model !== undefined) {
+    check(
+      o.suggestEffects !== undefined &&
+        !o.menus &&
+        !o.menu?.length &&
+        !o.only?.length &&
+        !o.discoverOperations &&
+        o.approveOperations === undefined &&
+        !o.discoverEffects &&
+        !o.learnText &&
+        !o.discoverText &&
+        o.learnTask === undefined &&
+        o.discoverTask === undefined &&
+        o.approveTask === undefined &&
+        o.approveVisible === undefined &&
+        !o.allowTool?.length &&
+        !o.allowControl?.length &&
+        !o.confirmEdit &&
+        !o.confirmTrials,
+      'EFFECT_SCOPE',
+    )
+    const planner = effectPlanner(o.suggestEffects, o.endpoint, o.model)
+    return previewEffects(await getDesktopSource(target, { ...o, menus: true }), planner)
+  }
   if (o.discoverEffects) {
     check(
       !o.readOnly &&
@@ -363,6 +456,10 @@ export async function openDesktop(
     const approval = desktopApproval(source, { bundle, initial, bridgeDigest, candidates })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
+    const effect =
+      request && 'suggest' in request
+        ? await request.suggest(start, bundle, bridgeDigest)
+        : undefined
     const task =
       request && 'task' in request
         ? request.task
@@ -394,9 +491,10 @@ export async function openDesktop(
         )
     }
     const chosen = choose(source, start, candidates)
-    // A transient GTK startup message may persist until the first edit.
-    // For multi-line effect trials start beyond that interval, then check the
-    // entire window again. Never discard status text from the state digest.
+    // Some GTK editors keep the welcome message until the first edit after
+    // a whole-second timer expires. A 1.5s delay still produced two different
+    // status lines for the same input in Geany. Allow two seconds plus a
+    // scheduling margin before editing, preserving full-window comparisons.
     const waitForStatus =
       source.linux &&
       source.discoverEffects &&
@@ -405,7 +503,7 @@ export async function openDesktop(
     const next = async () => {
       await host.close()
       host = await startApp(source, bridge)
-      if (waitForStatus) await pause(1500)
+      if (waitForStatus) await pause(2250)
       const state = await settle(host, host.view)
       check(host.bundle === bundle && digest(state) === initial, 'TRIAL_RESET')
       return state
@@ -580,11 +678,13 @@ export async function openDesktop(
     return {
       source,
       preview:
-        group !== undefined
-          ? { operationProposal: group }
-          : proposal !== undefined
-            ? { taskProposal: proposal }
-            : undefined,
+        effect !== undefined
+          ? { effectProposal: effect }
+          : group !== undefined
+            ? { operationProposal: group }
+            : proposal !== undefined
+              ? { taskProposal: proposal }
+              : undefined,
       identity: { ...identity, trials },
       close,
       tools: [

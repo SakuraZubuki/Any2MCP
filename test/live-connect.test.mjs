@@ -25,6 +25,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
   await mkdir(installed, { recursive: true })
   await symlink(resolve('node_modules/commander'), join(dir, 'node_modules/commander'), 'junction')
   await copyFile(resolve('examples/live/connect.mjs'), join(dir, 'connect.mjs'))
+  await copyFile(resolve('examples/live/ask.mjs'), join(dir, 'ask.mjs'))
   await writeFile(
     join(dir, 'local.mjs'),
     `import { appendFileSync } from 'node:fs'
@@ -37,6 +38,14 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     `const fs = require('node:fs')
     const args = process.argv.slice(2)
     fs.appendFileSync('calls', JSON.stringify(args) + '\\n')
+    if (args[0] === 'live-agent') {
+      if (${!!proposalOptions.failAgent}) process.exit(1)
+      const out = args[args.indexOf('--out') + 1]
+      fs.mkdirSync(out)
+      fs.writeFileSync(require('node:path').join(out, 'session.json'),
+        JSON.stringify({answer:'操作完成', final:{text:'BLUE RIVER'}}))
+      process.exit(0)
+    }
     if (args[0] !== 'live-desktop') process.exit(1)
     const candidates = ['North', 'South'].map(group => ({
       name: 'desktop_press_' + group.toLowerCase(),
@@ -52,7 +61,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
-    const { proposal, published = proposal, windowApproval = '${approval}', extra, effectNames = ['desktop_effect_press_next'] } = ${JSON.stringify(proposalOptions)}
+    const { proposal, published = proposal, windowApproval = '${approval}', extra, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
     const operationMode = args.includes('--discover-operations')
     const approved = operationMode && args.includes('--approve-operations')
     const operations = approved && proposal.kind !== 'editor'
@@ -80,10 +89,11 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     if (operations) actions.push(...operations.map(o=>o.name))
     if (effects) actions.push(...effectNames)
     if (editing && extra) actions.push(extra)
-    console.log(JSON.stringify({pin:'${approval}', edit:editing,
+    console.log(JSON.stringify({pin:'${approval}', edit:editing, actions,
+      ...(!editing && args.includes('--suggest-effects') ? {effectProposal:proposal,...preview} : {}),
       taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
       operationProposal: !editing && operationMode ? proposal : undefined,
-      actions,identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
+      identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
         operations, effects, operationProposal: approved ? published : undefined,
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
@@ -102,14 +112,20 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-    const agent = calls.at(-1)?.[0] === '--agent' ? calls.pop() : []
+    const agent = ['--agent', 'live-agent'].includes(calls.at(-1)?.[0]) ? calls.pop() : []
     for (const args of calls) {
       assert.equal(args[0], 'live-desktop')
       if (target.startsWith('/usr/bin/')) assert.equal(args[1], target)
       assert.deepEqual(args.slice(2, 4), ['--confirm-open', '--out'])
     }
     const published = calls.length > 1 && existsSync(calls[1][4])
-    return { ...result, agent, grants: calls.map((args) => args.slice(5)), published }
+    return {
+      ...result,
+      agent,
+      grants: calls.map((args) => args.slice(5)),
+      published,
+      service: calls[1]?.[4],
+    }
   }
 }
 
@@ -681,6 +697,207 @@ test('connect desktop effects withdraw changed or expanded services before offer
     assert.match(refused.stderr, /已撤下/)
     assert.equal(refused.published, false)
     assert.deepEqual(refused.agent, [])
+  }
+})
+
+const suggestionFlags = [
+  '--suggest-effects',
+  '将短文转为大写',
+  '--endpoint',
+  'http://127.0.0.1:18742',
+  '--model',
+  'local-operator',
+]
+const suggestionItems = (...items) => items.map(({ name, title }) => ({ name, title }))
+const editSuggestion = {
+  menu: 'Edit',
+  controls: suggestionItems(textCandidates[0], textCandidates[2], textCandidates[1]),
+}
+const editPreview = { menus: ['Edit', 'View'], candidates: textCandidates }
+
+test('connect desktop requires one complete local suggestion request before OPEN', async (t) => {
+  const run = await desktopPreview(t)
+  const flags = suggestionFlags
+  for (const invalid of [
+    flags.slice(0, 4),
+    flags.slice(2),
+    [...flags.slice(0, 2), ...flags.slice(4)],
+    ...[1, 3, 5].map((i) => flags.with(i, '  ')),
+    flags.with(3, 'https://example.org'),
+    flags.with(3, 'http://127.0.0.1:1234/v1'),
+    flags.with(3, 'http://127.0.0.1:65536'),
+    ...[
+      '--menu=Edit',
+      '--menus',
+      effectFlag,
+      '--discover-operations',
+      '--learn-text',
+      '--discover-text',
+      '--learn-task=a',
+      '--discover-task=b',
+      '--headless',
+      '--asset=a.js',
+      '--page=b.html',
+    ].map((f) => [...flags, f]),
+  ]) {
+    const rejected = await run('OPEN\nTRIAL\n', invalid)
+    assert.notEqual(rejected.status, 0)
+    assert.deepEqual(rejected.grants, [])
+    assert.doesNotMatch(rejected.stdout, /输入 OPEN/)
+  }
+  const web = await run('OPEN\nTRIAL\n', flags, 'index.html')
+  assert.notEqual(web.status, 0)
+  assert.deepEqual(web.grants, [])
+  const declined = await run('\n', flags)
+  assert.equal(declined.status, 0, declined.stderr)
+  assert.deepEqual(declined.grants, [])
+  const notice = declined.stdout.split('输入 OPEN')[0]
+  assert.match(notice, /local-operator.*127\.0\.0\.1:18742.*将短文转为大写/)
+  assert.match(notice, /可见菜单目录.*至多一个菜单/)
+  assert.match(notice, /目标.*控件标签.*本机模型/)
+})
+
+test('connect desktop suggested effects stay read-only without a match or exact TRIAL', async (t) => {
+  const none = await desktopPreview(t, editPreview, { proposal: null })
+  const noMatch = await none('OPEN\n1 2\nTRIAL\n', suggestionFlags)
+  assert.equal(noMatch.status, 0, noMatch.stderr)
+  assert.deepEqual(noMatch.grants, [suggestionFlags])
+  assert.match(noMatch.stdout, /保留只读服务[\s\S]*可用工具 desktop_read/)
+  assert.doesNotMatch(noMatch.stdout, /输入 TRIAL|编号|--menu|UTF-8/)
+  assert.deepEqual(noMatch.agent, [])
+  const run = await desktopPreview(t, editPreview, { proposal: editSuggestion })
+  for (const answer of ['', 'trial', 'AUTO', '1 2', 'TRIAL 1']) {
+    const declined = await run('OPEN\n' + answer + '\nTRIAL\n', suggestionFlags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [suggestionFlags])
+    assert.match(declined.stdout, /输入 TRIAL[\s\S]*可用工具 desktop_read/)
+    assert.doesNotMatch(declined.stdout, /编号|UTF-8/)
+    assert.deepEqual(declined.agent, [])
+  }
+})
+
+test('connect desktop suggested effects use the same endpoint only for an explicit new task', async (t) => {
+  const buttons = suggestionItems(effectCandidates[2], effectCandidates[0])
+  for (const [target, grant, identity, proposal, action] of [
+    ['Board.app', [], editPreview, editSuggestion, 'desktop_effect_menu_upper'],
+    [
+      '/usr/bin/Board',
+      image,
+      { candidates: effectCandidates },
+      { menu: null, controls: buttons },
+      'desktop_effect_press_next',
+    ],
+  ]) {
+    const run = await desktopPreview(t, identity, { proposal, effectNames: [action] })
+    const flags = [...grant, ...suggestionFlags.with(5, 'my-local-model')]
+    const generated = await run('OPEN\nTRIAL\n\n', flags, target)
+    assert.equal(generated.status, 0, generated.stderr)
+    assert.ok(generated.published)
+    assert.deepEqual(generated.agent, [])
+    const notice = generated.stdout.split('输入任务让本机 AI')[0]
+    assert.match(notice, /继续使用本机模型.*my-local-model.*127\.0\.0\.1:18742/)
+    assert.match(notice, /新任务.*工具说明.*界面数据.*操作结果.*保存在本机/)
+    const result = await run('OPEN\nTRIAL\n试用 Blue River\n', flags, target)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [
+      flags,
+      [
+        ...grant,
+        ...(proposal.menu ? ['--menu=' + proposal.menu] : []),
+        ...edit,
+        ...proposal.controls.flatMap(({ name }) => ['--allow-tool', name]),
+        '--confirm-trials',
+        effectFlag,
+      ],
+    ])
+    const review = result.stdout.split('输入 TRIAL')[0]
+    assert.doesNotMatch(review, /编号|Lowercase|Trim|键入 ID/)
+    for (const { title, name } of proposal.controls)
+      assert.ok(review.includes(JSON.stringify(title) + ' ' + JSON.stringify(name)))
+    assert.match(review, /字段[\s\S]*目标命令[\s\S]*可重复性/)
+    assert.ok(result.stdout.includes('可用工具 desktop_read · ' + action))
+    assert.match(result.stdout, /字符串参数 value.*同一字段[\s\S]*live:\/\/session\/export\/txt/)
+    assert.ok(result.published)
+    assert.deepEqual(result.agent, [
+      'live-agent',
+      result.service,
+      '--endpoint',
+      'http://127.0.0.1:18742',
+      '--model',
+      'my-local-model',
+      '--pin',
+      approval,
+      '--confirm-open',
+      ...grant,
+      '--confirm-edit',
+      '--goal',
+      '试用 Blue River',
+      '--out',
+      resolve(result.service, '../result'),
+      '--trace',
+    ])
+    assert.match(result.stdout, /模型回答.*操作完成[\s\S]*实际回读.*BLUE RIVER/)
+  }
+  const run = await desktopPreview(t, editPreview, { proposal: editSuggestion, failAgent: true })
+  const failed = await run('OPEN\nTRIAL\n试用\n', suggestionFlags)
+  assert.notEqual(failed.status, 0)
+  assert.equal(failed.agent[0], 'live-agent')
+  assert.match(failed.stderr, /LIVE_AGENT_EXIT/)
+  assert.ok(failed.published)
+})
+
+test('connect desktop refuses malformed effect suggestions and expanded services', async (t) => {
+  const [field, select, action] = editSuggestion.controls
+  const [button] = suggestionItems(effectCandidates[0])
+  for (const [proposal, preview, identity] of [
+    [undefined],
+    [editSuggestion, { edit: true }],
+    [editSuggestion, { actions: ['desktop_read', 'desktop_set_text'] }],
+    [editSuggestion, {}, { approval: 'bad' }],
+    [editSuggestion, {}, { menus: ['Edit', 'Edit'] }],
+    [editSuggestion, {}, { candidates: [...textCandidates, textCandidates[0]] }],
+    ...[
+      [field, button],
+      [field, select, button],
+      [field, button, action],
+    ].map((controls) => [
+      { menu: 'Edit', controls },
+      {},
+      { candidates: [...textCandidates, effectCandidates[0]] },
+    ]),
+    [
+      { menu: 'Edit', controls: [...suggestionItems(effectCandidates[2]), select, action] },
+      {},
+      { candidates: [...textCandidates, effectCandidates[2]] },
+    ],
+    [{ ...editSuggestion, menu: null }],
+    [{ ...editSuggestion, menu: 'Other' }],
+    [{ ...editSuggestion, menu: 'View' }],
+    [{ ...editSuggestion, extra: 'ignored' }],
+    ...[
+      [field],
+      [action, field],
+      [field, field],
+      [field, action, action],
+      [field, select, action, ...suggestionItems(textCandidates[3])],
+      [field, { ...action, name: 'desktop_unknown' }],
+      [field, { ...action, title: 'injected title' }],
+      [field, { ...action, extra: 'ignored' }],
+    ].map((controls) => [{ ...editSuggestion, controls }]),
+  ]) {
+    const run = await desktopPreview(t, { ...editPreview, ...identity }, { proposal, preview })
+    const invalid = await run('OPEN\nTRIAL\n', suggestionFlags)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [suggestionFlags])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL|injected title|编号/)
+  }
+  for (const drift of [{ windowApproval: 'e'.repeat(64) }, { extra: action.name }]) {
+    const run = await desktopPreview(t, editPreview, { proposal: editSuggestion, ...drift })
+    const invalid = await run('OPEN\nTRIAL\n试用\n', suggestionFlags)
+    assert.notEqual(invalid.status, 0)
+    assert.match(invalid.stderr, /已撤下/)
+    assert.equal(invalid.published, false)
+    assert.deepEqual(invalid.agent, [])
   }
 })
 

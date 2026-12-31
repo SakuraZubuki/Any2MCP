@@ -80,6 +80,22 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG" --menu Edit --discover
 
 `report.json` 的 `identity.discovery.attempts` 保存试验记录，`identity.textOperations` 列出通过验证的操作和步骤。已有明确顺序时，可改用 `--learn-text` 依次选择空白文档、可选的全选命令和一个变换，查看 `identity.trials` 和 `identity.textOperation`。两种模式都只开放 `desktop_read` 和通过核验的变换。每次调用都会操作实际编辑器并核验全文。可从同一连接的 `live://session/export/txt` 取回最近的已核验结果。
 
+### 按任务描述推荐控件
+
+已有[本机模型](live-agent.md#1-启动本机模型)时，可以只给应用路径和目标。以 Pluma 为例，先准备上面的 `IMG`。
+
+```sh
+npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
+  --suggest-effects '将整篇文档转换成英文标题大小写' \
+  --endpoint http://127.0.0.1:18742 --model local-operator
+```
+
+1. 输入 `OPEN`。程序读取窗口，向指定的本机模型发送目标、菜单名、控件标签、类型和数值范围。最多读取一个菜单分支。字段内容和窗口正文不参与推荐。只读服务仅开放 `desktop_read`。
+2. 核对 `Document`、`Edit › Select All`、`Edit › Change Case › Title Case`。全部符合预期且可反复试验时输入 `TRIAL`，程序按[字段变化规则](#试验未知命令对字段的影响)试验。直接回车或没有建议时保留只读服务。
+3. 生成后回车即可使用 `mcp.json`，服务运行无需模型。也可输入新任务，例如“把 raven creek 转换成标题大小写”，程序将界面数据、工具和结果交给同一模型，用 MCP 操作应用，检查实际回读是否为 `Raven Creek`。
+
+直接调用 `live-desktop` 时，三个推荐选项仅用于只读预览。`report.json` 中的 `effectProposal` 记录所选菜单、字段及命令，可能为空。核对后另用 `--discover-effects`，按建议保留 `--menu`（如有）、逐个 `--allow-tool`，并提供 `--approve-visible` 窗口摘要以及启动、试验和编辑授权。推荐可能选错菜单或方向，不能自动视作授权。
+
 ### 试验未知命令对字段的影响
 
 不知道应用会返回什么时，用 `--discover-effects` 指定可反复试验的控件。只在可丢弃的环境中授权没有外部副作用的动作。程序会多次启动应用并实际执行命令。窗口变化无法证明没有其他副作用。

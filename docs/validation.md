@@ -26,8 +26,10 @@ npm run verify
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
 FORMS=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:forms)
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
-  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-compose.test.mjs
+  node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-suggest.test.mjs test/live-linux-compose.test.mjs
 ```
+
+[控件推荐测试](../test/live-linux-suggest.test.mjs)从“将当前字号放大一级”开始，默认模拟本机模型，指定 `ANY2MCP_ATSPI_MODEL_PORT` 时另测真实模型。核对 Gucharmap 只读预览、菜单变更拒绝、生成服务和两组新输入。推荐阶段不接收字段值，服务清单不写入目标或推理地址。Qwen3-4B 曾把修改正文误选为管理文档。Geany 在重连和重复执行时曾出现状态不一致。并行复验发现，试写第一步有时仍显示欢迎语，有时已显示行列信息。现在对带状态文字的 Linux 多行字段试验延长启动等待，仍然比对完整窗口，不一致时停止。
 
 [字段变化测试](../test/live-linux-effects.test.mjs)只给控件范围，在 Gucharmap、Geany 和 Pluma 上跨连接验证新输入、操作方向、读数和导出。Qwen3-4B 曾在要求缩小时选中放大。单服务、单个数字且增减要求明确时，本机客户端按实测方向排除相反工具。多步或含糊指令仍需核对实际调用。
 

@@ -327,6 +327,15 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--suggest-effects <goal>',
+          'read-only preview using a local model to suggest a field and commands from visible labels and at most one menu. Requires --endpoint and --model',
+        )
+        .option(
+          '--endpoint <origin>',
+          'local llama-server origin for suggestions, http://127.0.0.1:PORT',
+        )
+        .option('--model <name>', 'local model for --suggest-effects')
+        .option(
           '--discover-effects',
           'test one approved empty text field or bounded integer control with 1 to 5 repeatable menu items or buttons. Requires --approve-visible, --allow-tool, --confirm-edit and --confirm-trials',
         )
