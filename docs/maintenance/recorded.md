@@ -29,19 +29,9 @@ npm run delivery -- --out .any2mcp/delivery
 
 ## 从现有教学任务采集复验材料
 
-默认情况下，教学服务不会保存原始示范值。想日后重新核对任务，在创建教学配置或启动工作台时显式加 `--keep-examples`。该选项只在启动时指定，MCP 调用参数无法开启它。
+按[展馆示例](../workflows/teacher.md#用展馆目录试一次)录制 `find_hall`，在 `teacher-ui` 命令末尾加 `--keep-examples`，保留当前终端供后续复验。默认不保存示范。此选项只能在创建教学配置或启动工作台时开启，MCP 调用无法开启它。
 
-```sh
-npm run build
-work=$(mktemp -d)
-node dist/cli.js learn-dataset examples/dataset/halls.tsv --name lookup_hall \
-  --column 馆名 --tools "$work/tools"
-node dist/cli.js teacher-ui --tools "$work/tools" --workspace "$work/tasks" \
-  --allow-dataset examples/dataset/halls.tsv --only lookup_hall \
-  --confirm-samples --keep-examples
-```
-
-按[工作台的展馆示例](../workflows/teacher-ui.md)录制 `find_hall`。验证通过后，`$work/tasks/find_hall/` 是消费者目录。独立的 `$work/tasks/find_hall.examples.json` 是明文复验文件，权限为 `0600`，仅包含任务名、版本、来源模式、训练和留出行的外部输入与预期答案，无中间结果。它不能覆盖同名文件。请单独保管，不要随消费者目录分发。
+验证通过后，`$work/tasks/find_hall/` 是消费者目录。独立的 `$work/tasks/find_hall.examples.json` 是明文复验文件，权限为 `0600`，仅包含任务名、版本、来源模式、训练和留出行的外部输入与预期答案，无中间结果。它不能覆盖同名文件。请单独保管，不要随消费者目录分发。
 
 v0.13 录制的流程也可手工准备相同格式。需 2 至 11 对训练样例和一对独立验收样例，字段名须与原任务一致。旧计算页如果没有控件标识，无法自动重定位。
 

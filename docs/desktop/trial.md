@@ -11,7 +11,7 @@
 | 观察同一任务由三条流程核对 | `npm run quotes -- --out .any2mcp/quotes --live` | 交换左右货号，查看差价符号。[实验细节](../workflows/quotes.md) |
 | 在同一入口切换六项任务 | `npm run workbench -- --out .any2mcp/workbench --live` | 选择 `locate_book`，输入 `004`。选择 `rank_scores`，编辑第二列数值。[所需本机程序](../workflows/portfolio.md) |
 | 查找某一个基础操作 | `npm run library -- --out .any2mcp/library --live` | 搜索“拼音”，选择一个操作，修改例子再执行。[可选工具包](../tools/library.md) |
-| 从多轮示范生成新任务 | 见[教学工作台](../workflows/teacher-ui.md) | 另行启动教学服务，需要明确授予录制及发布权限 |
+| 从多轮示范生成新任务 | 见[教学工作台](../workflows/teacher.md#用展馆目录试一次) | 另行启动教学服务，需要明确授予录制及发布权限 |
 
 生成与验收可能耗时数分钟。所有示例中的 `index.html` 都可独立查看验收时的结果，实时执行需要窗口仍在运行。窗口在执行期间会锁定选择项，避免重复提交。换任务或改参数会立即清除旧答案。多行输入支持选择 LF 或 CRLF，展开“查看本次调用参数”可以检查转义后的实际请求。
 

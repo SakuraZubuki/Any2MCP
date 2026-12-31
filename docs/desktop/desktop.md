@@ -99,4 +99,4 @@ node dist/cli.js call desktop_finder_command_help '{"command":"count"}' --tools 
 
 在已有构建上执行 `node --test test/desktop.test.mjs`。纯数据编译和输入校验测试跨平台工作。macOS 集成测试还会实际运行 [NSControl.sendAction](https://developer.apple.com/documentation/appkit/nscontrol/sendaction%28_%3Ato%3A%29)、读取系统应用公开声明，以及测试不存在的目标和版本变化。缺少开发工具或图形会话时，相关测试会标记跳过。
 
-本机实测的 TextEdit 1.21 声明了 15 种文档类型，Preview 11.0 声明了 58 种，Finder 27.3 提供了 24 个可查询的命令签名。结果随系统版本而变。这些声明只说明应用声称支持什么。独立第三方应用的实时窗口控制、Apple Events 执行和写入均未接入。
+本机实测的 TextEdit 1.21 声明了 15 种文档类型，Preview 11.0 声明了 58 种，Finder 27.3 提供了 24 个可查询的命令签名。结果随系统版本而变。`learn-desktop` 只查询声明，不发送 Apple Events 或写入文档。要操作已授权窗口，参见 [macOS 测试窗口](desktop-live.md#macos-测试窗口)。

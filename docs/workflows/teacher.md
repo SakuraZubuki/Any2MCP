@@ -1,15 +1,36 @@
 # 从真实工具调用学习一个任务
 
-如果你会用现有工具完成任务，就可以直接演示两遍。Any2MCP 在独立的本机教学会话中接收每一步的参数，真实调用获准工具，记录其结构化结果，比较多轮数据后推断字段来自哪里。另给一份从未演示过的输入和独立答案。验证成功后，第二个 MCP 客户端只看到组合后的业务操作。
+在中文工作台里演示两遍任务，Any2MCP 会实际调用获准的只读工具，比较每轮的参数和结果，推断各字段的来源。再用一组新输入和独立答案验证。发布后，MCP 客户端只看到组合后的业务操作。
 
-[在中文工作台中亲手尝试](teacher-ui.md) · [从网页学一个计算按钮](../web/show.md) · [阅读录制协议实现](../../src/trace/index.ts)
+[用展馆目录试一次](#用展馆目录试一次) · [从网页学一个计算按钮](../web/show.md) · [阅读录制协议实现](../../src/trace/index.ts)
 
-## 三条复现路径
+## 用展馆目录试一次
 
-先在仓库安装依赖。桌面和网页演示需要本机受支持的 Chrome 或 Playwright Chromium，运费示例使用仓库中的受信任[合成配送服务](../../examples/peer/service.mjs)。
+准备好 Chrome 或 Playwright Chromium，在仓库根目录运行以下命令。`teacher-ui` 会打开独立窗口，只授权查询[合成展馆目录](../../examples/dataset/halls.tsv)。如需保留明文示范供[日后复验](../maintenance/recorded.md)，请在最后一条命令末尾加 `--keep-examples`。
 
 ```sh
 npm ci --ignore-scripts
+npm run build
+work=$(mktemp -d)
+node dist/cli.js learn-dataset examples/dataset/halls.tsv --name lookup_hall \
+  --column 馆名 --tools "$work/tools"
+node dist/cli.js teacher-ui --tools "$work/tools" --workspace "$work/tasks" \
+  --allow-dataset examples/dataset/halls.tsv --only lookup_hall --confirm-samples
+```
+
+1. 输入字段名 `code` 和示例值 `H-10`，点击“开始本轮”。
+2. 核对工具 `lookup_hall` 和参数 `key`。只有一个合适的来源时，工作台会预选 `code`。点击“执行这一步”，确认结果为“东馆”。把最终输出字段改名为 `hall`，点击“完成本轮”。
+3. 进入下一轮时，工作台会清空示例值，保留字段名、工具顺序和连接关系。输入 `H-20`，按相同顺序执行，确认结果为“西馆”。
+4. 点击“预览流程”，核对 `input.code` 传给第一步的 `key`，`step1.value` 作为 `hall` 返回。新工具名填 `find_hall`，独立验证输入填 `H-30`，预期答案填“北馆”。
+5. 点击“验证并发布”。成功后可试运行 `H-10`，也可将 `$work/tasks/find_hall/mcp.json` 交给可信客户端。关闭工作台会丢失未发布的记录，已发布的工具保留在工作区。
+
+要连接多个工具，在首轮通过“使用工具”追加步骤。选中参数，再点“可用字段”或用下拉框选择本轮输入、前面步骤的结果或工具允许的固定枚举。每步执行前都可调整参数来源。“添加输入”和“添加输出”可扩充字段，最终输出可组合多步的实际结果。要重做当前轮，选“丢弃本轮”。要改首轮工具顺序，确认“清空记录”后重新开始。
+
+## 三条复现路径
+
+安装依赖后，在仓库根目录运行库存和运费示例。运费示例使用仓库中的[合成配送服务](../../examples/peer/service.mjs)。
+
+```sh
 npm run inventory
 npm run teacher -- --out .any2mcp/shipping
 ```
@@ -75,6 +96,8 @@ node ../../dist/cli.js teacher-ui --workspace tasks --tools tools --confirm-samp
 - 工作台按选中的引用取实际值，服务端只根据各轮观察推断。即使人在下拉菜单选了某列，若另有字段始终同值也需要补充示范。遇到无候选、多个候选、未被使用的步骤或参数，均暂停生成。末条独立样例不参与推断，提供方仍需自行确认答案的业务正确性。
 - 最多 256 项批准的操作，每会话最多尝试执行 256 次录制步骤与 16 次发布复验。复验、日常运行另计。教师可以读取调用结果。请在可信本机环境中只授予必要的来源，使用非敏感值。示范暂存在进程内存，配置含本机路径，生成的工作流含字段名和固定枚举，教学报告记录来源摘要、字段连接和验证数量。原始数据文件、客户端或被调用程序可能另存数据。
 - `teacher-ui` 使用新的离线浏览器上下文，通过当前页面的本地桥接连接 stdio，不开放网页监听端口。授权程序仍按各自的执行规则访问本机软件、文件或测试地址。只读教学不接受网页写入授权。需要真实写入时应单独审阅[写入与读回](../maintenance/readback.md)。
-- 录制成果支持锁定版本、独立复验和发现失效。若要复验已录制任务，可在教学启动时显式选择 `--keep-examples`，或另行编写复验样例。参见[已录制任务的维护与回退](../maintenance/recorded.md)。
+- 默认不保存示范。启用 `--keep-examples` 后，发布页会显示复验文件路径。该文件在任务目录外，含明文输入和答案，请在本机单独保管。也可另行编写复验样例，见[已录制任务的维护与回退](../maintenance/recorded.md)。
 
 相关实现可见[推断](../../src/trace/infer.ts)、[会话](../../src/trace/session.ts)、[跨软件演示](../../examples/teacher/inventory.mjs)、[运费教学](../../examples/teacher/demo.mjs)和[故障测试](../../test/teacher.test.mjs)。
+
+运行 `npm run build && node --test test/trace-page.test.mjs test/trace-live.test.mjs`。第一项用合成响应检查桌面和小屏交互，第二项在无头浏览器中通过真实 SDK 会话验证库存示例。
