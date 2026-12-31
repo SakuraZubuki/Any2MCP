@@ -13,9 +13,10 @@ node dist/cli.js analyze '/Applications/Visual Studio Code.app' \
 | 执行接口 | 试验依据 | 可交付的结果 |
 | --- | --- | --- |
 | LibreOffice Writer | 在所选应用包的 `writer.xcd` 中筛选有验证器的导出过滤器，检查命令行选项，在禁止联网的临时环境中导出合成双语文本 | `export_odt` 和 `export_docx` 导回纯文本比对。`export_pdf` 在运行时只检查结构。 |
-| [VS Code 1.151.0](lsp.md) | 仅支持示例中的标准安装路径，核对内置语言程序摘要，按协议查询能力并试用两组样本 | 限制范围内的 JSON、CSS、HTML 可格式化、读取符号或折叠范围。只用内置语言服务，不操作可见编辑窗口。 |
+| LibreOffice Calc | 在同一安装的 `calc.xcd` 中识别表格导出和回读过滤器，试验中文、前导零、空单元格及嵌入引号 | `export_ods` 和 `export_xlsx` 接受 `rows`，导出后重新打开文件并逐格核对 |
+| [兼容编辑器](lsp.md) | 从内置语言服务声明和实际程序识别候选，在临时目录协商能力并试用两组样本。已实测 VS Code 和 Qoder CN IDE | 限定子集的 JSON、CSS、HTML 格式化、符号和折叠范围。只运行内置语言服务，不操作编辑器窗口。 |
 
-`--only` 限制试验和发布范围。试验只处理合成输入。Writer 还需要 `--confirm-edit`。只指定可信应用，关键组件摘要没有覆盖全部依赖。服务每次启动会检查接口和身份变化。声明数、候选动作数、通过试验的动作数分别记录。工具清单中的 `native_read` 仅供查验当前连接的结果。
+`--only` 限制试验和发布范围。试验只处理合成输入。Office 导出还需要 `--confirm-edit`。先检查再授权时，用 `--expect` 指定检查返回的 `sourceDigest`，摘要不一致即停止。只指定可信应用，关键组件摘要没有覆盖全部依赖。服务每次启动会检查接口和身份变化。声明数、候选动作数、通过试验的动作数分别记录。工具清单中的 `native_read` 仅供查验当前连接的结果。
 
 按[首页](../README.md)生成 Writer 服务并按[本机模型说明](live-agent.md)启动模型后，可验证跨软件协作。把两个摘要替换成各自 `report.json` 中的 `pin`。使用独立的、可公开作为样本的输入。`--confirm-share` 允许模型在两个服务之间传递信息。
 
@@ -29,6 +30,21 @@ node dist/cli.js live-agent .any2mcp/code --pin "$CODE_PIN" \
 ```
 
 检查 `session.json` 中两步的输出和输入是否一致。第一份应用结果在 `native.json`，第二份在 `other-native.json`。导出资源只在本次连接内有效，每种格式保留最后一次成功结果。客户端核对文件大小和 SHA-256 后保存为 `other-result.odt`。Writer 输入最多 4096 个 UTF-16 码元、128 行，限纯文本，不接受网址或文件路径参数。
+
+Calc 的输入是 1 至 128 行、2 至 16 列的矩形字符串数组。每格最多 512 个 UTF-16 码元，原文及编码后的表格各最多 4096 个码元。按文本保留前导零。空行、全空末列、首尾空白、公式和外部引用会被拒绝。可在上面的编辑器命令中追加 `--only lsp_json_symbols`，然后让模型提取 JSON 键名和所在行，再用 Calc 把这两列导出为 XLSX。结果文件为 `other-result.xlsx`。
+
+## 复验已经批准的动作
+
+用原服务 `report.json` 的 `pin` 核对 `live.json`。复验始终从命令行指定的可信应用读取接口，旧服务不必能够启动。以下命令只输出对比报告，导出工具另加 `--confirm-edit`。
+
+```sh
+node dist/cli.js review-native .any2mcp/code --pin "$CODE_PIN" \
+  --app '/Applications/Visual Studio Code.app' --confirm-open --confirm-trials
+```
+
+`unchanged` 表示相同动作仍通过试用，且说明、参数、写权限和逐项验证证据一致。`changed` 给出差异原因。`removed` 表示没有再通过，`failed` 单列仍有候选但试用失败的动作。`untried` 表示超出旧授权范围。不同应用标识会直接拒绝。
+
+确认差异后，在命令中追加 `--expect "$SOURCE_DIGEST" --out .any2mcp/rechecked`。使用新报告中的 `sourceDigest`，路径或摘要改变时必须提供。新服务只发布 `unchanged` 中的动作和读取工具。没有合格动作时 `service` 为空，不生成目录。旧服务保持原样。0.35 版缺少逐项验证证据，只能对比，需重新授权运行 `analyze`。
 
 ## 按应用标识查询
 

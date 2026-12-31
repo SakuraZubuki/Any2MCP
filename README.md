@@ -16,7 +16,9 @@ node dist/cli.js analyze /System/Applications/TextEdit.app
 
 ### 生成并连接一个服务
 
-如果已安装可信的 LibreOffice，换成实际的应用路径。下面的命令授权在临时目录试用 Writer 的导出接口。
+交互接入可以运行 `npm run connect -- /path/to/MyApp.app`。工具会先列出可试验的内置接口，你可以按编号选择，也可以切换到窗口接入。
+
+若已安装可信的 LibreOffice，下面的命令会在临时目录试用 Writer 和 Calc 的导出接口。请换成实际安装路径。
 
 ```sh
 node dist/cli.js analyze /Applications/LibreOffice.app \
@@ -31,8 +33,8 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 
 | 目标 | 入口与边界 |
 | --- | --- |
-| [原生应用接口](docs/desktop.md) | `analyze` 支持检查 macOS 应用包。自动试验已覆盖 Writer 导出和特定版本的 VS Code 内置语言服务。 |
-| [其他 macOS 窗口](docs/desktop-live.md) | `npm run connect -- /path/to/MyApp.app` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
+| [原生应用接口](docs/desktop.md) | `analyze` 支持检查 macOS 应用包。已实测 LibreOfficeDev、VS Code 和 Qoder CN IDE。`review-native` 可在软件升级后复验。 |
+| [其他 macOS 窗口](docs/desktop-live.md) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
 | [持续操作 VS Code](docs/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
 | [本机网页](docs/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |
 | [跨软件协作](docs/live.md) | `live-agent` 可同时连接两个服务。向模型共享两边的数据需要明确授权。 |

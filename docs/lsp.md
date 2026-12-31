@@ -1,8 +1,12 @@
-# 用 VS Code 自带的语言服务器生成 MCP 工具
+# 从编辑器内置语言服务生成 MCP 工具
+
+从应用路径接入时，使用[桌面入口](desktop.md)的 `analyze`。该入口检查应用标识、内置扩展的语言激活声明、服务包和程序文件，兼容单文件 ES 模块和带编号分片的 CommonJS 包。只加载选定语言的内置服务副本，不扫描用户扩展。程序文件变化会使旧服务失效。仅选择可信软件，摘要可识别变化，无法证明来源可信。
+
+## 旧版固定安装入口
 
 `discover-lsp` 独立启动本机 VS Code 的 JSON、CSS 和 HTML 语言服务器。Any2MCP 先通过标准输入输出协商能力，再用两份合成文档校验每项结果。只有服务器声明支持且实际通过校验的操作才会生成工具。发现报告中，`advertised` 表示声明的能力，`verified` 表示验证通过的能力。
 
-## 试用
+### 试用
 
 当前支持 macOS 的稳定版 Visual Studio Code 1.151.0，安装位置为 `/Applications/Visual Studio Code.app`。本机实测 Node.js 20.20.2。安装项目依赖后运行 `npm run lsp`，即可通过[演示程序](../examples/lsp/demo.mjs)在临时目录内完成发现和独立 MCP 调用。本机验证了 9 个工具。
 
@@ -46,15 +50,15 @@ node dist/cli.js call lsp_json_format '{"text":"{\"stock\":8}"}' --tools .any2mc
 
 ## 发现与执行边界
 
-1. 只检查[预先审阅的本机入口](../src/lsp/model.ts)。核对 VS Code 产品标识、版本、扩展清单和服务器入口摘要。JSON 服务器版本为 1.3.4，CSS 和 HTML 均为 10.0.0。HTML 还需核对同一安装中 TypeScript 6.0.3 的包清单和主模块摘要。未安装或不匹配的服务会在报告里注明，其他语言可继续发现。
+1. `discover-lsp` 只检查[预先审阅的本机入口](../src/lsp/model.ts)。核对 VS Code 产品标识、版本、扩展清单和服务器入口摘要。JSON 服务器版本为 1.3.4，CSS 和 HTML 均为 10.0.0。HTML 还需核对同一安装中 TypeScript 6.0.3 的包清单和主模块摘要。未安装或不匹配的服务会在报告里注明，其他语言可继续发现。
 2. 每次启动将核验过的服务器代码快照放入独立临时目录。子进程使用 [Node.js 权限选项](https://nodejs.org/docs/latest-v20.x/api/cli.html#--allow-fs-read)限定文件读取范围，没有文件写入、原生扩展、用户配置或外部命令权限。文档只走管道，不写入磁盘。临时目录随进程结束清理。不会启动 VS Code 窗口或连接已有会话。
 3. 按 [LSP 3.17 规范](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)发出 [initialize](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/general/initialize.md) 和 `initialized`，使用固定 `untitled:` 标识开关内存文档。没有工作区。仅请求表中的功能，收到服务器反向请求即停止。只忽略当前合成文档的诊断通知。
-4. 根据 VS Code 的 [JSON](https://github.com/microsoft/vscode/blob/main/extensions/json-language-features/server/src/jsonServer.ts)、[CSS](https://github.com/microsoft/vscode/blob/main/extensions/css-language-features/server/src/cssServer.ts) 和 [HTML](https://github.com/microsoft/vscode/blob/main/extensions/html-language-features/server/src/htmlServer.ts) 初始化选项请求格式化，禁用直接加载模式与文件的协议，不提供自定义数据路径或嵌入脚本。仅接受上述文档子集。Node.js 20 的文件权限控制不提供操作系统级网络隔离，因此仅运行已核验的固定代码。
+4. 根据 VS Code 的 [JSON](https://github.com/microsoft/vscode/blob/main/extensions/json-language-features/server/src/jsonServer.ts)、[CSS](https://github.com/microsoft/vscode/blob/main/extensions/css-language-features/server/src/cssServer.ts) 和 [HTML](https://github.com/microsoft/vscode/blob/main/extensions/html-language-features/server/src/htmlServer.ts) 初始化选项请求格式化，禁用直接加载模式与文件的协议，不提供自定义数据路径或嵌入脚本。仅接受上述文档子集。两个入口都用 macOS 系统沙箱限制子进程联网和写文件。
 5. 清单记录语言、操作、版本、入口摘要、字段和复验摘要。调用时先重新核验安装，在新进程中重做协商和两份合成文档测试。通过后才提交本次输入。正常结束使用 `shutdown` 和 `exit`。每个子进程限时 6 秒，V8 老生代限制为 80 MiB，同时最多启动 3 个子进程。每条消息上限为 256 KiB，总计不超过 80 条、1 MiB。协议错误或超时只结束本次创建的进程。
 
 ## 验证与排查
 
-构建后执行 `node --test test/lsp.test.mjs`。固定版本不可用时跳过实机测试，保留协议、契约、输入输出与权限检查。
+构建后执行 `node --test test/lsp*.test.mjs`。已审阅两款编辑器的标准安装时可加环境变量 `ANY2MCP_LSP_BUNDLE_TEST=1` 验证实际调用。固定版本不可用时跳过实机测试，保留协议、契约、输入输出与权限检查。
 
 | 错误 | 处理方式 |
 | --- | --- |

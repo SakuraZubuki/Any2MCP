@@ -1,5 +1,11 @@
 # 验证记录
 
+## v0.36.0
+
+- [编辑器服务](lsp.md)在 VS Code 1.151.0 与 Qoder CN IDE 1.32.0 分别验证了 9 个动作。两者共用同一套识别和试验逻辑。LibreOfficeDev 26.8 额外验证了 Calc 的 ODS 和 XLSX 导出。
+- Qwen3-4B-Q4_K_M 完成四项开发样例。Qoder 格式化 JSON，Calc 双格式导出，Qoder 提取符号和行号后交给 Calc 导出，VS Code 格式化结果交给 Writer 生成 DOCX。独立读取文件 XML，核对单元格、前导零、空值和缩进。没有启动图形窗口。
+- [升级回归](../test/live-application.test.mjs)只在私有副本中移除 CSS 语言服务。旧清单停止执行，复验仅保留原先批准的 JSON 格式化。两份真实 0.35 服务的旧版记录都被标记为缺少逐项证据。
+
 ## v0.35.0
 
 - [应用路径入口](desktop.md)在 macOS 上只读检查了 TextEdit、备忘录、WPS Office、VS Code、LibreOfficeDev、访达、音乐和预览。其中两款通过了原生接口试用，分别是 VS Code 1.151.0 内置语言服务的 9 个动作和 LibreOfficeDev 26.8 的 3 种导出。其余应用本轮只检查声明。

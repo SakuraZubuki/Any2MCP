@@ -58,3 +58,47 @@ test('connect previews exactly the declared site and only publishes links with a
   assert.equal(state.revision, 0)
   assert.equal(state.data, null)
 })
+
+test(
+  'connect restricts native trials to the reviewed interface and refuses implicit edits',
+  { skip: process.env.ANY2MCP_NATIVE_CODE_TEST !== '1' },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'any2mcp-connect-native-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const editor = '/Applications/Visual Studio Code.app'
+    const cli = resolve('examples/live/connect.mjs')
+    const run = (app, input, ...flags) =>
+      spawnSync(process.execPath, [cli, app, ...flags], {
+        cwd: dir,
+        input,
+        encoding: 'utf8',
+        timeout: 45000,
+      })
+    const home = join(dir, '.any2mcp')
+    const cancelled = run(editor, '\n')
+    assert.equal(cancelled.status, 0, cancelled.stderr)
+    assert.match(cancelled.stdout, /lsp_json_format/)
+    assert.doesNotMatch(cancelled.stdout, /输入 OPEN/)
+    for (const value of ['TEST 100', 'TEST -1', 'OPEN', 'EXPORT'])
+      assert.notEqual(run(editor, value + '\n').status, 0)
+    assert.match(run(editor, 'WINDOW\n\n').stdout, /输入 OPEN/)
+    assert.match(run(editor, '\n', '--window').stdout, /输入 OPEN/)
+    assert.deepEqual(await readdir(dir), [])
+    const generated = run(editor, 'TEST 1\n\n')
+    assert.equal(generated.status, 0, generated.stderr)
+    const [folder] = await readdir(home)
+    const read = async (folder) =>
+      JSON.parse(await readFile(join(home, folder, 'service/report.json'), 'utf8'))
+    const report = await read(folder)
+    assert.deepEqual(report.actions, ['native_read', 'lsp_json_format'])
+    assert.equal(report.edit, false)
+    const app = process.env.ANY2MCP_NATIVE_OFFICE_APP
+    if (!app) return
+    assert.notEqual(run(app, 'TEST\n').status, 0)
+    const fresh = run(app, 'EXPORT 4\n\n')
+    assert.equal(fresh.status, 0, fresh.stderr)
+    const other = await read((await readdir(home)).find((n) => n !== folder))
+    assert.deepEqual(other.actions, ['native_read', 'export_ods'])
+    assert.equal(other.edit, true)
+  },
+)
