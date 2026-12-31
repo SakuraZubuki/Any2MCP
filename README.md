@@ -2,7 +2,23 @@
 
 为真实软件和网页生成 MCP Server，让 AI 自己查看应用状态、选择操作、执行，并根据实际结果决定下一步。
 
-**v0.28.0 私有原型**　[自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.29.0 私有原型**　[原生软件](docs/desktop-live.md) · [自动探索网页](docs/explore.md) · [自主操作实测](docs/live.md) · [本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 给一个桌面软件，生成 MCP 让 AI 使用
+
+> 用桌面计算器算出 12 × 7。然后在网页笔记里新建一条标题为 Product 的笔记，把屏幕上的数字写进正文并保存。
+
+[本机实测](docs/desktop-live.md)中，模型连接两个生成的 MCP Server。它自己选择按键，在计算器窗口读到 `84`，再选择网页的两个输入框和创建按钮。验收时重新读取两边，确认笔记列表里确实有 `Product` 和 `84`。计算器和网页分别来自[第三方 macOS 项目](docs/desktop-sources.md)和 [MDN 示例](docs/explore-sources.md)。工具生成器无需它们的源码、控件坐标或专用适配器。
+
+现有 MCP 客户端也能直接用。先在有辅助功能权限、装有 Swift 和 Node.js 20.19+ 的 Mac 上，选择一个已退出、可信、允许读取的原生单窗口测试应用。将下方路径换成实际的应用路径。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node dist/cli.js live-desktop ./MyApp.app --confirm-open --out .any2mcp/preview
+```
+
+将 `.any2mcp/preview/mcp.json` 里的服务加入客户端，AI 就能读取这个窗口。要让 AI 操作，按 [控件授权示例](docs/desktop-live.md) 从 `report.json` 中选出允许使用的按钮或输入框，生成可操作的服务。启动应用可能触发持久写入或联网，临时目录不提供系统沙箱。当前未覆盖任意多窗口软件和自绘界面。
 
 ## 给一个网页，自动生成 MCP
 
@@ -567,7 +583,8 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | 本机工具包 | 以 20 个程序的 42 项预设操作为候选，逐项实测后生成 MCP | 数量取决于平台和安装情况，未开放任意命令 |
 | CLI 帮助 | 从本地帮助文本提取候选、选项和枚举，绑定 jq 与 Python json.tool | `learn-help` 对未知程序只列候选，纯文本程序可进一步做样例学习 |
 | 文本程序 | 选项草案、样例学习和独立复验，无需为程序编写专用模块 | 只允许可信程序及人工审阅的有限选项组合，标准输入输出，不提供系统沙箱 |
-| 桌面应用 | 原生示例程序的控件与已指定 macOS 软件的声明 | `learn-desktop` 只对 MeasureDesk 操作按钮，外部应用只读元数据。自有测试面板使用 `learn-native` |
+| [macOS 窗口](docs/desktop-live.md) | `live-desktop` 读取原生控件和结果，按授权生成操作工具 | 只启动指定测试应用的新实例，不接管现有进程 |
+| 桌面元数据 | 原生示例程序的控件与已指定 macOS 软件的声明 | `learn-desktop` 只对 MeasureDesk 操作按钮，外部应用只读元数据。自有测试面板使用 `learn-native` |
 | 工具协作 | 单字段 pipe 或最多 64 个步骤的依赖图，支持将整个流程编译为 MCP 工具 | 工作流按依赖顺序执行，仅末步允许一次显式授权写入 |
 
 网页和 API 仅接受自己拥有或明确获准操作的本地测试应用，地址限定为 `http://127.0.0.1:端口`，端口至少 1024。不要使用敏感数据。项目不会读取现有浏览器档案，也不支持任意网站登录、任意桌面软件控制或自动安装外部分析引擎。

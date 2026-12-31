@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { json } from 'node:stream/consumers'
+import test from 'node:test'
+import { Command } from 'commander'
+import { runAgent } from '../dist/live/agent.js'
+import { liveCommands, readBack } from '../dist/live/cli.js'
+
+// Only parse command options. No desktop app, model or real user data is used.
+test('only live-desktop offers control approvals and never accepts browser flags', () => {
+  const get = (name) => {
+    const program = new Command()
+    liveCommands(program)
+    return program.commands.find((c) => c.name() === name)
+  }
+  const desk = get('live-desktop')
+  const options = [
+    '--confirm-open',
+    '--confirm-edit',
+    '--allow-control',
+    'Name',
+    '--allow-control',
+    'Copy',
+    '--only',
+    'desktop_set_name',
+    '--out',
+    'new',
+  ]
+  assert.deepEqual(desk.parseOptions(options).unknown, [])
+  assert.deepEqual(desk.opts().allowControl, ['Name', 'Copy'])
+  assert.deepEqual(desk.opts().only, ['desktop_set_name'])
+  assert.ok(desk.opts().confirmOpen && desk.opts().confirmEdit)
+  assert.equal(desk.opts().confirmTrials, undefined)
+  const batch = get('live-desktop')
+  batch.parseOptions(['--approve-visible', 'a'.repeat(64), '--confirm-trials'])
+  assert.equal(batch.opts().approveVisible, 'a'.repeat(64))
+  assert.equal(batch.opts().confirmTrials, true)
+  for (const flag of ['--visible', '--asset'])
+    assert.ok(desk.parseOptions([flag]).unknown.includes(flag))
+  for (const family of ['web', 'code', 'explore']) {
+    const cmd = get('live-' + family)
+    assert.ok(cmd.parseOptions(['--allow-control', 'X']).unknown.length)
+    assert.ok(cmd.parseOptions(['--approve-visible', 'x']).unknown.length)
+    assert.ok(cmd.parseOptions(['--confirm-trials']).unknown.length)
+  }
+})
+
+const reader = (name = 'desktop_read') => ({
+  name,
+  _meta: { 'any2mcp/visible-controls': true },
+  annotations: { readOnlyHint: true },
+  inputSchema: { type: 'object', properties: {} },
+})
+const setter = (name) => ({
+  name,
+  annotations: { readOnlyHint: false },
+  inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
+})
+const view = (title, controls = []) => ({ title, text: 'Visible ' + title, controls })
+const field = (tool, value = '') => ({ label: 'Name', kind: 'text', value, ...(tool && { tool }) })
+const answer = { answer: 'Done.' }
+const clientFor = (tools, result) => ({
+  listTools: async () => ({ tools }),
+  callTool: async ({ name, arguments: input }) => ({
+    structuredContent: result(name, input),
+    content: [],
+  }),
+})
+
+async function fixture(t, tools, result, decisions) {
+  const requests = [],
+    calls = []
+  const client = clientFor(tools, (name, input) => {
+    calls.push({ name, input })
+    return result(name, input)
+  })
+  const server = createServer(async (req, res) => {
+    const request = await json(req)
+    requests.push(request)
+    const decision = decisions[requests.length - 1] ?? answer
+    const content = JSON.stringify(typeof decision === 'function' ? decision(request) : decision)
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const run = (goal = 'Read the name.') =>
+    runAgent(client, {
+      endpoint: 'http://127.0.0.1:' + server.address().port,
+      model: 'test',
+      goal,
+      maxSteps: 4,
+      observeLivePages: true,
+    })
+  const schema = (i) => JSON.stringify(requests[i].response_format.json_schema.schema)
+  return { calls, requests, run, schema }
+}
+
+test('a verified read-only desktop observation can answer without repeating the read', async (t) => {
+  const id = randomUUID()
+  const state = view('Card', [field(undefined, id)])
+  const f = await fixture(t, [reader()], () => state, [
+    (request) => ({
+      answer: /[a-f0-9-]{36}/.exec(request.messages.at(-1).content)?.[0] ?? 'missing',
+    }),
+  ])
+  assert.deepEqual(await f.run(), { answer: id, initial: { desktop_read: state }, steps: [] })
+  assert.deepEqual(f.calls, [{ name: 'desktop_read', input: {} }])
+})
+
+test('editable services cannot claim success from the automatic observation alone', async (t) => {
+  const f = await fixture(
+    t,
+    [reader(), setter('desktop_set_name')],
+    () => view('Card', [field('desktop_set_name')]),
+    [answer, answer],
+  )
+  await assert.rejects(f.run('Type a new name.'), /LIVE_AGENT_NO_CALLS/)
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].name, 'desktop_read')
+})
+
+test('desktop observers are trusted only with metadata and read-only permission', async (t) => {
+  for (const bad of [
+    { ...reader(), _meta: {} },
+    { ...reader(), annotations: { readOnlyHint: false } },
+    { ...reader('first_desktop_read') },
+  ]) {
+    const f = await fixture(t, [bad, setter('desktop_set_name')], () => assert.fail(), [])
+    await assert.rejects(f.run(), /LIVE_AGENT_CATALOG/)
+    assert.equal(f.calls.length + f.requests.length, 0)
+  }
+})
+
+test('two desktop states select independent scopes, skip disabled actions, and update after edits', async (t) => {
+  const target = 'second_desktop_set_name'
+  const first = 'first_desktop_set_name'
+  const id = randomUUID()
+  const f = await fixture(
+    t,
+    [reader('first_desktop_read'), setter(first), reader('second_desktop_read'), setter(target)],
+    (name, input) => {
+      if (name === 'first_desktop_read')
+        return view('From', [{ ...field(first, id), disabled: true }])
+      if (name === 'second_desktop_read') return view('To', [field(target)])
+      assert.equal(name, target)
+      return { ...view('To', [field(undefined, input.value)]), applied: true }
+    },
+    [
+      { tool: first, input: { value: 'unexpected' } },
+      { tool: target, input: { value: id } },
+      { tool: target, input: { value: 'unexpected' } },
+      answer,
+    ],
+  )
+  const result = await f.run('Copy Name from the first window to the second.')
+  assert.doesNotMatch(f.schema(0), /first_desktop_set_name/)
+  assert.match(f.schema(0), /second_desktop_set_name/)
+  assert.doesNotMatch(f.schema(2), /desktop_set_name/)
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ['first_desktop_read', 'second_desktop_read', target],
+  )
+  assert.equal(result.steps.length, 1)
+  assert.equal(result.steps[0].output.controls[0].value, id)
+})
+
+test('views cannot delegate to another source or advertise unapproved actions', async (t) => {
+  for (const tool of ['second_desktop_set_name', 'first_desktop_set_missing', 'web_set_name']) {
+    const f = await fixture(
+      t,
+      [
+        reader('first_desktop_read'),
+        reader('second_desktop_read'),
+        setter('second_desktop_set_name'),
+        reader('web_read'),
+        setter('web_set_name'),
+      ],
+      () => view('From', [field(tool)]),
+      [],
+    )
+    await assert.rejects(f.run(), /LIVE_AGENT_VIEW/)
+    assert.equal(f.requests.length, 0)
+    assert.equal(f.calls.length, 1)
+  }
+})
+
+test('both desktop catalogs may include 64 controls plus a reader, with inactive controls omitted', async (t) => {
+  const tools = ['first_', 'second_'].flatMap((prefix) => [
+    reader(prefix + 'desktop_read'),
+    ...Array.from({ length: 64 }, (_, n) => setter(prefix + 'desktop_set_' + n)),
+  ])
+  const f = await fixture(t, tools, () => view('Card'), [
+    { tool: 'first_desktop_read', input: {} },
+    answer,
+  ])
+  await f.run()
+  assert.doesNotMatch(f.schema(0), /desktop_set_/)
+  assert.match(f.schema(0), /second_desktop_read/)
+  assert.equal(f.calls.length, 3)
+})
+
+test('web and desktop observers coexist with the original names and the editor needs no pre-read', async (t) => {
+  const f = await fixture(
+    t,
+    [
+      reader('web_read'),
+      setter('web_set_name'),
+      reader(),
+      setter('desktop_set_name'),
+      { ...reader('code_read'), _meta: undefined },
+    ],
+    (name) => {
+      if (name === 'web_read') return view('Web')
+      if (name === 'desktop_read') return view('App', [field('desktop_set_name')])
+      assert.equal(name, 'code_read')
+      return { text: 'Document' }
+    },
+    [{ tool: 'code_read', input: {} }, answer],
+  )
+  const result = await f.run('Read the editor document.')
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ['web_read', 'desktop_read', 'code_read'],
+  )
+  assert.match(f.schema(0), /desktop_set_name/)
+  assert.doesNotMatch(f.schema(0), /web_set_name/)
+  assert.equal(result.steps[0].output.text, 'Document')
+})
+
+test('desktop final evidence uses an independent state read and never requires a screenshot', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'any2mcp-desktop-read-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const one = view('One', [{ label: 'Done', kind: 'check', value: true }])
+  const two = view('Two', [field('desktop_set_name', 'Other')])
+  const window = (state) => ({
+    kind: 'desktop',
+    code: false,
+    client: clientFor([], (name) => {
+      assert.equal(name, 'desktop_read')
+      return state
+    }),
+  })
+  await assert.rejects(readBack(dir, window({ text: 'partial' })), /LIVE_READBACK/)
+  assert.deepEqual(await readBack(dir, window(one), 'web'), one)
+  assert.deepEqual(await readBack(dir, window(two), 'desktop'), two)
+  assert.deepEqual((await readdir(dir)).sort(), ['desktop.json', 'other-desktop.json'])
+  for (const [name, expected] of [
+    ['desktop', one],
+    ['other-desktop', two],
+  ]) {
+    assert.deepEqual(JSON.parse(await readFile(join(dir, name + '.json'), 'utf8')), expected)
+  }
+  await assert.rejects(readBack(dir, window(two)), /EEXIST/)
+})
+
+test('an early answer after only one edit gets one review, never an automatic edit', async (t) => {
+  const desktop = 'desktop_set_name',
+    web = 'web_set_name'
+  const f = await fixture(
+    t,
+    [reader(), setter(desktop), reader('web_read'), setter(web)],
+    (name, input) => {
+      if (name.endsWith('_read')) return view('From', [field(name === 'web_read' ? web : desktop)])
+      return { ...view('Updated', [field(name, input.value)]), applied: true }
+    },
+    [
+      { tool: desktop, input: { value: 'Desk' } },
+      answer,
+      (request) => {
+        assert.match(request.messages.at(-1).content, /NO edits/)
+        return { tool: web, input: { value: 'Board' } }
+      },
+      answer,
+    ],
+  )
+  const r = await f.run('Change both names.')
+  assert.deepEqual(
+    r.steps.map((s) => s.tool),
+    [desktop, web],
+  )
+  assert.equal(f.calls.length, 4)
+})

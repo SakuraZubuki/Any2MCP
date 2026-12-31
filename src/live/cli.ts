@@ -4,9 +4,8 @@ import { dirname, resolve, join } from 'node:path'
 import { save } from '../generate/deploy.js'
 import { publish } from '../publish.js'
 import { call } from '../client.js'
-import { runAgent } from './agent.js'
-import { connected } from './combine.js'
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { desktopState, runAgent } from './agent.js'
+import { connected, type Window } from './combine.js'
 import { createLive, serveLive, type Grant } from './index.js'
 import { localPort } from './agent-model.js'
 
@@ -21,6 +20,36 @@ type RunOptions = Grant & {
   withPin?: string
   confirmShare?: boolean
   trace?: boolean
+}
+// Each window is read directly from its own MCP client, outside the model
+// conversation. The second application needs a prefix only for like file types.
+export async function readBack(stage: string, { client, kind }: Window, previous?: Window['kind']) {
+  const prefix = kind === previous ? 'other-' : ''
+  const final = await call(client, kind + '_read', {})
+  if (kind === 'desktop') {
+    if (!desktopState(final)) throw new Error('LIVE_READBACK')
+    await save(join(stage, prefix + 'desktop.json'), final)
+  } else if (kind === 'code') {
+    if (typeof final.text !== 'string') throw new Error('LIVE_READBACK')
+    await writeFile(join(stage, prefix + 'result.txt'), final.text, {
+      flag: 'wx',
+      mode: 0o600,
+    })
+  } else {
+    const image = (await client.readResource({ uri: 'live://session/view' })).contents[0]
+    if (
+      !image ||
+      !('blob' in image) ||
+      typeof image.blob !== 'string' ||
+      image.mimeType !== 'image/png'
+    )
+      throw new Error('LIVE_READBACK')
+    await writeFile(join(stage, prefix + 'page.png'), Buffer.from(image.blob, 'base64'), {
+      flag: 'wx',
+      mode: 0o600,
+    })
+  }
+  return final
 }
 export async function operate(bundle: string, o: RunOptions) {
   localPort(o.endpoint)
@@ -44,37 +73,10 @@ export async function operate(bundle: string, o: RunOptions) {
         maxSteps: Number(o.maxSteps),
         onEvent: o.trace ? (event) => console.error(JSON.stringify(event)) : undefined,
       })
-      if (!response.steps.length) throw new Error('LIVE_AGENT_NO_CALLS')
-      async function readBack({ client, code }: { client: Client; code: boolean }, prefix = '') {
-        const final = await call(client, code ? 'code_read' : 'web_read', {})
-        if (code) {
-          if (typeof final.text !== 'string') throw new Error('LIVE_READBACK')
-          await writeFile(join(stage, prefix + 'result.txt'), final.text, {
-            flag: 'wx',
-            mode: 0o600,
-          })
-        } else {
-          const image = (await client.readResource({ uri: 'live://session/view' })).contents[0]
-          if (
-            !image ||
-            !('blob' in image) ||
-            typeof image.blob !== 'string' ||
-            image.mimeType !== 'image/png'
-          )
-            throw new Error('LIVE_READBACK')
-          await writeFile(join(stage, prefix + 'page.png'), Buffer.from(image.blob, 'base64'), {
-            flag: 'wx',
-            mode: 0o600,
-          })
-        }
-        return final
-      }
-      const final = await readBack(first)
+      if (!response.steps.length && !response.initial) throw new Error('LIVE_AGENT_NO_CALLS')
+      const final = await readBack(stage, first)
       const shared = second
-        ? {
-            withPin: o.withPin,
-            other: await readBack(second, second.code === first.code ? 'other-' : ''),
-          }
+        ? { withPin: o.withPin, other: await readBack(stage, second, first.kind) }
         : {}
       return { version: 1, pin: o.pin, model: o.model, goal: o.goal, ...response, final, ...shared }
     })
@@ -90,22 +92,20 @@ export function liveCommands(program: Command) {
   const base = (name: string) =>
     program
       .command(name)
-      .option(
-        '--confirm-open',
-        'allow inspection and isolated execution of the approved application',
-      )
-      .option('--confirm-edit', 'allow the client to modify the isolated copy during its session')
-  for (const family of ['code', 'web', 'explore'] as const) {
-    const cmd = base(
-      family === 'code' ? 'live-code <text-file>' : 'live-' + family + ' <url-or-html>',
-    )
-      .description(
-        family === 'code'
-          ? 'Generate an MCP server for a private live VS Code document.'
-          : family === 'explore'
-            ? 'Generate tools by trying visible controls in fresh offline copies of an approved local web app.'
-            : 'Generate an MCP server by learning a local task-list application.',
-      )
+      .option('--confirm-open', 'allow opening and inspecting the approved application session')
+      .option('--confirm-edit', 'allow the approved editing actions during this session')
+  for (const [family, argument, description] of [
+    ['code', 'text-file', 'Generate an MCP server for a private live VS Code document.'],
+    ['web', 'url-or-html', 'Generate an MCP server by learning a local task-list application.'],
+    [
+      'explore',
+      'url-or-html',
+      'Generate tools by trying visible controls in fresh offline copies of an approved local web app.',
+    ],
+    ['desktop', 'app', 'Generate tools for visible controls in an approved macOS application.'],
+  ] as const) {
+    const cmd = base('live-' + family + ' <' + argument + '>')
+      .description(description)
       .requiredOption('--out <folder>', 'new MCP server bundle directory')
       .option(
         '--only <action>',
@@ -113,7 +113,23 @@ export function liveCommands(program: Command) {
         repeat,
         [],
       )
-    if (family !== 'code')
+    if (family === 'desktop')
+      cmd
+        .option(
+          '--allow-control <label>',
+          'approve one visible control for editing with --confirm-edit (repeatable)',
+          repeat,
+          [],
+        )
+        .option(
+          '--approve-visible <digest>',
+          'approve the complete previewed set of visible controls instead of --allow-control',
+        )
+        .option(
+          '--confirm-trials',
+          'allow sample inputs and trials of approved controls in fresh app sessions without external effects',
+        )
+    if (family === 'web' || family === 'explore')
       cmd
         .option('--visible', 'show the controlled Chrome window')
         .option(

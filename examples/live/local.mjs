@@ -68,7 +68,58 @@ try {
   if (!started || failed || child.exitCode !== null) throw new Error('LOCAL_MODEL_START')
   console.log('本机模型已就绪。任务结束后会关闭服务。')
   process.argv.push('--endpoint', endpoint)
-  if (process.argv[2] === '--explore') {
+  if (process.argv[2] === '--agent') {
+    // Connect to already generated services. Keep both approvals explicit.
+    const { Command } = await import('commander')
+    const { resolve, join } = await import('node:path')
+    const { readFile } = await import('node:fs/promises')
+    const { ask } = await import('./ask.mjs')
+    const command = new Command()
+      .argument('<bundle>')
+      .requiredOption('--pin <digest>')
+      .requiredOption('--goal <request>')
+      .requiredOption('--out <folder>')
+      .requiredOption('--endpoint <origin>')
+      .option('--confirm-open')
+      .option('--confirm-edit')
+      .option('--with <bundle>')
+      .option('--with-pin <digest>')
+      .option('--confirm-share')
+      .option('--max-steps <limit>')
+      .option('--installed')
+      .parse(process.argv.slice(3), { from: 'user' })
+    const options = command.opts()
+    const cli = options.installed
+      ? resolve('node_modules/any2mcp/dist/cli.js')
+      : fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
+    await ask(cli, [
+      command.args[0],
+      '--pin',
+      options.pin,
+      '--endpoint',
+      endpoint,
+      '--model',
+      'local-operator',
+      '--goal',
+      options.goal,
+      '--out',
+      options.out,
+      ...(options.confirmOpen ? ['--confirm-open'] : []),
+      ...(options.confirmEdit ? ['--confirm-edit'] : []),
+      ...(options.with ? ['--with', options.with] : []),
+      ...(options.withPin ? ['--with-pin', options.withPin] : []),
+      ...(options.confirmShare ? ['--confirm-share'] : []),
+      ...(options.maxSteps ? ['--max-steps', options.maxSteps] : []),
+    ])
+    const session = JSON.parse(await readFile(join(options.out, 'session.json'), 'utf8'))
+    console.log('模型回答', session.answer)
+    for (const view of [session.final, session.other])
+      if (view?.text) console.log('实际回读', view.text)
+    console.log('会话与回读文件', resolve(options.out))
+  } else if (process.argv[2] === '--desktop') {
+    process.argv.splice(2, 1)
+    await import('../desktop-live/demo.mjs')
+  } else if (process.argv[2] === '--explore') {
     process.argv.splice(2, 1)
     await import('../explore/demo.mjs')
   } else await import('./demo.mjs')

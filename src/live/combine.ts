@@ -4,9 +4,14 @@ import { record } from './agent-model.js'
 import { loadLive, withLive, type Grant } from './index.js'
 
 type Selection = Grant & { pin: string; with?: string; withPin?: string; confirmShare?: boolean }
-type Window = { client: Client; code: boolean }
+export type Window = { client: Client; kind: 'web' | 'code' | 'desktop'; code: boolean }
 type Peer = Pick<Client, 'listTools' | 'callTool'>
 type Manifest = Awaited<ReturnType<typeof loadLive>>
+
+function liveWindow(client: Client, { source }: Manifest): Window {
+  const kind = source.type === 'code' || source.type === 'desktop' ? source.type : 'web'
+  return { client, kind, code: kind === 'code' }
+}
 
 async function inventory(client: Client, manifest: Manifest) {
   const page = await client.listTools()
@@ -52,7 +57,7 @@ async function combine(first: Client, second: Client, a: Manifest, b: Manifest):
         schema,
         options,
       )
-      // live-explore advertises available actions after each interaction. Keep
+      // Web and desktop views advertise available actions after each interaction. Keep
       // those names consistent with listTools without editing any page text.
       const view = result.structuredContent
       if (!target.prefix || !record(view) || !Array.isArray(view.controls)) return result
@@ -77,9 +82,7 @@ export async function connected<T>(
   const { pin, with: other, withPin, confirmShare, confirmOpen, confirmEdit } = o
   const grant = { confirmOpen, confirmEdit }
   if (other === undefined && withPin === undefined && !confirmShare)
-    return withLive(bundle, pin, grant, (client, m) =>
-      run(client, { client, code: m.source.type === 'code' }),
-    )
+    return withLive(bundle, pin, grant, (client, m) => run(client, liveWindow(client, m)))
   if (!other || !withPin || confirmShare !== true) throw new Error('LIVE_CONFIRM_SHARE')
   // Verify both revisions and both permission sets before opening any window.
   const left = await realpath(bundle)
@@ -89,11 +92,7 @@ export async function connected<T>(
   if (left === right || pin === withPin) throw new Error('LIVE_DUPLICATE_APPLICATION')
   return withLive(left, pin, grant, (first) =>
     withLive(right, withPin, grant, async (second) =>
-      run(
-        await combine(first, second, a, b),
-        { client: first, code: a.source.type === 'code' },
-        { client: second, code: b.source.type === 'code' },
-      ),
+      run(await combine(first, second, a, b), liveWindow(first, a), liveWindow(second, b)),
     ),
   )
 }

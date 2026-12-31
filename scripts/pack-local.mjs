@@ -43,6 +43,11 @@ try {
     join(root, 'examples/desktop/MeasureDesk.swift'),
     join(staging, 'examples/desktop/MeasureDesk.swift'),
   )
+  await mkdir(join(staging, 'runtime/macos'), { recursive: true })
+  await copyFile(
+    join(root, 'runtime/macos/Session.swift'),
+    join(staging, 'runtime/macos/Session.swift'),
+  )
   await copyFile(join(root, 'docs/installation.md'), join(staging, 'README.md'))
   const [archive] = JSON.parse(
     execFileSync(
@@ -52,6 +57,7 @@ try {
     ),
   )
   const required = [
+    'runtime/macos/Session.swift',
     'package.json',
     'README.md',
     'examples/desktop/MeasureDesk.swift',

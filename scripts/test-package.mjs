@@ -44,6 +44,10 @@ try {
     pack.file,
   )
   const installed = join(temp, 'node_modules', 'any2mcp')
+  assert.deepEqual(
+    await readFile(join(installed, 'runtime/macos/Session.swift')),
+    await readFile(join(root, 'runtime/macos/Session.swift')),
+  )
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
   assert.equal(metadata.private, true)
   assert.equal(metadata.scripts, undefined)

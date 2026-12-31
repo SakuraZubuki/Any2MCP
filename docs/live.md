@@ -1,6 +1,6 @@
 # 让 AI 自主使用软件
 
-[从未知网页的控件生成服务](explore.md) · [真实网页演示](explore-sources.md) · [本机模型与多窗口操作](live-agent.md)
+[从原生软件的窗口生成服务](desktop-live.md) · [从未知网页的控件生成服务](explore.md) · [真实网页演示](explore-sources.md) · [本机模型与多窗口操作](live-agent.md)
 
 给模型一句话。
 

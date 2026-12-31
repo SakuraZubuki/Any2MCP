@@ -39,7 +39,17 @@ const asset = z
   .string()
   .max(256)
   .regex(/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css)$/)
+export const desktopSource = z.strictObject({
+  type: z.literal('desktop'),
+  file: absolute,
+  digest,
+  controls: z.array(z.string().trim().min(1).max(120)).max(64),
+  approval: digest.optional(),
+  trials: z.boolean(),
+})
+export type DesktopSource = z.infer<typeof desktopSource>
 export const source = z.discriminatedUnion('type', [
+  desktopSource,
   z.strictObject({ type: z.literal('code'), file: absolute, digest }),
   z.strictObject({
     type: z.literal('url'),

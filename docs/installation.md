@@ -21,6 +21,18 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 
 安装时不会启动学习、读取用户目录或修改 MCP 客户端配置。
 
+## 从 macOS 原生窗口生成工具
+
+在图形会话中使用有辅助功能权限的终端和系统 Swift 工具。选择可信、已退出、允许读取窗口所有内容的单窗口应用。把示例路径替换为测试应用的实际位置。先生成只读服务，查看 `preview/report.json` 的 `identity.candidates`，再单独批准控件。以下第二条命令仅适用于窗口里有对应英文标签的应用。
+
+```sh
+./node_modules/.bin/any2mcp live-desktop ./TripLedger.app --confirm-open --out preview
+./node_modules/.bin/any2mcp live-desktop ./TripLedger.app --confirm-open --confirm-edit \
+  --allow-control Amount --allow-control Nights --allow-control Calculate --out desk
+```
+
+把 `desk/mcp.json` 的条目加入 MCP 客户端，让 AI 调用 `desktop_read`，根据界面填写金额和晚数，再点击计算并回读结果。同一连接共用一个新应用实例，关闭时请求它退出。启动本身可能恢复数据、写入偏好或联网。临时目录不能隔离应用的系统权限。只在接受全部影响的测试环境使用。`--confirm-trials` 会重复实际操作两轮，只适用于可随时丢弃的测试数据和无外部影响的动作。
+
 ## 从应用本身生成网页工具
 
 对已审阅、允许在断网副本中执行的本机 HTML，可以直接让 `live-explore` 从可见界面生成 MCP。示例文件 `my-app.html` 内嵌脚本和样式。对外置静态资源，每个文件须另加 `--asset 文件名`。仅查看时去掉 `--confirm-edit`。

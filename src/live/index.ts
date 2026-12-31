@@ -11,6 +11,7 @@ import { VERSION } from '../version.js'
 import { identifier } from '../primitives.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
+import { openDesktop, getDesktopSource } from './desktop.js'
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
@@ -18,7 +19,15 @@ import { getSource, readCode, hash, jsonFile, source, mounted, type Source } fro
 import type { LiveApp } from './types.js'
 
 export type Grant = { confirmOpen?: boolean; confirmEdit?: boolean }
-type Create = Grant & { out: string; asset?: string[]; visible?: boolean; only?: string[] }
+type Create = Grant & {
+  allowControl?: string[]
+  approveVisible?: string
+  confirmTrials?: boolean
+  out: string
+  asset?: string[]
+  visible?: boolean
+  only?: string[]
+}
 const proof = z.record(z.string(), z.json())
 const action = z.strictObject({
   name: identifier,
@@ -49,6 +58,7 @@ async function open(
   edit = false,
   scope?: string[],
 ): Promise<LiveApp> {
+  if (s.type === 'desktop') return openDesktop(s, expected, scope)
   if (s.type === 'code') {
     const initial = await readCode(s.file)
     if (initial.digest !== s.digest) throw new Error('LIVE_CHANGED')
@@ -90,9 +100,13 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   return m
 }
 function readName(s: Source) {
-  return s.type === 'code' ? 'code_read' : 'web_read'
+  return s.type === 'desktop' ? 'desktop_read' : s.type === 'code' ? 'code_read' : 'web_read'
 }
-export async function createLive(family: 'code' | 'web' | 'explore', target: string, o: Create) {
+export async function createLive(
+  family: 'code' | 'web' | 'explore' | 'desktop',
+  target: string,
+  o: Create,
+) {
   authorize(o, false)
   const dest = resolve(o.out)
   if (
@@ -102,7 +116,10 @@ export async function createLive(family: 'code' | 'web' | 'explore', target: str
     })
   )
     throw new Error('LIVE_DESTINATION_EXISTS')
-  const s = await getSource(family === 'explore' ? 'web' : family, target, o.asset)
+  const s =
+    family === 'desktop'
+      ? await getDesktopSource(target, o)
+      : await getSource(family === 'explore' ? 'web' : family, target, o.asset)
   const visible = family !== 'code' && !!o.visible
   const app = await open(s, visible, undefined, family === 'explore', !!o.confirmEdit, o.only)
   let m: Manifest
@@ -140,11 +157,8 @@ export async function createLive(family: 'code' | 'web' | 'explore', target: str
     await save(join(temp, 'live.json'), m)
     await save(join(temp, 'mcp.json'), {
       mcpServers: {
-        ['any2mcp_' + family + (m.explore ? '_' + pin.slice(0, 8) : '')]: transport(
-          dest,
-          pin,
-          m.edit,
-        ),
+        ['any2mcp_' + family + (m.explore || s.type === 'desktop' ? '_' + pin.slice(0, 8) : '')]:
+          transport(dest, pin, m.edit),
       },
     })
     const report = {
@@ -224,13 +238,14 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
         {
           description: a.description,
           inputSchema: z.strictObject(tool.inputSchema),
-          ...(m.explore && a.name === 'web_read'
+          ...((m.explore && a.name === 'web_read') ||
+          (m.source.type === 'desktop' && a.name === 'desktop_read')
             ? { _meta: { 'any2mcp/visible-controls': true } }
             : {}),
           annotations: {
             readOnlyHint: !a.mutates,
-            destructiveHint: !!m.explore && a.mutates,
-            openWorldHint: false,
+            destructiveHint: (!!m.explore || m.source.type === 'desktop') && a.mutates,
+            openWorldHint: m.source.type === 'desktop',
           },
         },
         async (input) => {
@@ -245,7 +260,7 @@ export async function liveRuntime(directory: string, pin: string, o: Grant) {
             }
           } catch (e) {
             const reason =
-              e instanceof Error && /^(?:CODE|LIVE_WEB)_[A-Z_]+$/.test(e.message)
+              e instanceof Error && /^(?:CODE|LIVE_WEB|DESKTOP)_[A-Z_]+$/.test(e.message)
                 ? e.message
                 : 'LIVE_OPERATION'
             return { isError: true, content: [{ type: 'text' as const, text: reason }] }
