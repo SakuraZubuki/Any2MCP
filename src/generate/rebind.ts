@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { learned, type Capability } from '../capability.js'
-import { learnDataset, type DatasetSource } from '../dataset/index.js'
+import { learnDataset, learnDatasetExamples, type DatasetSource } from '../dataset/index.js'
 import { snapshot, decode } from '../dataset/reader.js'
 import type { Inspection } from './inspect.js'
 
@@ -61,6 +61,34 @@ export async function rebind(
         updates.has(t.evidence.fingerprint)
       )
         continue
+      if (old.projection) {
+        // A column label alone does not prove an example-based projection.
+        // Independently re-learn the exact mapping for each consuming lesson.
+        let replacement: Capability | undefined
+        for (const task of tasks.filter((task) =>
+          task.original.tools.some((o) => o.evidence.fingerprint === t.evidence.fingerprint),
+        )) {
+          const source = task.project.sources.find((s) => s.name === t.name)
+          if (source?.kind !== 'dataset') throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
+          const { contract } = await learnDatasetExamples(after.file, t.name, source.examples)
+          if (
+            !contract.projection ||
+            !same(contract, {
+              ...old,
+              sourceDigest: after.sourceDigest,
+              rows: contract.rows,
+              keyColumn: position(old.keyColumn),
+              selected: old.selected.map(position),
+              projection: { ...old.projection, binding: contract.projection.binding },
+            })
+          )
+            throw new Error('REFRESH_SNAPSHOT_INTERFACE')
+          replacement = learned({ ...t, contract })
+        }
+        if (!replacement) throw new Error('REFRESH_NEEDS_NEW_EVIDENCE')
+        updates.set(t.evidence.fingerprint, replacement)
+        continue
+      }
       const { contract } = await learnDataset(after.file, t.name, {
         key: old.automatic ? undefined : headers[old.keyColumn - 1]!,
         columns: old.selected.map((n) => headers[n - 1]!),

@@ -1,0 +1,5 @@
+[
+  { "input": "stockCount", "output": "STOCK_COUNT" },
+  { "input": "boxWidthCm", "output": "BOX_WIDTH_CM" },
+  { "input": "parcelWeight", "output": "PARCEL_WEIGHT" }
+]

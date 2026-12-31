@@ -1,3 +1,5 @@
+import { prepareInline, isInline } from './inline.js'
+import { parseTableExamples } from '../table/examples.js'
 import { loadTools, learned, type Capability } from '../capability.js'
 import { isWrite, type Policy } from '../catalog.js'
 import { resolveGrants } from '../grants.js'
@@ -10,6 +12,8 @@ import { discoverWidget } from '../widget/index.js'
 import { maxCandidates, type Project } from './project.js'
 
 export type Grants = Policy & {
+  lesson?: boolean
+  allowOperation?: string[]
   agreeAs?: string
   discover?: boolean
   confirmSamples?: boolean
@@ -62,8 +66,10 @@ export async function prepareSources(
   )
     throw new Error('GENERATE_SCOPE')
   const existing = project.sources.filter((s) => s.kind === 'catalog').map((s) => s.name)
-  const { authorize, scope } = await resolveGrants(policy)
+  const grants = await resolveGrants(policy)
+  const { authorize, scope } = grants
   const tools: Capability[] = []
+  const pending = new Map<string, () => Promise<Capability>>()
   if (existing.length) {
     const loaded = (await loadTools(directory)).filter((t) => existing.includes(t.name))
     if (loaded.some(isWrite)) throw new Error('GENERATE_WRITE_FORBIDDEN')
@@ -72,12 +78,17 @@ export async function prepareSources(
   // Resolve *all* grants and offline documents before the first demonstration.
   for (const source of project.sources) {
     if (source.kind === 'catalog') continue
+    if (isInline(source)) {
+      pending.set(source.name, await prepareInline(source, policy, grants))
+      continue
+    }
     const origin = source.kind === 'spec' ? source.origin : new URL(source.url).origin
     if (!policy.allowOrigin.includes(origin)) throw new Error('GENERATE_ORIGIN_REQUIRED')
     if (source.kind === 'widget' && !policy.confirmWidget)
       throw new Error('GENERATE_CONFIRM_WIDGET')
     if ((source.kind === 'json' || source.kind === 'table') && !policy.confirmRead)
       throw new Error('GENERATE_CONFIRM_READ')
+    if (source.kind === 'table') parseTableExamples(source.examples)
     if (source.kind === 'rpc' && !policy.allowRpc?.includes(source.name))
       throw new Error('GENERATE_RPC_REQUIRED')
     if (source.kind === 'spec' || source.kind === 'graphql' || source.kind === 'rpc') {
@@ -96,6 +107,14 @@ export async function prepareSources(
   }
   return async () => {
     for (const source of project.sources) {
+      const prepare = pending.get(source.name)
+      if (prepare) {
+        const key = declarationKey(source)
+        const result = shared?.get(key) ?? (await prepare())
+        shared?.set(key, result)
+        tools.push(result)
+        continue
+      }
       if (source.kind !== 'json' && source.kind !== 'widget' && source.kind !== 'table') continue
       const key = declarationKey(source)
       const result =

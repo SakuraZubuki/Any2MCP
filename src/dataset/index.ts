@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
+import { binding, matchExamples, parseExamples, projection, validNames } from './examples.js'
 import {
   DatasetError,
   decode,
   formats,
+  inspectKey,
+  keyValue,
   maxColumns,
   maxRows,
   normalized,
@@ -19,8 +22,8 @@ const input = z.strictObject({ name: z.literal('key'), min: z.literal(1), max: z
 const output = z.strictObject({ name: identifier, min: z.literal(0), max: z.literal(4096) })
 const alias = (n: number, i: number) => (n === 1 ? 'value' : 'value_' + (i + 1))
 
-// Only one-based column numbers leave the learner. Neither source labels,
-// row contents, filesystem paths nor a user-controlled selector are persisted.
+// Source columns are recorded by position only. Example-based lookups also
+// publish the reviewed aliases, never row values, source headings or paths.
 export const datasetContract = z
   .strictObject({
     provider: z.literal('dataset'),
@@ -34,6 +37,7 @@ export const datasetContract = z
     selected: z.array(column).min(1).max(16),
     inputs: z.tuple([input]),
     outputs: z.array(output).min(1).max(16),
+    projection: projection.optional(),
   })
   .refine(
     (c) =>
@@ -41,7 +45,12 @@ export const datasetContract = z
       c.selected.every((n) => n <= c.columns && n !== c.keyColumn) &&
       new Set(c.selected).size === c.selected.length &&
       c.selected.length === c.outputs.length &&
-      c.outputs.every((field, i) => field.name === alias(c.selected.length, i)),
+      (c.projection
+        ? !c.automatic &&
+          c.rows >= c.projection.training + 1 &&
+          validNames(c.outputs.map((o) => o.name)) &&
+          c.projection.binding === binding(c, c.projection.training)
+        : c.outputs.every((field, i) => field.name === alias(c.selected.length, i))),
   )
 export type DatasetContract = z.infer<typeof datasetContract>
 export function isDatasetIdentity(name: string, c: DatasetContract) {
@@ -49,7 +58,7 @@ export function isDatasetIdentity(name: string, c: DatasetContract) {
 }
 
 export function describeDataset(c: DatasetContract) {
-  const output = c.selected.map((n, i) => 'column ' + n + ' as ' + alias(c.selected.length, i))
+  const output = c.selected.map((n, i) => 'column ' + n + ' as ' + c.outputs[i]!.name)
   return (
     'Look up one exact key in column ' +
     c.keyColumn +
@@ -59,28 +68,6 @@ export function describeDataset(c: DatasetContract) {
     output.join(', ') +
     '.'
   )
-}
-
-function keyValue(value: string) {
-  if (
-    value.length < 1 ||
-    value.length > 256 ||
-    value !== value.trim() ||
-    /[\p{Cc}\p{Cf}]/u.test(value) ||
-    Buffer.from(value).toString() !== value
-  )
-    return
-  return value.normalize('NFC')
-}
-function inspectKey(rows: string[][], n: number) {
-  const index = new Map<string, string[]>()
-  for (const row of rows) {
-    const key = keyValue(row[n - 1]!)
-    if (key === undefined) return { error: 'INVALID_KEY' } as const
-    if (index.has(key)) return { error: 'DUPLICATE_KEY' } as const
-    index.set(key, row)
-  }
-  return { index } as const
 }
 
 function explicit(table: Table, n: number) {
@@ -152,6 +139,50 @@ export async function learnDataset(
     inputs: [{ name: 'key', min: 1, max: 256 }],
     outputs: selected.map((_, i) => ({ name: alias(selected.length, i), min: 0, max: 4096 })),
   })
+  return { name, contract }
+}
+
+export async function learnDatasetExamples(file: string, name: string, examples: unknown) {
+  if (!identifier.safeParse(name).success) throw new DatasetError('OPTIONS')
+  const { aliases, training, heldOut } = parseExamples(examples)
+  const { source, bytes } = await snapshot(file)
+  const data = await decode(bytes, source.format)
+  const { keyColumn, selected } = matchExamples(data, aliases, training)
+  if (data.rows.length <= training.length) throw new DatasetError('HOLDOUT_FAILED')
+  const layout = {
+    provider: 'dataset',
+    operation: name,
+    format: source.format,
+    sourceDigest: source.sourceDigest,
+    rows: data.rows.length,
+    columns: data.headers.length,
+    keyColumn,
+    automatic: false,
+    selected,
+    inputs: [{ name: 'key', min: 1, max: 256 }],
+    outputs: aliases.map((name) => ({ name, min: 0, max: 4096 })),
+  }
+  const checked = datasetContract.safeParse({
+    ...layout,
+    projection: {
+      training: training.length,
+      heldOut: 1,
+      binding: binding(layout, training.length),
+    },
+  })
+  if (!checked.success) throw new DatasetError('CONTRACT')
+  const contract = checked.data
+  // Reopen through the real read-only path only after fixing the unique
+  // mapping. A failed final lookup never triggers a different selection.
+  const observed = await runDataset(
+    contract,
+    heldOut.input,
+    new Map([[source.sourceDigest, source]]),
+  ).catch(() => {
+    throw new DatasetError('HOLDOUT_FAILED')
+  })
+  if (aliases.some((a) => observed[a] !== heldOut.output[a]))
+    throw new DatasetError('HOLDOUT_FAILED')
   return { name, contract }
 }
 

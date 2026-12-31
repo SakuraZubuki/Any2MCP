@@ -27,7 +27,7 @@ export function normalized(name: string) {
   return name.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
 }
 
-function sensitive(header: string) {
+export function sensitive(header: string) {
   const s = header.replace(/[^\p{L}\p{N}]/gu, '')
   return (
     /password|passwd|passcode|passphrase|secret|apikey|authkey|authcode|username|fullname|firstname|lastname|privatekey|accesskey|authorization|cookie|token|credential|session|email|phone|mobile|address|bankaccount|creditcard|cardnumber|nationalid|passport|birthdate|dateofbirth|socialsecurity|^(?:pwd|ssn|otp|login|auth|iban|dob)$/.test(
@@ -37,6 +37,28 @@ function sensitive(header: string) {
       s,
     )
   )
+}
+
+export function keyValue(value: string) {
+  if (
+    value.length < 1 ||
+    value.length > 256 ||
+    value !== value.trim() ||
+    /[\p{Cc}\p{Cf}]/u.test(value) ||
+    Buffer.from(value).toString() !== value
+  )
+    return
+  return value.normalize('NFC')
+}
+export function inspectKey(rows: string[][], n: number) {
+  const index = new Map<string, string[]>()
+  for (const row of rows) {
+    const key = keyValue(row[n - 1]!)
+    if (key === undefined) return { error: 'INVALID_KEY' } as const
+    if (index.has(key)) return { error: 'DUPLICATE_KEY' } as const
+    index.set(key, row)
+  }
+  return { index } as const
 }
 
 function json(source: string): Table {

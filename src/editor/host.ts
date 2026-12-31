@@ -3,19 +3,17 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, readFile, realpath, access, rm, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { extension, metadata, runner, settings } from './bridge.js'
+import { chainRunner, extension, metadata, runner, settings } from './bridge.js'
 
 function hash(...parts: (Buffer | string)[]) {
   const h = createHash('sha256')
   for (const part of parts) h.update(String(part.length) + ':').update(part)
   return h.digest('hex')
 }
-export const bridgeDigest = hash(
-  JSON.stringify(metadata),
-  JSON.stringify(settings),
-  extension,
-  runner,
-)
+const scriptDigest = (script: string) =>
+  hash(JSON.stringify(metadata), JSON.stringify(settings), extension, script)
+export const bridgeDigest = scriptDigest(runner)
+export const chainBridgeDigest = scriptDigest(chainRunner)
 
 async function regular(path: string, limit: number) {
   const info = await lstat(path)
@@ -126,7 +124,11 @@ async function launch(app: Installation, root: string) {
   })
 }
 
-export async function session(app: Installation, request: unknown): Promise<unknown> {
+export async function session(
+  app: Installation,
+  request: unknown,
+  chain = false,
+): Promise<unknown> {
   // Short private path avoids IPC socket path length limits in macOS GUI sessions.
   const root = await realpath(await mkdtemp('/tmp/a2e-'))
   try {
@@ -136,7 +138,7 @@ export async function session(app: Installation, request: unknown): Promise<unkn
       'data/User/settings.json': JSON.stringify(settings),
       'lab/package.json': JSON.stringify(metadata),
       'lab/extension.cjs': extension,
-      'lab/suite.cjs': runner,
+      'lab/suite.cjs': chain ? chainRunner : runner,
       'request.json': JSON.stringify(request),
     }))
       await writeFile(join(root, name), content, { flag: 'wx', mode: 0o600 })

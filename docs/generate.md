@@ -2,6 +2,14 @@
 
 给出几组任务级的输入和期望输出，指明可供尝试的工具。`generate` 通过真实 MCP 调用找出匹配样例的最短流程，为每个来源分配角色，验证后生成客户端配置。示例可以只描述结果，也可以标记示范过程中观察到的交接值。工具顺序、参数名、固定列号、哪些结果需要交给下一步，都可以从样例推断。
 
+## 用一份示范还是分别提供样例
+
+若掌握各软件的先后关系和交接值，用 [`learn`](lesson.md) 从同一组示范自动派生各阶段样例。若各步示范另有来源，项目的 `sources` 也接受下列写法。每项都要有 `name`、`kind`、`examples`，可以附加 `from` 约束可读取的上游字段。
+
+- `dataset` 搭配[文件查询样例](dataset-examples.md)。`snapshot` 可指定已用 `--allow-dataset` 批准的内容摘要。
+- `filter`、`vim`、`editor` 各用字符串的 `input` 和 `output`。`filter` 可用 `profile` 选择已授予的配置摘要。两个编辑器接受 `maxSteps` 为 1 或 2。命令行分别授权 `--allow-filter`、`--allow-vim` 或 `--allow-editor`。
+- `spec-examples` 使用 `origin`、`document`、`candidates` 和[列表查询示例](spec-examples.md)，需批准来源和每个操作，并传 `--confirm-read`。普通项目的 `spec` 仍按文档编译。`learn` 的路线语法用 `spec` 表示示范选取，编译后对应 `spec-examples`。
+
 ## 不指定工具名时怎样搜索
 
 若愿意让整个已授权只读目录接收这些非敏感样例，将 `sources` 设为字符串 `"granted"`。命令行还需独立提供 `--discover` 和 `--confirm-samples`。未授权工具不会进入候选，目录大于 256 项时需通过授权范围或 `--only` 缩小。`pool` 记录参与搜索的候选名称，`selected` 只含最终使用的工具。调用上限或候选枚举上限耗尽时会停止，不会把尚未完成排除的方案宣布为唯一解。

@@ -50,6 +50,36 @@ try {
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  const lessonFile = join(root, 'examples/labels/lookup.json')
+  const preview = request('preview-lesson', lessonFile)
+  assert.equal(preview.observations.taskHoldout, 1)
+  assert.ok(!JSON.stringify(preview).includes('stockCount'))
+  const learned = request(
+    'learn',
+    lessonFile,
+    '--allow-dataset',
+    join(root, 'examples/labels/stock.csv'),
+    '--confirm-samples',
+    '--out',
+    'observed',
+  )
+  assert.equal(learned.verification.passed, 4)
+  assert.equal(learned.observations[0].keyColumn, 3)
+  assert.equal(learned.observations[0].fields[0].column, 4)
+  const consumer = new Client({ name: 'installed-observations', version: pkg.version })
+  try {
+    const config = JSON.parse(await readFile(join(temp, 'observed/mcp.json'), 'utf8')).mcpServers
+      .any2mcp
+    await consumer.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await consumer.listTools()).tools.map((t) => t.name),
+      ['product_field'],
+    )
+    const reply = await consumer.callTool({ name: 'product_field', arguments: { sku: 'J90' } })
+    assert.deepEqual(reply.structuredContent, { field: 'productModel' })
+  } finally {
+    await consumer.close()
+  }
   const app = await warehouse()
   try {
     const generated = await runAsync(
@@ -562,6 +592,7 @@ try {
         installed: true,
         liveTeaching: true,
         recordedRestore: true,
+        learnedFromObservations: learned.verification.passed,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,
         diagnosed: diagnosis.status,

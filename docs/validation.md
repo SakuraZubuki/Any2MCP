@@ -1,5 +1,34 @@
 # 验证记录
 
+## v0.17.0
+
+本轮使用 macOS arm64、Node.js 20.20.2 和仓库锁定的依赖。参考测试需相应的工作簿读取器。VS Code 需系统图形会话和可信的正式版，测试期间会短暂显示窗口。只用合成数据。选择新目录，在仓库根目录依次执行。
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run build
+ANY2MCP_ODS_REFERENCE=1 ANY2MCP_XLSX_REFERENCE=1 ANY2MCP_EDITOR_TEST=1 \
+  ANY2MCP_EDITOR_CHAIN_TEST=1 node --test --test-concurrency=1 test/*.test.mjs
+node --test examples/labels/contract.test.mjs
+node examples/labels/desk.mjs --out .any2mcp/labels --check
+node examples/labels/desk.mjs --out .any2mcp/vim-labels --with-vim --check
+node examples/labels/desk.mjs --out .any2mcp/code-labels --with-editor --check
+npm run test:package
+```
+
+| 范围 | 本机实测 |
+| --- | --- |
+| 主测试 | 464 项通过，0 失败，0 跳过。含单步和两步编辑器测试、ODS 与 XLSX 对照读取，以及原有写入、核验和重学用例 |
+| [统一示范](lesson.md) | [8 项测试](../test/lesson.test.mjs)包含授权不足时零请求、两份文件组合、调序重学、API 冲突、网页多解、Prettier 参数和两层验收。已计入主测试 |
+| 自选文件窗口 | [单独测试](../examples/labels/contract.test.mjs)使用中文鸟类数据，错误的任务验收值未发布任何文件，改正后新键 P04 和 P05 分别返回丹顶鹤、麻雀。默认未导出示范 |
+| 同时从三种来源学习 | [核对脚本](../examples/labels/check.mjs)在窗口用 E50、F60，重启后用 G70、H80、J90。旧列表只读取一次，未批准列表零请求。特意改错 E50 或在页面移除它时，界面清除结果。Vim 组合也通过同样检查 |
+| 真实编辑器交接 | 安装后的 CLI 根据文件和交接值选出 132 条候选中的一条。窗口与重新启动的配置通过上述五个新键。E50 返回 `DELIVERY_ZONE` |
+| 独立安装 | 临时目录安装私有包，检查实际导出的 `product_field`。独立 SDK 进程用 J90 得到 `productModel`。同时验证工具包、教学、恢复、过滤器、文件、团队和联合查询 |
+| 从整个目录中选择工具 | 新安装的 CLI 从 168 项候选中选择查包裹、查配送区和算运费三步，核对 12 笔新货单。工具库窗口将 3.5 英寸换算为 8.89 厘米 |
+
+`--check` 限定为内置样例，记录两张窗口截图、`checks.json` 和新生成的 `task.json`。320、390 和 1280 像素宽度各检查一次页面是否横向溢出。桌面软件及浏览器、npm 依赖、具体合成数据和用户配置不会跟随私有 CLI 包一同安装。测试覆盖这些操作和样本，尚未度量任意应用的学习成功率。
+
 ## v0.16.0
 
 实测环境为 macOS arm64、Node.js 20.20.2。本节将自动化测试、安装包验证和示例调用分开计数。全部使用本机授权程序和合成数据。浏览器需 Chrome 或 Playwright Chromium，编辑器验证会打开使用独立配置的实例。完整参考测试还需安装对应的工作簿导出器。请按顺序执行，演示选择新目录。

@@ -4,7 +4,22 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.16.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.17.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 从四行示范生成自己的 MCP
+
+准备 Node.js 20.19+、npm 和 Chrome 或 Playwright Chromium。第一次运行可以直接使用预填的本机样例。
+
+```sh
+npm ci --ignore-scripts
+npm run labels -- --out .any2mcp/first
+```
+
+在[示范窗口](docs/lesson.md)点击「学习并验证」。两行用于推断，每项操作和最终任务各留一行验收。生成后试 `E50`。CSV、网页表格和两个候选 GET 中选出的接口会分别查找，全部一致才返回 `deliveryZone`。窗口会列出推断出的列和操作。关闭后可用 `.any2mcp/first/task.json` 重新启动。输出目录请使用新路径。
+
+- **换自己的来源**　加 `--file`、`--page` 或 `--spec` 等参数。可以单独使用[六种文件格式](docs/dataset-examples.md)中的一种，也可以同时从[可见网页](docs/table-examples.md)与[获准 API](docs/spec-examples.md)学习。只使用已审核的非敏感本地数据。
+- **交给其他软件继续处理**　在 macOS 标准版 VS Code 上运行 `npm run labels -- --with-editor --out .any2mcp/editor`。给出交接值后，系统从文件和[真实编辑器](docs/editor-chain.md)学会 `E50 → deliveryZone → DELIVERY_ZONE`。会短暂打开独立编辑器窗口。另有 `--with-vim` 预填示例。
+- **不用界面**　`preview-lesson` 检查示范结构，`learn` 生成并独立复验 MCP 包，`refresh --lesson` 检查旧任务。示范者指定可使用的软件顺序。顺序未知时，可从已有目录[搜索并组合工具](docs/generate.md)。
 
 ## 试用整套工具库
 
@@ -355,7 +370,7 @@ node dist/cli.js config --tools .any2mcp/pandoc --allow-pandoc
 | [ICU](docs/icu.md) | 验证已注册的转换标识、固定样例和独立输入 | 已审阅子集，`--allow-icu` 授权，可用 `--only` 选择单项 |
 | [OpenRPC](docs/rpc.md) | 从本地文档选取 JSON-RPC 2.0 方法，按名称或位置传值 | 仅限核实过的本机只读方法，同时传 `--allow-origin` 和 `--allow-rpc` |
 | [WebAssembly](docs/wasm.md) | 从多组样例定位数值导出函数和实参次序 | 仅限已审阅的无导入整数算术子集，按文件 `--allow-wasm`，运行时复核 |
-| [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET，可选[数组按键查行](docs/spec-lookup.md) | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，导入本身不会连接应用 |
+| [扩展 OpenAPI](docs/spec.md) | 从 3.0 / 3.1 JSON 文档导入带路径参数、必填查询参数和嵌套对象的 GET，可选[数组按键查行](docs/spec-lookup.md) | `import-spec` 只支持有限类型与本地引用，逐项报告拒绝原因，默认离线导入，[示范模式](docs/spec-examples.md)只读取逐项批准的 GET 数组 |
 | 原生测试面板 | 学习 Swift AppKit 控件间的输入顺序、动作和读数 | 需提供并逐次批准测试源码，不访问其他应用或既有窗口 |
 | 原有 OpenAPI 3.1 JSON | 有 operationId 的 GET，必填字符串查询参数和固定 JSON 对象响应 | 仅支持[示例](examples/titles.openapi.json)覆盖的严格子集，不含引用、鉴权、模板路径和嵌套响应 |
 | Pandoc | 根据已安装版本列出的读写格式，逐项试转 CommonMark、GFM、Markdown 和 HTML 到纯文本 | 专用适配器，仅允许文本输入，无文件名、命令参数或自定义可执行文件 |

@@ -105,13 +105,18 @@ function argv(row: Selection) {
 }
 
 export async function learnFilter(file: string, name: string, examples: unknown) {
+  return learnBoundFilter(await loadProfile(file), name, examples)
+}
+
+// Reuse the exact binding approved during project preflight, including the
+// resolved executable and the permitted option combinations.
+export async function learnBoundFilter(binding: Binding, name: string, examples: unknown) {
   identifier.parse(name)
   const parsed = samples.safeParse(examples)
   if (!parsed.success)
     throw new Error('FILTER_EXAMPLES: supply 2-8 distinct text inputs with exact outputs.')
   const training = parsed.data.slice(0, -1)
   const validation = parsed.data.at(-1)!
-  const binding = await loadProfile(file)
   const { all, usageLine, helpDigest } = await candidates(binding)
   const matches: Selection[] = []
   const start = Date.now()

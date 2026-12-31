@@ -10,7 +10,8 @@ type Filter = {
 // Executed entirely in a script-disabled page. The caller receives no rows at
 // discovery and at most one exact match at runtime. No cell values in errors.
 export function inspectTable(filter: Filter) {
-  if (filter.training && filter.training.length !== 2) return { error: 'TABLE_EXAMPLES' }
+  if (filter.training && (filter.training.length < 2 || filter.training.length > 11))
+    return { error: 'TABLE_EXAMPLES' }
   const text = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim()
   const unclipped = new WeakMap<HTMLElement, boolean>()
   function withinLayout(e: HTMLElement): boolean {

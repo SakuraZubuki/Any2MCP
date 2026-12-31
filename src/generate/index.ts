@@ -1,3 +1,4 @@
+import { readLesson } from './lesson.js'
 import { agreementPlan } from './agreement.js'
 import { mkdir, mkdtemp, rm, lstat } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
@@ -34,6 +35,10 @@ async function compileBundle(
   })
 }
 
+export async function learn(file: string, directory: string, target: string, policy: Grants) {
+  const { projects, agreeAs } = await readLesson(file)
+  return generateProjects(projects, directory, target, { ...policy, lesson: true, agreeAs })
+}
 export async function generate(
   file: string | string[],
   directory: string,

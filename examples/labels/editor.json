@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "print_label",
+  "routes": [[{ "kind": "dataset" }, { "kind": "editor", "maxSteps": 2 }]],
+  "examples": [
+    { "input": { "sku": "A10" }, "via": ["stockCount"], "output": { "label": "STOCK_COUNT" } },
+    { "input": { "sku": "B20" }, "via": ["boxWidthCm"], "output": { "label": "BOX_WIDTH_CM" } },
+    { "input": { "sku": "C30" }, "via": ["parcelWeight"], "output": { "label": "PARCEL_WEIGHT" } },
+    { "input": { "sku": "D40" }, "output": { "label": "BILLING_STATUS" } }
+  ]
+}

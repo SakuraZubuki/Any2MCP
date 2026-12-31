@@ -10,7 +10,7 @@ import type { TableContract } from './index.js'
 const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex')
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 export const projection = z.strictObject({
-  training: z.literal(2),
+  training: z.int().min(2).max(11),
   heldOut: z.literal(1),
   width: z.int().min(2).max(16),
   positions: z.array(z.int().min(0).max(15)).min(2).max(16),
@@ -23,6 +23,7 @@ type Column = { header: string; alias: string }
 function binding(caption: string | null, columns: Column[], p: Omit<Projection, 'binding'>) {
   return hash([
     'table-examples-v1',
+    ...(p.training === 2 ? [] : [p.training]),
     p.target,
     caption,
     p.schemaDigest,
@@ -69,7 +70,10 @@ const row = (max: number) =>
     (v) => (v && typeof v === 'object' && Object.hasOwn(v, '__proto__') ? null : v),
     z.record(identifier, text(max)),
   )
-const samples = z.array(z.strictObject({ input: row(256), output: row(4096) })).length(3)
+const samples = z
+  .array(z.strictObject({ input: row(256), output: row(4096) }))
+  .min(3)
+  .max(12)
 export function parseTableExamples(raw: unknown) {
   const parsed = samples.safeParse(raw)
   if (!parsed.success) throw new Error('TABLE_EXAMPLES')
@@ -88,16 +92,16 @@ export function parseTableExamples(raw: unknown) {
         Object.keys(output).length !== aliases.length ||
         aliases.some((a) => !Object.hasOwn(output, a)),
     ) ||
-    new Set(data.map((s) => s.input[key])).size !== 3
+    new Set(data.map((s) => s.input[key])).size !== data.length
   )
     throw new Error('TABLE_EXAMPLES')
   return {
     key,
     aliases,
     training: data
-      .slice(0, 2)
+      .slice(0, -1)
       .map((s) => ({ key: s.input[key]!, output: aliases.map((a) => s.output[a]!) })),
-    heldOut: data[2]!,
+    heldOut: data.at(-1)!,
   }
 }
 
@@ -121,7 +125,7 @@ async function tables(page: Page) {
   return surface.descriptors.filter((table) => !table.error)
 }
 
-// Each alias specifies one exact two-cell vector. Its matching columns form
+// Each alias specifies one exact training vector. Its matching columns form
 // either the same set as another alias's, or a disjoint set. Thus a group with
 // fewer columns than aliases is impossible. Any viable non-singleton group is
 // ambiguous. No permutations or held-out values are needed.
@@ -167,7 +171,7 @@ export async function inferProjection(
           alias,
         }))
         const evidence = {
-          training: 2 as const,
+          training: training.length,
           heldOut: 1 as const,
           positions,
           width: headings.length,

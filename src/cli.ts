@@ -8,7 +8,8 @@ import { challenge } from './generate/challenge.js'
 import { serveBatch } from './generate/gateway.js'
 import { batchPin } from './generate/batch.js'
 import { refresh } from './generate/refresh.js'
-import { generate } from './generate/index.js'
+import { readLesson } from './generate/lesson.js'
+import { generate, learn } from './generate/index.js'
 import { readProject, projectSuite } from './generate/project.js'
 import { draftTeam } from './team/contract.js'
 import { teamRuntime } from './team/index.js'
@@ -20,13 +21,13 @@ import { discoverIcu } from './icu/index.js'
 import { parseJson } from './strict-json.js'
 import { learnWasm } from './wasm/index.js'
 import { importRpc } from './rpc/index.js'
-import { learnDataset } from './dataset/index.js'
+import { learnDataset, learnDatasetExamples } from './dataset/index.js'
 import { learnNative } from './native/index.js'
 import { learnVim } from './vim/index.js'
 import { learnEditor } from './editor/index.js'
 import { importGraphql } from './graphql/index.js'
 import { discoverWidget } from './widget/index.js'
-import { importSpec, importSpecLookup } from './spec/index.js'
+import { importSpec, importSpecLookup, learnSpecExamples } from './spec/index.js'
 import { learnJson } from './json/index.js'
 import { discoverJourney } from './journey/index.js'
 import { discoverOffice } from './office/index.js'
@@ -76,6 +77,15 @@ const program = new Command()
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]
+async function reviewedExamples(file: string) {
+  const info = await lstat(file)
+  if (!info.isFile() || info.size > 512 * 1024) throw new Error('INVALID_EXAMPLES_FILE')
+  try {
+    return parseJson(await readFile(file))
+  } catch {
+    throw new Error('INVALID_EXAMPLES_FILE')
+  }
+}
 const runtime = (name: string) =>
   cmd(name)
     .option(
@@ -373,11 +383,17 @@ cmd('learn-dataset <file>')
     'Find a unique key in a reviewed CSV, TSV, JSON, XLSX, ODS or SQLite snapshot and select output columns.',
   )
   .requiredOption('--name <name>')
+  .option('--examples <file>', 'infer the key and output columns from independent examples')
   .option('--key <name>', 'exact column header for lookup')
   .option('--column <name>', 'include this output column (repeatable)', add, [])
   .action(async (file, o) => {
     await ensureVacant(o.tools, o.name)
-    const { name, contract } = await learnDataset(file, o.name, { key: o.key, columns: o.column })
+    if (o.examples !== undefined && (o.key !== undefined || o.column.length))
+      throw new Error('DATASET_SOURCE_OPTIONS')
+    const { name, contract } =
+      o.examples !== undefined
+        ? await learnDatasetExamples(file, o.name, await reviewedExamples(o.examples))
+        : await learnDataset(file, o.name, { key: o.key, columns: o.column })
     const path = await saveTool(
       o.tools,
       learned({ name, origin: 'file:dataset', path: '/' + name, contract }),
@@ -394,6 +410,9 @@ cmd('learn-dataset <file>')
           keyColumn,
           automatic,
           selected,
+          ...(contract.projection
+            ? { projection: contract.projection, outputs: contract.outputs.map((o) => o.name) }
+            : {}),
           authorization: 'none',
         },
         null,
@@ -422,7 +441,7 @@ cmd('learn-site <urls...>')
 cmd('learn-table <url>')
   .description('Learn a read-only row lookup from a visible local HTML table.')
   .option('--key <header>', 'unique key column by exact visible header')
-  .option('--examples <file>', 'learn a key and a projection from three reviewed row examples')
+  .option('--examples <file>', 'learn a key and projection from 3 to 12 reviewed row examples')
   .requiredOption('--name <name>', 'MCP tool name')
   .option('--caption <text>', 'exact visible table caption')
   .action(async (url, o) => {
@@ -587,14 +606,15 @@ cmd('learn-vim')
 cmd('learn-editor')
   .description('Select a built-in VS Code transformation from plaintext examples.')
   .requiredOption('--confirm-editor', 'start a local VS Code extension test instance')
+  .option('--max-steps <count>', 'try one or two consecutive built-in actions', '1')
   .requiredOption('--name <name>')
   .requiredOption('--examples <file>')
   .action(async (o) => {
     await ensureVacant(o.tools, o.name)
-    const { name, contract } = await learnEditor(
-      o.name,
-      JSON.parse(await readFile(o.examples, 'utf8')),
-    )
+    if (!['1', '2'].includes(o.maxSteps)) throw new Error('EDITOR_MAX_STEPS')
+    const { name, contract } = await learnEditor(o.name, await reviewedExamples(o.examples), {
+      maxSteps: Number(o.maxSteps),
+    })
     const file = await saveTool(
       o.tools,
       learned({ name, origin: 'editor:vscode', path: '/' + name, contract }),
@@ -602,7 +622,15 @@ cmd('learn-editor')
     const { command, training, heldOut, candidates } = contract
     console.log(
       JSON.stringify(
-        { file, command, training, heldOut, candidates, authorization: 'none' },
+        {
+          file,
+          command,
+          steps: contract.chain ? [command, contract.chain.second] : [command],
+          training,
+          heldOut,
+          candidates,
+          authorization: 'none',
+        },
         null,
         2,
       ),
@@ -664,7 +692,47 @@ cmd('import-spec <file>')
     '--lookup-key <column>',
     'select one array operation and expose a local lookup by unique column',
   )
+  .option('--examples <file>', 'select a documented array and columns from reviewed sample rows')
+  .option('--name <alias>', 'public name for a query selected by examples')
+  .option(
+    '--candidate <id>',
+    'approve this documented array GET for live examples (repeatable)',
+    add,
+    [],
+  )
+  .option('--confirm-read', 'allow reading the specified local GET responses')
   .action(async (file, o) => {
+    if (o.examples !== undefined || o.name !== undefined || o.candidate.length || o.confirmRead) {
+      if (
+        o.examples === undefined ||
+        !o.name ||
+        !o.candidate.length ||
+        !o.confirmRead ||
+        o.operation.length ||
+        o.lookupKey !== undefined
+      )
+        throw new Error('SPEC_EXAMPLES_OPTIONS')
+      await ensureVacant(o.tools, o.name)
+      const info = await lstat(file)
+      if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('SPEC_DOCUMENT')
+      const spec = await learnSpecExamples(
+        parseJson(await readFile(file)),
+        o.origin,
+        o.name,
+        await reviewedExamples(o.examples),
+        o.candidate,
+      )
+      const path = await saveTool(o.tools, learned(spec))
+      const { operation, examples, lookup } = spec.contract
+      console.log(
+        JSON.stringify(
+          { file: path, name: o.name, operation, lookup, examples, authorization: 'none' },
+          null,
+          2,
+        ),
+      )
+      return
+    }
     if (o.lookupKey !== undefined && o.operation.length !== 1)
       throw new Error('SPEC_LOOKUP_OPERATION')
     const doc = parseJson(await readFile(file))
@@ -904,7 +972,40 @@ program
     })
     console.log(batchPin(rows))
   })
+cmd('preview-lesson <file>')
+  .description(
+    'Inspect software boundaries and example counts without touching the referenced sources.',
+  )
+  .action(async (file) => console.log(JSON.stringify((await readLesson(file)).preview, null, 2)))
+
+runtime('learn <file>')
+  .description(
+    'Learn operations and publish a verified MCP task from a single set of software observations.',
+  )
+  .option(
+    '--allow-operation <id>',
+    'approve a documented array GET by operation ID for live examples (repeatable)',
+    add,
+    [],
+  )
+  .option('--confirm-read', 'allow the reviewed loopback GET sources')
+  .requiredOption(
+    '--confirm-samples',
+    'allow the chosen programs to receive non-sensitive sample values and handoffs',
+  )
+  .requiredOption('--out <directory>', 'new local MCP bundle')
+  .action(async (file, o) =>
+    console.log(JSON.stringify(await learn(file, o.tools, o.out, o), null, 2)),
+  )
+
 runtime('refresh <project...>')
+  .option('--lesson', 'read one original observation lesson, retaining its route scope')
+  .option(
+    '--allow-operation <id>',
+    'approve a documented array GET by ID for relearning (repeatable)',
+    add,
+    [],
+  )
   .option('--agree-as <name>', 'recheck and include an agreement service in the new batch')
   .description(
     'Diagnose a pinned read-only bundle. Use --out to relearn interrupted sources in a new directory.',
@@ -948,6 +1049,12 @@ runtime('refresh <project...>')
     if (result.status === 'drift') process.exitCode = 1
   })
 runtime('challenge <project>')
+  .option(
+    '--allow-operation <id>',
+    'approve a documented array GET for examples (repeatable)',
+    add,
+    [],
+  )
   .description(
     'Compare shortest competing workflows on approved probe inputs, keeping the last example separate.',
   )
@@ -971,6 +1078,12 @@ runtime('challenge <project>')
     ),
   )
 runtime('generate <project...>')
+  .option(
+    '--allow-operation <id>',
+    'approve a documented array GET for examples (repeatable)',
+    add,
+    [],
+  )
   .option(
     '--agree-as <name>',
     'verify and export an exact agreement service for two to four read tasks',

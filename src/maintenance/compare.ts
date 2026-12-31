@@ -222,6 +222,10 @@ function details(tool: Capability | undefined): Detail {
       d['evidence.rows'] = c.rows
       d['evidence.columns'] = c.columns
       d['evidence.automatic'] = c.automatic
+      if (c.projection) {
+        d['check.projectionDigest'] = digest(c.projection)
+        d['evidence.demonstrations'] = c.projection.training + c.projection.heldOut
+      }
       break
     case 'native':
       d['binary.programDigest'] = c.sourceDigest
@@ -237,7 +241,7 @@ function details(tool: Capability | undefined): Detail {
       d['binary.bridgeDigest'] = c.bridgeDigest
       d['binary.version'] = c.version
       d['binary.operation'] = c.command
-      if (c.provider === 'vim' && c.chain) {
+      if (c.chain) {
         d['binary.secondOperation'] = c.chain.second
         d['check.witnessDigest'] = c.chain.witnessDigest
       }
@@ -268,6 +272,10 @@ function details(tool: Capability | undefined): Detail {
       break
     case 'spec':
       if (c.lookup) d['check.lookupDigest'] = digest(c.lookup)
+      if (c.examples) {
+        d['check.bindingDigest'] = digest(c.examples.bindings)
+        d['evidence.demonstrations'] = c.examples.training + c.examples.heldOut
+      }
       d['target.method'] = 'GET'
       d['target.routeDigest'] = digest(c.route)
       d['target.parametersDigest'] = digest(c.parameters)

@@ -225,3 +225,38 @@ read -r PIN
 如果已有独立读回规则，可以在 `draft-team` 时加入 `--readback 规则文件` 和 `--write-journal 日志目录`，为最后一次写入生成单独的观察角色。请审核生成的查询键和状态标记。后续用 `--team` 时只需提供团队文件、原授权及相同的日志目录。
 
 查表和搜索工具发生文案变更时，`repair 请求文件 --out 新目录` 可结合原清单、来源和明确的 `--only` 范围生成经过样例复验的候选，须审核后再部署。完整格式和示例见私有源码仓库中的 `docs` 目录。
+
+## 从同一组示范生成完整工具
+
+下面的例子只用本地文件。准备 `stock.csv` 和 `lookup.json`。同名文件也在源码的 `examples/labels` 目录里。
+
+```csv
+货号,字段
+A10,stockCount
+B20,boxWidthCm
+C30,parcelWeight
+D40,billingStatus
+E50,deliveryZone
+```
+
+```json
+{
+  "version": 1,
+  "name": "product_field",
+  "routes": [[{ "kind": "dataset" }]],
+  "examples": [
+    { "input": { "sku": "A10" }, "output": { "field": "stockCount" } },
+    { "input": { "sku": "B20" }, "output": { "field": "boxWidthCm" } },
+    { "input": { "sku": "C30" }, "output": { "field": "parcelWeight" } },
+    { "input": { "sku": "D40" }, "output": { "field": "billingStatus" } }
+  ]
+}
+```
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" preview-lesson lookup.json
+"$CLI" learn lookup.json --allow-dataset stock.csv --confirm-samples --out observed
+```
+
+第一条只检查示范结构。第二条用前两行推断文件中的列，用 C30 验收单步，用 D40 单独验收最终工具。审核 `observed/mcp.json` 后可将其中的服务配置交给支持 stdio 的 MCP 客户端。调用 `product_field` 并传 `{"sku":"E50"}`，应得到 `{"field":"deliveryZone"}`。文件路径和内容摘要会固定在授权和部署中，请保持原文件可用。示范窗口和模拟服务器只在源码仓库中提供。

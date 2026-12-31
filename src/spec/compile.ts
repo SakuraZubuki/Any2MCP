@@ -158,7 +158,9 @@ function parameters(doc: Dict, path: Dict, get: Dict, localKey: boolean) {
   return list
 }
 
-function projection(doc: Dict, get: Dict, lookupKey?: string) {
+const infer = Symbol('infer-local-key')
+type Mode = string | typeof infer
+function projection(doc: Dict, get: Dict, lookupKey?: Mode) {
   const responses = obj(get.responses, 'UNSUPPORTED_RESPONSE')
   if (
     lookupKey !== undefined &&
@@ -202,7 +204,7 @@ function projection(doc: Dict, get: Dict, lookupKey?: string) {
       reject('OPTIONAL_RESPONSE_FIELD')
     for (const key of names) visit(fields[key], [...keys, name(key, 'INVALID_RESPONSE_FIELD')])
   }
-  let lookup: Lookup | undefined
+  let range: Omit<Lookup, 'key'> | undefined
   if (lookupKey === undefined) visit(media.schema, [])
   else {
     const array = resolve(doc, 'schemas', media.schema)
@@ -223,10 +225,12 @@ function projection(doc: Dict, get: Dict, lookupKey?: string) {
     )
       reject('UNSUPPORTED_ARRAY')
     visit(array.items, [])
-    const field = keyColumn(result, lookupKey)
-    if (!field || field.rule.type === 'boolean') reject('INVALID_LOOKUP_KEY')
+    if (lookupKey !== infer) {
+      const field = keyColumn(result, lookupKey)
+      if (!field || field.rule.type === 'boolean') reject('INVALID_LOOKUP_KEY')
+    }
     if (result.length < 2) reject('NO_LOOKUP_OUTPUT')
-    lookup = { key: lookupKey, minItems: Math.max(min, 1), maxItems: max }
+    range = { minItems: Math.max(min, 1), maxItems: max }
   }
   const aliases = result.map((p) => p.keys.join('_'))
   if (
@@ -234,7 +238,7 @@ function projection(doc: Dict, get: Dict, lookupKey?: string) {
     aliases.some((a) => !identifier.safeParse(a).success)
   )
     reject('AMBIGUOUS_PROJECTION')
-  return { fields: result, lookup }
+  return { fields: result, range }
 }
 
 // A template must not also identify a different route declared in this document.
@@ -256,7 +260,7 @@ function compile(
   get: Dict,
   id: string,
   documentDigest: string,
-  lookupKey?: string,
+  lookupKey?: Mode,
 ) {
   const slots = segments(route)
   if (!slots) reject('UNSAFE_ROUTE')
@@ -291,21 +295,36 @@ function compile(
     params.some((p) => (p.in === 'path') !== slots.includes(p.name))
   )
     reject('PATH_PARAMETER_MISMATCH')
-  const { fields, lookup } = projection(doc, get, lookupKey)
-  const io = signature(params, fields, lookup)
-  if (!io) reject('INVALID_LOOKUP_KEY')
-  const contract = specContract.safeParse({
-    provider: 'spec',
-    source: { version: doc.openapi, documentDigest, pointer: pointer(route) },
-    operation: id,
-    route,
-    parameters: params,
-    projection: fields,
-    ...(lookup ? { lookup } : {}),
-    ...io,
-  })
-  if (!contract.success) reject('UNSUPPORTED_CONSTRAINT')
-  return contract.data
+  if (lookupKey === infer && params.length) reject('PARAMETER_LIMIT')
+  const { fields, range } = projection(doc, get, lookupKey)
+  // For demonstrations enumerate only top-level columns declared on an
+  // approved no-argument GET. No URL is synthesized from a sample.
+  const keys =
+    lookupKey === infer
+      ? fields
+          .filter((p) => p.keys.length === 1 && p.rule.type !== 'boolean')
+          .map((p) => p.keys[0]!)
+      : [lookupKey]
+  const contracts: SpecContract[] = []
+  for (const key of keys) {
+    const lookup = range && key ? { key, ...range } : undefined
+    const io = signature(params, fields, lookup)
+    if (!io) continue
+    const contract = specContract.safeParse({
+      provider: 'spec',
+      source: { version: doc.openapi, documentDigest, pointer: pointer(route) },
+      operation: id,
+      route,
+      parameters: params,
+      projection: fields,
+      ...(lookup ? { lookup } : {}),
+      ...io,
+    })
+    if (!contract.success) reject('UNSUPPORTED_CONSTRAINT')
+    contracts.push(contract.data)
+  }
+  if (!contracts.length) reject('INVALID_LOOKUP_KEY')
+  return contracts
 }
 
 function digest(document: Dict) {
@@ -341,7 +360,7 @@ export function importSpecLookup(
   return selected(document, origin, [operation], key)
 }
 
-function selected(document: unknown, origin: string, operations: string[], lookupKey?: string) {
+function selected(document: unknown, origin: string, operations: string[], lookupKey?: Mode) {
   if (!localOrigin.safeParse(origin).success) throw new Error('SPEC_INVALID_ORIGIN')
   if (
     !z.array(identifier).max(256).safeParse(operations).success ||
@@ -399,8 +418,18 @@ function selected(document: unknown, origin: string, operations: string[], looku
         if (method !== 'get') reject('METHOD_NOT_GET')
         const operation = name(id, 'INVALID_OPERATION_ID')
         if (counts.get(operation) !== 1) reject('DUPLICATE_OPERATION_ID')
-        const contract = compile(doc, paths, route, item, get, operation, documentDigest, lookupKey)
-        tools.push({ name: operation, origin, path: '/' + operation, contract })
+        const contracts = compile(
+          doc,
+          paths,
+          route,
+          item,
+          get,
+          operation,
+          documentDigest,
+          lookupKey,
+        )
+        for (const contract of contracts)
+          tools.push({ name: operation, origin, path: '/' + operation, contract })
         decision.status = 'accepted'
       }
     } catch (error) {
@@ -409,4 +438,16 @@ function selected(document: unknown, origin: string, operations: string[], looku
     report.summary[decision.status]++
   }
   return { tools, report }
+}
+
+// Compile the entire approved list before any service can be contacted.
+// Group all possible local keys under the same immutable GET declaration.
+export function exampleCandidates(document: unknown, origin: string, operations: string[]) {
+  if (!operations.length || operations.length > 8) throw new Error('SPEC_EXAMPLES_CANDIDATES')
+  const { tools } = selected(document, origin, operations, infer)
+  return operations.map((operation) => {
+    const group = tools.filter((t) => t.name === operation).map((t) => t.contract)
+    if (!group.length) throw new Error('SPEC_EXAMPLES_CANDIDATES')
+    return group
+  })
 }

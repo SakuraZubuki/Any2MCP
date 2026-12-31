@@ -1,0 +1,62 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Synthetic exhibit lists", "version": "1.0.0" },
+  "paths": {
+    "/museum": {
+      "get": {
+        "operationId": "museum_inventory",
+        "responses": { "200": { "$ref": "#/components/responses/List" } }
+      }
+    },
+    "/reserve": {
+      "get": {
+        "operationId": "reserve_inventory",
+        "responses": { "200": { "$ref": "#/components/responses/List" } }
+      }
+    },
+    "/archive": {
+      "get": {
+        "operationId": "archive_inventory",
+        "responses": { "200": { "$ref": "#/components/responses/List" } }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "List": {
+        "description": "Public inventory rows",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "array",
+              "items": { "$ref": "#/components/schemas/Exhibit" },
+              "maxItems": 64
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Exhibit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "serial": { "type": "integer", "minimum": 1, "maximum": 5000 },
+          "code": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "display": { "$ref": "#/components/schemas/Display" }
+        },
+        "required": ["serial", "code", "title", "display"]
+      },
+      "Display": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hall": { "type": "string", "minLength": 4, "maxLength": 4 },
+          "open": { "type": "boolean" }
+        },
+        "required": ["hall", "open"]
+      }
+    }
+  }
+}

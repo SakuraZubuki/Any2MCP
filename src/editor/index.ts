@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
 import { commands } from './bridge.js'
-import { bridgeDigest, installation, session } from './host.js'
+import { bridgeDigest, chainBridgeDigest, installation, session } from './host.js'
 
 const sha = z.string().regex(/^[a-f0-9]{64}$/)
 const text = (min: 0 | 1) =>
@@ -25,17 +25,24 @@ export const editorContract = identity
     operation: identifier,
     command,
     available,
-    candidates: z.int().min(1).max(commands.length),
+    candidates: z
+      .int()
+      .min(1)
+      .max(commands.length + commands.length ** 2),
     training: z.int().min(2).max(7),
     heldOut: z.literal(1),
     inputs: z.tuple([field(1)]),
     outputs: z.tuple([field(0)]),
+    chain: z.strictObject({ second: command, witnessDigest: sha }).optional(),
   })
-  .refine(
-    (c) =>
+  .refine((c) => {
+    const count = c.available.filter(Boolean).length
+    return (
       c.available[commands.indexOf(c.command)] &&
-      c.available.filter(Boolean).length === c.candidates,
-  )
+      (!c.chain || c.available[commands.indexOf(c.chain.second)]) &&
+      c.candidates === count + (c.chain ? count ** 2 : 0)
+    )
+  })
 export type EditorContract = z.infer<typeof editorContract>
 
 export function isEditorIdentity(name: string, contract: EditorContract) {
@@ -45,6 +52,7 @@ export function describeEditor(c: EditorContract) {
   return (
     'Run the verified VS Code ' +
     command.parse(c.command) +
+    (c.chain ? ' then ' + command.parse(c.chain.second) : '') +
     ' action in a temporary test window on unsaved plain text. Use LF line breaks.'
   )
 }
@@ -64,8 +72,18 @@ const index = z
   .min(0)
   .max(commands.length - 1)
 const report = z.strictObject({ available, index, result: text(0) })
+const pairedReport = report.extend({ second: index, witnessDigest: sha })
 const failures = z.strictObject({
-  error: z.enum(['EDITOR_CHANGED', 'EDITOR_NO_MATCH', 'EDITOR_AMBIGUOUS', 'EDITOR_DOCUMENT']),
+  error: z.enum([
+    'EDITOR_CHANGED',
+    'EDITOR_NO_MATCH',
+    'EDITOR_AMBIGUOUS',
+    'EDITOR_DOCUMENT',
+    'EDITOR_WITNESS_CHANGED',
+    'EDITOR_SEARCH_LIMIT',
+    'EDITOR_INTERMEDIATE',
+    'EDITOR_OUTPUT',
+  ]),
 })
 function rejectFailure(raw: unknown) {
   const failed = failures.safeParse(raw)
@@ -93,27 +111,90 @@ export function checkedSelection(raw: unknown, count: number, expected: string) 
   }
 }
 
-export async function learnEditor(name: string, raw: unknown) {
+// A pair is encoded by its two indices in the fixed command matrix. Require
+// exhaustion of all shorter routes before considering the pair evidence.
+export function checkedSequence(raw: unknown, count: number, expected: string) {
+  const width = commands.length
+  const checked = pairedReport
+    .extend({
+      rounds: z.array(z.array(index).max(width)).min(1).max(count),
+      chainRounds: z
+        .array(
+          z
+            .array(
+              z
+                .int()
+                .min(0)
+                .max(width ** 2 - 1),
+            )
+            .min(1)
+            .max(width ** 2),
+        )
+        .length(count),
+    })
+    .safeParse(raw)
+  if (!checked.success) throw new Error('EDITOR_RESPONSE')
+  const evidence = checked.data
+  const active = evidence.available.flatMap((ok, i) => (ok ? [i] : []))
+  function survivors(initial: number[], rounds: number[][]) {
+    let prior = initial
+    for (const round of rounds) {
+      if (
+        !prior.length ||
+        round.some((id, i) => !prior.includes(id) || (i > 0 && round[i - 1]! >= id))
+      )
+        throw new Error('EDITOR_RESPONSE')
+      prior = round
+    }
+    return prior
+  }
+  if (survivors(active, evidence.rounds).length) throw new Error('EDITOR_RESPONSE')
+  const pairs = active.flatMap((a) => active.map((b) => a * width + b))
+  const final = survivors(pairs, evidence.chainRounds)
+  if (final.length !== 1) throw new Error('EDITOR_AMBIGUOUS')
+  if (final[0] !== evidence.index * width + evidence.second) throw new Error('EDITOR_RESPONSE')
+  if (evidence.result !== expected) throw new Error('EDITOR_HOLDOUT_FAILED')
+  return {
+    command: commands[evidence.index]!,
+    available: evidence.available,
+    candidates: active.length + pairs.length,
+    chain: { second: commands[evidence.second]!, witnessDigest: evidence.witnessDigest },
+  }
+}
+
+export async function learnEditor(name: string, raw: unknown, options: { maxSteps?: number } = {}) {
+  const settings = z
+    .strictObject({ maxSteps: z.union([z.literal(1), z.literal(2)]).default(1) })
+    .safeParse(options)
+  if (!settings.success) throw new Error('EDITOR_STEPS')
+  const allowChain = settings.data.maxSteps === 2
   const checked = examples.safeParse(raw)
   if (!identifier.safeParse(name).success || !checked.success) throw new Error('EDITOR_EXAMPLES')
   const training = checked.data.slice(0, -1),
     heldOut = checked.data.at(-1)!
   const app = await installation()
-  const evidence = await session(app, {
-    mode: 'learn',
-    version: app.version,
-    training,
-    holdout: heldOut.input,
-  }).catch((e) => {
+  const evidence = await session(
+    app,
+    {
+      mode: 'learn',
+      version: app.version,
+      training,
+      holdout: heldOut.input,
+    },
+    allowChain,
+  ).catch((e) => {
     throw new Error(
       e instanceof Error && /^EDITOR_[A-Z_]+$/.test(e.message) ? e.message : 'EDITOR_FAILED',
     )
   })
-  const selected = checkedSelection(evidence, training.length, heldOut.output)
+  const selected =
+    allowChain && evidence && typeof evidence === 'object' && 'second' in evidence
+      ? checkedSequence(evidence, training.length, heldOut.output)
+      : checkedSelection(evidence, training.length, heldOut.output)
   const contract = editorContract.parse({
     version: app.version,
     programDigest: app.programDigest,
-    bridgeDigest,
+    bridgeDigest: 'chain' in selected ? chainBridgeDigest : bridgeDigest,
     provider: 'editor',
     operation: name,
     ...selected,
@@ -140,24 +221,36 @@ export async function runEditor(
     !app ||
     app.version !== c.version ||
     app.programDigest !== c.programDigest ||
-    bridgeDigest !== c.bridgeDigest
+    (c.chain ? chainBridgeDigest : bridgeDigest) !== c.bridgeDigest
   )
     throw new ExecutionFailure('EDITOR_CHANGED')
   try {
     const selected = commands.indexOf(c.command)
-    const raw = await session(app, {
-      mode: 'run',
-      version: c.version,
-      index: selected,
-      available: c.available,
-      input: request.data.text,
-    })
+    const raw = await session(
+      app,
+      {
+        mode: 'run',
+        version: c.version,
+        index: selected,
+        available: c.available,
+        input: request.data.text,
+        ...(c.chain
+          ? { second: commands.indexOf(c.chain.second), witnessDigest: c.chain.witnessDigest }
+          : {}),
+      },
+      !!c.chain,
+    )
     rejectFailure(raw)
-    const observed = report.safeParse(raw)
+    const observed = c.chain ? pairedReport.safeParse(raw) : report.safeParse(raw)
     if (
       !observed.success ||
       observed.data.index !== selected ||
-      observed.data.available.some((v, i) => v !== c.available[i])
+      observed.data.available.some((v, i) => v !== c.available[i]) ||
+      (c.chain &&
+        (!('second' in observed.data) ||
+          observed.data.second !== commands.indexOf(c.chain.second) ||
+          !('witnessDigest' in observed.data) ||
+          observed.data.witnessDigest !== c.chain.witnessDigest))
     )
       throw new Error('EDITOR_RESPONSE')
     return { text: observed.data.result }

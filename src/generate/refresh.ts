@@ -229,7 +229,7 @@ export async function refresh(
   const checked = await inspect(files, root, policy)
   const { batch, pin, base, grants, recorded } = checked
   const plan = agreementPlan(
-    policy.agreeAs,
+    policy.lesson && dest ? checked.lessonAgreement : policy.agreeAs,
     checked.tasks.map((t) => t.project),
   )
   if (plan && !dest) throw new Error('AGREEMENT_REQUIRES_OUTPUT')

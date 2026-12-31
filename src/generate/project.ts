@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { identifier, localOrigin, pathName } from '../primitives.js'
 import { parameter } from '../json/contract.js'
 
-const endpoint = z
+export const endpoint = z
   .string()
   .max(320)
   .refine((value) => {
@@ -36,7 +36,36 @@ const base = {
     .max(64)
     .optional(),
 }
+export const digest = z.string().regex(/^[0-9a-f]{64}$/)
+export const editDepth = z.union([z.literal(1), z.literal(2)]).optional()
+export const approvedOperations = z
+  .array(identifier)
+  .min(1)
+  .max(8)
+  .refine((a) => new Set(a).size === a.length)
 const source = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...base,
+    kind: z.literal('dataset'),
+    snapshot: digest.optional(),
+    examples: z.json(),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('filter'),
+    profile: digest.optional(),
+    examples: z.json(),
+  }),
+  z.strictObject({ ...base, kind: z.literal('editor'), maxSteps: editDepth, examples: z.json() }),
+  z.strictObject({ ...base, kind: z.literal('vim'), maxSteps: editDepth, examples: z.json() }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('spec-examples'),
+    origin: localOrigin,
+    document: z.json(),
+    candidates: approvedOperations,
+    examples: z.json(),
+  }),
   z.strictObject({ ...base, kind: z.literal('catalog') }),
   z.strictObject({ ...base, kind: z.literal('widget'), url: endpoint, examples: z.json() }),
   z.strictObject({ ...base, kind: z.literal('table'), url: endpoint, examples: z.json() }),
@@ -145,7 +174,7 @@ export function parseProject(value: unknown): Project {
   }
   return p
 }
-export async function readProject(file: string) {
+export async function readEvidence(file: string) {
   let raw
   try {
     const bytes = await readFile(file)
@@ -154,7 +183,10 @@ export async function readProject(file: string) {
   } catch {
     throw new Error('GENERATE_INVALID_PROJECT_FILE')
   }
-  return parseProject(raw)
+  return raw
+}
+export async function readProject(file: string) {
+  return parseProject(await readEvidence(file))
 }
 export function projectSuite(p: Project) {
   return {

@@ -265,7 +265,7 @@ function validTarget({ name, origin, path, contract: c }: Spec) {
     case 'native':
       return origin === 'native:appkit' && path === '/' + c.operation && isNativeIdentity(name, c)
     case 'spec':
-      return localOrigin.safeParse(origin).success && isSpecIdentity(name, path, c)
+      return localOrigin.safeParse(origin).success && isSpecIdentity(name, path, c, origin)
     case 'openapi':
       return localOrigin.safeParse(origin).success && (!c.rea || c.rea.pointer === pointer(path))
     case 'office':

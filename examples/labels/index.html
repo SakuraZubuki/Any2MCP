@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>示范与生成 · Any2MCP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      --dark: #163e34;
+      --muted: #526962;
+      --line: #d7e1d9;
+      --green: #146653;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      margin: 0;
+      color: var(--dark);
+      background: #f4f5ee;
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(1160px, 94%);
+      margin: 32px auto 46px;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 0 0 17px;
+      border-bottom: 1px solid #ced7cc;
+    }
+    strong {
+      font: 700 22px var(--mono);
+      letter-spacing: -1px;
+    }
+    small {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    header small {
+      background: #e0ebd9;
+      padding: 6px 13px;
+      border-radius: 2em;
+      color: #215943;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(26px, 3vw, 37px);
+      letter-spacing: -0.03em;
+      margin: 26px 0 4px;
+    }
+    h2 {
+      font-size: 18px;
+      line-height: 1.4;
+    }
+    p {
+      color: var(--muted);
+    }
+    #subtitle {
+      margin-bottom: 22px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 2.15fr) minmax(280px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    section,
+    aside {
+      min-width: 0;
+      background: #fff;
+      border: 1px solid var(--line);
+      padding: clamp(18px, 2.2vw, 30px);
+      border-radius: 16px;
+    }
+    aside {
+      background: var(--dark);
+      color: #f2f7eb;
+      border-color: transparent;
+    }
+    #sources {
+      margin: 20px 0;
+    }
+    .source {
+      border-top: 1px solid #487065;
+      padding: 14px 0;
+      overflow-wrap: anywhere;
+    }
+    .source b {
+      font-size: 15px;
+    }
+    aside small,
+    .source p {
+      color: #c3d9cc;
+      display: block;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .source p {
+      font: 13px/1.6 var(--mono);
+      margin-top: 5px;
+    }
+    #permissions {
+      border: 1px solid #50796b;
+      padding: 12px;
+      border-radius: 10px;
+    }
+    #permissions b {
+      color: #e0efab;
+    }
+    div.names {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr;
+      gap: 12px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 22px;
+    }
+    label {
+      font-size: 14px;
+      font-weight: 600;
+      display: block;
+      min-width: 0;
+    }
+    input,
+    textarea,
+    button {
+      font: 15px/1.4 var(--mono);
+      border-radius: 8px;
+      border: 1px solid #b9cbc2;
+      padding: 11px;
+      color: inherit;
+      min-width: 0;
+      max-width: 100%;
+    }
+    input,
+    textarea {
+      background: #fafbf8;
+      display: block;
+      width: 100%;
+      margin-top: 7px;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 45px;
+    }
+    input:disabled,
+    textarea:disabled {
+      color: #526962;
+      background: #eff2eb;
+    }
+    button {
+      cursor: pointer;
+      color: white;
+      border: 0;
+      background: var(--green);
+      font: 600 15px system-ui;
+      padding: 13px 22px;
+    }
+    button:hover {
+      background: #0d4d3f;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.58;
+    }
+    button.light {
+      background: #eef4eb;
+      color: #215943;
+      font-size: 13px;
+      padding: 7px 11px;
+    }
+    button.light:hover {
+      background: #dcead8;
+    }
+    :focus-visible {
+      outline: 3px solid #d99738;
+      outline-offset: 2px;
+    }
+    .controls {
+      display: flex;
+      gap: 6px;
+    }
+    .entry {
+      display: grid;
+      grid-template-columns: 98px minmax(0, 0.85fr) minmax(0, 1.35fr);
+      align-items: center;
+      gap: 10px;
+      margin: 7px 0;
+    }
+    .entry.triple {
+      grid-template-columns: 98px minmax(0, 0.7fr) minmax(0, 1.25fr) minmax(0, 1.25fr);
+    }
+    .entry p {
+      font-size: 13px;
+    }
+    .entry small {
+      display: inline-block;
+      text-align: center;
+      border-radius: 7px;
+      background: #edf2ec;
+      padding: 6px;
+      color: #435e53;
+      margin-top: 7px;
+    }
+    .entry:nth-last-child(2) small {
+      background: #fdf0da;
+      color: #825422;
+    }
+    .entry:last-child small {
+      background: #dbede3;
+      color: #155e4a;
+    }
+    .entry label span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+    .entry.headings {
+      margin-top: 19px;
+      margin-bottom: -5px;
+    }
+    .holdout {
+      color: #657970;
+      font-size: 13px;
+      padding: 9px;
+      margin-top: 7px;
+      text-align: center;
+    }
+    fieldset {
+      border: 0;
+      margin: 0;
+      min-width: 0;
+      padding: 0;
+    }
+    #guide {
+      margin: 10px 0 17px;
+      display: block;
+    }
+    #generate {
+      width: 100%;
+      padding: 15px;
+    }
+    #status:not(:empty),
+    #callStatus:not(:empty) {
+      background: #eaf3e9;
+      color: #1d5444;
+      border-radius: 10px;
+      padding: 13px 15px;
+      margin-top: 15px;
+      overflow-wrap: anywhere;
+    }
+    #error,
+    [data-state='error']:not(:empty) {
+      background: #fff1e1 !important;
+      color: #894518 !important;
+    }
+    #signature {
+      font: 600 20px/1.45 var(--mono);
+      overflow-wrap: anywhere;
+      margin: 18px 0 24px;
+    }
+    #run {
+      width: 100%;
+      margin-top: 14px;
+    }
+    #answer {
+      white-space: pre-wrap;
+      font: 500 20px/1.55 var(--mono);
+      overflow-wrap: anywhere;
+      background: #eaf3e9;
+      color: #155846;
+      padding: 16px;
+      border-radius: 12px;
+      max-height: 280px;
+      overflow: auto;
+      margin: 12px 0;
+    }
+    #pin {
+      font: 12px/1.6 var(--mono);
+      word-break: break-all;
+      display: block;
+      margin-top: 8px;
+    }
+    #proof .source {
+      border-color: var(--line);
+    }
+    #proof p {
+      color: var(--muted);
+    }
+    #proof {
+      margin: 16px 0;
+    }
+    footer {
+      margin-top: 20px;
+    }
+    @media (max-width: 880px) {
+      .layout {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      main {
+        margin-top: 18px;
+      }
+      .entry.triple {
+        grid-template-columns: 86px minmax(0, 0.8fr) repeat(2, minmax(0, 1.2fr));
+      }
+    }
+    @media (max-width: 590px) {
+      div.names {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .names label:first-child {
+        grid-column: 1/-1;
+      }
+      .entry,
+      .entry.triple {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        border-bottom: 1px solid var(--line);
+        padding: 5px 0 14px;
+        gap: 8px;
+      }
+      .entry small {
+        justify-self: start;
+        grid-column: 1/-1;
+        margin-top: 0;
+      }
+      .entry.headings {
+        display: none;
+      }
+      .entry label span {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+        font-weight: 400;
+        font-size: 12px;
+      }
+      .entry.triple label:last-child {
+        grid-column: 1/-1;
+      }
+      input,
+      textarea {
+        font-size: 16px;
+        padding: 8px;
+      }
+      section,
+      aside {
+        padding: 16px;
+      }
+      #guide {
+        margin-top: 15px;
+      }
+    }
+  </style>
+  <main>
+    <header><strong>Any2MCP</strong><small>本机示范 · 只读任务</small></header>
+    <h1 id="title">从示范生成 MCP 工具</h1>
+    <p id="subtitle">提供已知的输入和正确答案，系统会学习字段映射，并用保留的样例重新执行。</p>
+    <div class="layout">
+      <section>
+        <form id="lesson" autocomplete="off">
+          <fieldset id="controls">
+            <div class="names">
+              <label
+                >工具名称<input
+                  id="name"
+                  required
+                  maxlength="63"
+                  pattern="[A-Za-z][A-Za-z0-9_]*"
+                  spellcheck="false"
+              /></label>
+              <label
+                >输入字段<input
+                  id="input"
+                  required
+                  maxlength="63"
+                  pattern="[A-Za-z][A-Za-z0-9_]*"
+                  spellcheck="false"
+              /></label>
+              <label
+                >输出字段<input
+                  id="output"
+                  required
+                  maxlength="63"
+                  pattern="[A-Za-z][A-Za-z0-9_]*"
+                  spellcheck="false"
+              /></label>
+            </div>
+            <div class="row">
+              <h2>示范记录</h2>
+              <div class="controls">
+                <button id="add" class="light" type="button">＋ 训练行</button
+                ><button id="remove" class="light" type="button">移除一行</button>
+              </div>
+            </div>
+            <div id="headings" class="entry headings"></div>
+            <div id="rows"></div>
+            <small id="guide"
+              >训练行用于找出唯一解释。最后两行分别检查各个操作和完整任务，请使用不同的输入。</small
+            >
+            <button id="generate" type="submit">学习并验证 →</button>
+          </fieldset>
+          <p role="status" id="status"></p>
+        </form>
+        <div hidden id="ready">
+          <div class="row">
+            <h2>试用新工具</h2>
+            <small id="count"></small>
+          </div>
+          <div id="signature"></div>
+          <form id="invoke" autocomplete="off">
+            <label
+              ><span id="askLabel"></span
+              ><input id="key" required maxlength="256" spellcheck="false"
+            /></label>
+            <button id="run" type="submit">运行任务 →</button>
+          </form>
+          <div aria-live="polite">
+            <p id="callStatus"></p>
+            <div hidden id="answer"></div>
+          </div>
+          <div id="proof"></div>
+          <small>版本摘要</small><code id="pin"></code>
+        </div>
+      </section>
+      <aside>
+        <h2 id="scope">本次授权</h2>
+        <div id="sources"></div>
+        <div id="permissions"><b id="mode"></b><small id="privacy"></small></div>
+      </aside>
+    </div>
+    <footer>
+      <small>仅使用非敏感样例。关闭窗口会结束试用。生成结果保存在启动时指定的新目录中。</small>
+    </footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    function part(tag, text) {
+      const el = document.createElement(tag)
+      el.textContent = text
+      return el
+    }
+    function card(target, name, detail) {
+      const div = document.createElement('div')
+      div.className = 'source'
+      div.append(part('b', name), part('p', detail))
+      $(target).append(div)
+    }
+    function say(el, value, error = false) {
+      $(el).textContent = value
+      $(el).dataset.state = error ? 'error' : 'ok'
+    }
+    function proof(step) {
+      const fields = step.fields?.map((f) => f.column).join('、')
+      if (step.provider === 'spec') return step.operation + ' · ' + step.key + ' → ' + fields
+      if (step.actions) return step.actions.join(' → ')
+      return '第 ' + step.keyColumn + ' 列 → 第 ' + fields + ' 列'
+    }
+    window.init = ({ values, sources, demo, mode, keepExamples }) => {
+      const triple = mode !== 'lookup',
+        names = values ?? { name: 'lookup_item', input: 'key', output: 'value' }
+      for (const key of ['name', 'input', 'output']) $(key).value = names[key]
+      const kind = mode === 'editor' ? 'VS Code' : 'Vim'
+      for (const item of sources) card('sources', item.type, item.label)
+      if (triple)
+        card(
+          'sources',
+          kind,
+          mode === 'editor'
+            ? '会临时打开测试窗口，文本可能显示在屏幕上。'
+            : '使用独立的临时文本缓冲区。',
+        )
+      $('mode').textContent = demo ? '合成货号 A10 至 J90' : '自选来源'
+      $('privacy').textContent =
+        (sources.length > 1
+          ? '单次请求会交给每条流程。所有结果必须相同。'
+          : '学习时会实际读取来源并验证结果。') +
+        (keepExamples ? '原始示范另存到 lesson.json。' : '不会额外导出示范文件。')
+      const fields = triple ? ['key', 'via', 'value'] : ['key', 'value']
+      const titles = { key: '输入', via: '交给编辑器的值', value: '正确答案' }
+      if (triple) $('headings').classList.add('triple')
+      $('headings').append(part('p', '用途'), ...fields.map((k) => part('p', titles[k])))
+      function collect() {
+        return [...$('rows').children].map((div) =>
+          Object.fromEntries(
+            [...div.querySelectorAll('input,textarea')].map((el) => [el.dataset.key, el.value]),
+          ),
+        )
+      }
+      function draw(rows) {
+        $('rows').replaceChildren()
+        rows.forEach((r, i) => {
+          const last = i === rows.length - 1
+          const div = document.createElement('div')
+          div.className = triple ? 'entry triple' : 'entry'
+          div.append(
+            part(
+              'small',
+              last ? '整体验收' : i === rows.length - 2 ? '单步验收' : '训练 ' + (i + 1),
+            ),
+          )
+          for (const k of fields) {
+            if (k === 'via' && last) {
+              const note = part('div', '独立保留')
+              note.className = 'holdout'
+              div.append(note)
+              continue
+            }
+            const label = document.createElement('label')
+            label.append(part('span', titles[k]))
+            const box = document.createElement(k === 'key' ? 'input' : 'textarea')
+            if (k !== 'key') box.rows = 1
+            box.required = true
+            box.maxLength = k === 'key' ? 256 : 4096
+            box.spellcheck = false
+            box.dataset.key = k
+            box.id = k + '-' + i
+            box.value = r[k] ?? ''
+            label.append(box)
+            div.append(label)
+          }
+          $('rows').append(div)
+        })
+        $('add').disabled = rows.length >= 9
+        $('remove').disabled = rows.length <= 4
+      }
+      draw(values?.rows ?? [{}, {}, {}, {}])
+      $('add').onclick = () => {
+        const rows = collect()
+        rows.splice(-2, 0, {})
+        draw(rows)
+        $('key-' + (rows.length - 3)).focus()
+      }
+      $('remove').onclick = () => {
+        const rows = collect()
+        rows.splice(-3, 1)
+        draw(rows)
+      }
+      const reset = () => {
+        say('callStatus', '')
+        $('answer').hidden = true
+        $('answer').textContent = ''
+      }
+      $('key').oninput = reset
+      $('lesson').oninput = () => say('status', '')
+      let busy = false
+      $('lesson').onsubmit = async (e) => {
+        e.preventDefault()
+        if (busy || $('lesson').hidden) return
+        const data = { rows: collect() }
+        for (const id of ['name', 'input', 'output']) data[id] = $(id).value
+        if (new Set(data.rows.map((r) => r.key)).size !== data.rows.length) {
+          say('status', '每一行都需要不同的输入。', true)
+          return
+        }
+        $('controls').disabled = busy = true
+        $('generate').textContent = '正在学习与复验…'
+        say(
+          'status',
+          '正在读取已授权的来源并启动独立的 MCP 客户端。请保持窗口开启，可能需要几分钟。',
+        )
+        try {
+          const result = await window.train(data)
+          if (result.error) {
+            say('status', result.error, true)
+            return
+          }
+          $('lesson').hidden = true
+          $('ready').hidden = false
+          $('title').textContent = '已生成 MCP 工具'
+          $('subtitle').textContent =
+            '启动配置已写入 task.json。你可以在下面输入新的值，验证实际效果。'
+          $('count').textContent = result.passed + ' 组验证通过'
+          $('signature').textContent = result.name + '(' + result.input + ') → ' + result.output
+          $('askLabel').textContent = '新的输入 · ' + result.input
+          $('pin').textContent = result.pin
+          result.routes.forEach((steps, i) =>
+            card('proof', sources[i].type + ' · 学到的操作', steps.map(proof).join('  →  ')),
+          )
+          $('key').value = demo ? 'E50' : ''
+          $('key').focus()
+        } catch {
+          say('status', '连接已结束，请检查输出目录。', true)
+        } finally {
+          $('controls').disabled = busy = false
+          $('generate').textContent = '学习并验证 →'
+        }
+      }
+      $('invoke').onsubmit = async (e) => {
+        e.preventDefault()
+        if (busy || $('ready').hidden) return
+        reset()
+        $('run').disabled = $('key').disabled = busy = true
+        say('callStatus', '正在调用生成的工具…')
+        try {
+          const r = await window.ask($('key').value)
+          if (r.error) {
+            say('callStatus', r.error, true)
+            return
+          }
+          say('callStatus', '核对通过 · ' + $('output').value)
+          $('answer').textContent = r.value
+          $('answer').hidden = false
+        } catch {
+          say('callStatus', '调用未完成，请检查服务。', true)
+        } finally {
+          $('run').disabled = $('key').disabled = busy = false
+        }
+      }
+    }
+  </script>
+</html>

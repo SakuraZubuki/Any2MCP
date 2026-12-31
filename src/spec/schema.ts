@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { field, identifier } from '../primitives.js'
@@ -131,6 +132,87 @@ export function signature(parameters: Parameter[], projection: Projection[], loo
   return { inputs, outputs: outputs.filter((f) => f.name !== lookup.key) }
 }
 
+// Example-based bindings never keep observed keys, values or copies of rows.
+const digest = z.string().regex(/^[a-f0-9]{64}$/)
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export const exampleTarget = (origin: string, route: string) =>
+  hash(['spec-target-v1', origin, route])
+function publicField(value: string) {
+  const compact = value.replace(/[^A-Za-z0-9]/g, '')
+  return (
+    !reserved(compact) &&
+    !/passphrase|email|phone|mobile|address|passport|creditcard|bankaccount|accountnumber|cardnumber|socialsecurity|birthdate|dateofbirth|nationalid|username|fullname|firstname|lastname|^(?:ssn|pin|otp|pwd|iban|dob)$/i.test(
+      compact,
+    )
+  )
+}
+export const exampleName = key.refine(publicField)
+export const exampleAlias = exampleName.refine((v) => v.toLowerCase() !== 'key')
+export const exampleOperations = z
+  .array(exampleName)
+  .min(1)
+  .max(8)
+  .refine((names) => new Set(names.map((n) => n.toLowerCase())).size === names.length)
+const evidence = z.strictObject({
+  name: exampleName,
+  candidates: exampleOperations,
+  bindings: z
+    .array(z.strictObject({ column: exampleName, alias: exampleAlias }))
+    .min(1)
+    .max(15),
+  training: z.int().min(2).max(11),
+  heldOut: z.literal(1),
+  targetDigest: digest,
+  binding: digest,
+})
+type Evidence = z.infer<typeof evidence>
+type Declared = {
+  source: z.infer<typeof source>
+  operation: string
+  route: string
+  projection: Projection[]
+  parameters: Parameter[]
+  lookup?: Lookup
+}
+export function exampleSource(c: Declared) {
+  return (
+    !!c.lookup &&
+    !c.parameters.length &&
+    publicField(c.route) &&
+    c.projection.every((p) => p.keys.every(publicField) && publicField(p.keys.join('_')))
+  )
+}
+export function exampleBinding(c: Declared, e: Omit<Evidence, 'binding'>) {
+  return hash([
+    'spec-examples-v1',
+    c.source,
+    c.operation,
+    c.route,
+    c.projection,
+    c.lookup,
+    e.name,
+    e.candidates,
+    e.bindings.map((b) => [b.column, b.alias]),
+    e.training,
+    e.heldOut,
+    e.targetDigest,
+  ])
+}
+type Output = ReturnType<typeof asField>
+export function mappedOutputs(outputs: Output[], bindings: Evidence['bindings']) {
+  const aliases = new Set<string>()
+  const columns = new Set<string>()
+  const result: Output[] = []
+  for (const { column, alias } of bindings) {
+    const field = outputs.find((f) => f.name === column)
+    if (!field || columns.has(column) || aliases.has(alias.toLowerCase())) return
+    columns.add(column)
+    aliases.add(alias.toLowerCase())
+    result.push({ ...field, name: alias })
+  }
+  return result
+}
+
 export const specContract = z
   .strictObject({
     provider: z.literal('spec'),
@@ -140,6 +222,7 @@ export const specContract = z
     parameters: z.array(parameter).max(16),
     projection: z.array(projection).min(1).max(16),
     lookup: lookup.optional(),
+    examples: evidence.optional(),
     inputs: z.array(io).min(1).max(16),
     outputs: z.array(io).min(1).max(16),
   })
@@ -169,13 +252,22 @@ export const specContract = z
       )
         return false
     const fields = signature(c.parameters, c.projection, c.lookup)
+    if (!fields || !isDeepStrictEqual(c.inputs, fields.inputs)) return false
+    const e = c.examples
+    if (!e) return isDeepStrictEqual(c.outputs, fields.outputs)
     return (
-      !!fields &&
-      isDeepStrictEqual(c.inputs, fields.inputs) &&
-      isDeepStrictEqual(c.outputs, fields.outputs)
+      exampleSource(c) &&
+      e.candidates.includes(c.operation) &&
+      e.binding === exampleBinding(c, e) &&
+      isDeepStrictEqual(c.outputs, mappedOutputs(fields.outputs, e.bindings))
     )
   }, 'Invalid local specification binding')
 export type SpecContract = z.infer<typeof specContract>
-export function isSpecIdentity(name: string, path: string, c: SpecContract) {
-  return name === c.operation && path === '/' + name && specContract.safeParse(c).success
+export function isSpecIdentity(name: string, path: string, c: SpecContract, origin?: string) {
+  const spec = specContract.safeParse(c)
+  if (!spec.success || path !== '/' + name) return false
+  const e = spec.data.examples
+  return e
+    ? name === e.name && (origin === undefined || e.targetDigest === exampleTarget(origin, c.route))
+    : name === c.operation
 }

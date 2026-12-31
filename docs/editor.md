@@ -4,6 +4,8 @@
 
 **每次学习和每次调用都会短暂打开一个测试窗口。** 处理的文字可能出现在屏幕上，请勿使用机密资料。需要 macOS 图形会话，以及安装在 `/Applications/Visual Studio Code.app` 的可信正式版 VS Code。暂不支持 Insiders、远程实例、网页版、其他安装路径和无图形会话环境。
 
+默认只学习一个动作。若需要把多个内置动作组合成一个工具，可选择 [`--max-steps 2` 两步示范](editor-chain.md)。示例把 `deliveryZone` 转为 `DELIVERY_ZONE`，使用相同的输入格式和授权。
+
 ## 试用删除重复行
 
 安装项目依赖后，在仓库根目录运行 `npm run editor`。这个[演示](../examples/editor/demo.mjs)会在临时目录里学习、通过 MCP 调用、检查结果并清除工具清单。想要保留工具时，改用新的工具目录执行以下命令。

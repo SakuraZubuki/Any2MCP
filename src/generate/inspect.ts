@@ -12,6 +12,7 @@ import { invocationId, producer, structuralKey } from './occurrences.js'
 import { confirmDirections } from './conversions.js'
 import { readProject, type Project } from './project.js'
 import { requireReadOnly, type Grants } from './sources.js'
+import { readLesson } from './lesson.js'
 import { batchPin } from './batch.js'
 
 export async function destination(root: string, out: string) {
@@ -91,13 +92,35 @@ export async function snapshot(root: string, project: Identity, recorded = false
     )
       throw new Error('REFRESH_SCOPE')
     if (source.kind === 'catalog') continue
+    if (source.kind === 'spec-examples') {
+      const c = t.contract
+      if (
+        c.provider !== 'spec' ||
+        !c.examples ||
+        source.origin !== t.origin ||
+        !same([...source.candidates].sort(), c.examples.candidates)
+      )
+        throw new Error('REFRESH_SOURCE')
+      continue
+    }
     if (
       source.kind !== t.contract.provider ||
+      (source.kind === 'dataset' &&
+        (t.contract.provider !== 'dataset' ||
+          !t.contract.projection ||
+          (source.snapshot !== undefined && source.snapshot !== t.contract.sourceDigest))) ||
+      (source.kind === 'filter' &&
+        (t.contract.provider !== 'filter' ||
+          (source.profile !== undefined && source.profile !== t.contract.profileDigest))) ||
+      ((source.kind === 'editor' || source.kind === 'vim') &&
+        ((t.contract.provider !== 'editor' && t.contract.provider !== 'vim') ||
+          (t.contract.chain && (source.maxSteps ?? 1) < 2))) ||
       ('url' in source && source.url !== t.origin + t.path) ||
       (source.kind === 'table' && (t.contract.provider !== 'table' || !t.contract.projection)) ||
       (source.kind === 'spec' &&
         (source.origin !== t.origin ||
           t.contract.provider !== 'spec' ||
+          t.contract.examples !== undefined ||
           source.lookupKey !== t.contract.lookup?.key)) ||
       ('operation' in source &&
         (!('operation' in t.contract) || source.operation !== t.contract.operation))
@@ -139,7 +162,23 @@ export function compatible(old: Capability, fresh: Capability, confirmRpcRebind 
       a.result === b.result
     )
   if (a.provider === 'spec' && b.provider === 'spec')
-    return a.route === b.route && same(a.parameters, b.parameters) && same(a.lookup, b.lookup)
+    return (
+      a.operation === b.operation &&
+      a.route === b.route &&
+      same(a.parameters, b.parameters) &&
+      same(a.lookup, b.lookup) &&
+      same(a.examples?.bindings, b.examples?.bindings) &&
+      same(a.examples?.candidates, b.examples?.candidates)
+    )
+  if (
+    (a.provider === 'editor' && b.provider === 'editor') ||
+    (a.provider === 'vim' && b.provider === 'vim')
+  )
+    return a.command === b.command && a.chain?.second === b.chain?.second
+  if (a.provider === 'filter' && b.provider === 'filter')
+    return (
+      a.profileDigest === b.profileDigest && a.program === b.program && same(a.selected, b.selected)
+    )
   if (a.provider === 'graphql' && b.provider === 'graphql')
     return a.operation === b.operation && same(a.parameters, b.parameters)
   return a.provider === 'widget'
@@ -148,8 +187,18 @@ export function compatible(old: Capability, fresh: Capability, confirmRpcRebind 
 export async function inspect(files: string[], root: string, policy: Grants) {
   if (!policy.pin || !/^[a-f0-9]{64}$/.test(policy.pin)) throw new Error('REFRESH_REQUIRES_PIN')
   if (!files.length || files.length > 16) throw new Error('GENERATE_BATCH_LIMIT')
-  const projects = await Promise.all(files.map(readProject))
+  if (policy.lesson && (files.length !== 1 || policy.recorded || policy.agreeAs !== undefined))
+    throw new Error('LESSON_OPTIONS')
+  const lesson = policy.lesson ? await readLesson(files[0]!) : undefined
+  const projects = lesson?.projects ?? (await Promise.all(files.map(readProject)))
   requireReadOnly({ ...policy, pin: undefined })
+  for (const p of projects)
+    for (const s of p.sources)
+      if (
+        s.kind === 'spec-examples' &&
+        !s.candidates.every((c) => policy.allowOperation?.includes(c))
+      )
+        throw new Error('GENERATE_OPERATION_REQUIRED')
   if (
     policy.recorded &&
     projects.some(
@@ -161,7 +210,8 @@ export async function inspect(files: string[], root: string, policy: Grants) {
     )
   )
     throw new Error('REFRESH_RECORDING_ONLY')
-  return bindProjects(projects, root, policy, policy.recorded)
+  const result = await bindProjects(projects, root, policy, policy.recorded)
+  return { ...result, lessonAgreement: lesson?.agreeAs }
 }
 
 export async function bindProjects<T extends Identity>(

@@ -1,3 +1,5 @@
+import { evaluateSequence } from './search.js'
+
 // The list is compiled into the extension runner. No input or manifest string
 // is evaluated as code, a file path or a command identifier.
 export const commands = [
@@ -43,7 +45,7 @@ export const settings = {
   'workbench.enableExperiments': false,
 }
 export const extension = 'exports.activate = () => {}'
-export const runner =
+const prelude =
   'const allowed = ' +
   JSON.stringify(commands) +
   '\n' +
@@ -87,7 +89,8 @@ async function probe() {
   const list=await vscode.commands.getCommands(true)
   const available=allowed.map(id=>list.includes(id))
   if(vscode.version!==request.version) return {error:'EDITOR_CHANGED'}
-  if(request.mode==='run') {
+`
+const single = String.raw`  if(request.mode==='run') {
     if(!available[request.index] || JSON.stringify(available)!==JSON.stringify(request.available))
       return {error:'EDITOR_CHANGED'}
     const result=await documentTask(perform=>perform(request.index,request.input))
@@ -111,7 +114,8 @@ async function probe() {
     const result=await perform(index,request.holdout)
     return {available,index,result,rounds}
   })
-}
+`
+const finish = String.raw`}
 
 exports.run=async()=>{
   stage('setup')
@@ -119,3 +123,13 @@ exports.run=async()=>{
   fs.writeFileSync(path.join(base,'response.json'),JSON.stringify(report),{flag:'wx',mode:0o600})
 }
 `
+
+// Preserve the exact legacy runner bytes (and digest) for one-step tools.
+export const runner = prelude + single + finish
+const sequence = String.raw`  const digest=s=>require('node:crypto').createHash('sha256').update(s).digest('hex')
+  return documentTask(perform=>evaluateSequence(perform,available,request,digest)).catch(e=>{
+    if(['EDITOR_INTERMEDIATE','EDITOR_OUTPUT','EDITOR_SEARCH_LIMIT'].includes(e?.message))return {error:e.message}
+    throw e
+  })
+`
+export const chainRunner = prelude + sequence + finish + '\n' + evaluateSequence.toString()

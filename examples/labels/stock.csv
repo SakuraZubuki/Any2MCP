@@ -1,0 +1,10 @@
+内部编号,显示名称,货号,字段,品类
+991,库存,A10,stockCount,计数
+992,箱宽,B20,boxWidthCm,尺寸
+993,包裹重量,C30,parcelWeight,重量
+994,缴费状态,D40,billingStatus,订单
+995,配送区,E50,deliveryZone,地址
+996,仓库代码,F60,warehouseCode,仓库
+997,可售数量,G70,unitsAvailable,计数
+998,入库日期,H80,arrivalDate,订单
+999,产品型号,J90,productModel,商品

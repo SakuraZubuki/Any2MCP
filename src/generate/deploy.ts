@@ -1,3 +1,4 @@
+import { observations } from './observations.js'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { z } from 'zod'
@@ -80,6 +81,7 @@ export async function deploy<T extends object>(
       fingerprint: t.evidence.fingerprint,
     })),
     ...evidence,
+    ...observations(project, selected),
     ...(confirmedConversions ? { confirmedConversions } : {}),
     roles: team?.roles,
 

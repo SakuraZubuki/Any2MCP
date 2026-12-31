@@ -1,0 +1,5 @@
+[
+  { "input": { "key": "A10" }, "output": { "price": "42", "zone": "West" } },
+  { "input": { "key": "B20" }, "output": { "price": "63", "zone": "North" } },
+  { "input": { "key": "C30" }, "output": { "price": "35", "zone": "South" } }
+]

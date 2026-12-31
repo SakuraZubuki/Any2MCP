@@ -1,0 +1,5 @@
+[
+  { "input": { "key": "X17" }, "output": { "item": "湖畔", "hall": "H-10" } },
+  { "input": { "key": "Y38" }, "output": { "item": "林间", "hall": "H-20" } },
+  { "input": { "key": "Z12" }, "output": { "item": "溪谷", "hall": "H-30" } }
+]

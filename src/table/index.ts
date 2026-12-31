@@ -222,7 +222,7 @@ export async function learnTableExamples(url: string, examples: unknown) {
   if (!parsed.success) throw new Error('TABLE_STRUCTURE')
   const contract = parsed.data
   // Freeze the sole explanation before a fresh, independent lookup. Never
-  // search again if the third example or the underlying page disagrees.
+  // search again if the final example or the underlying page disagrees.
   const observed = await runTable(origin, path, contract, heldOut.input).catch(() => {
     throw new Error('TABLE_HOLDOUT_FAILED')
   })

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "product_field",
+  "routes": [[{ "kind": "dataset" }]],
+  "examples": [
+    { "input": { "sku": "A10" }, "output": { "field": "stockCount" } },
+    { "input": { "sku": "B20" }, "output": { "field": "boxWidthCm" } },
+    { "input": { "sku": "C30" }, "output": { "field": "parcelWeight" } },
+    { "input": { "sku": "D40" }, "output": { "field": "billingStatus" } }
+  ]
+}
