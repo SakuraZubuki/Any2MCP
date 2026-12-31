@@ -1,12 +1,34 @@
 import { SaxesParser } from 'saxes'
+import { recipes } from '../office/formats.js'
 
-// Only these document families have output validators. The installed Writer
+export const textFilter = 'Text (encoded)'
+export const sheetRecipe = recipes.find((r) => r.operation === 'tsv_to_csv')!
+export const families = ['writer', 'calc'] as const
+export type Family = (typeof families)[number]
+
+// Only these document families have output validators. The installed
 // registry supplies each filter name, service, direction and file type.
-const supported = [
-  ['pdf', 'application/pdf'],
-  ['odt', 'application/vnd.oasis.opendocument.text'],
-  ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
-] as const
+const supported = {
+  writer: {
+    service: 'com.sun.star.text.TextDocument',
+    source: textFilter,
+    extension: 'txt',
+    formats: [
+      ['pdf', 'application/pdf'],
+      ['odt', 'application/vnd.oasis.opendocument.text'],
+      ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ],
+  },
+  calc: {
+    service: 'com.sun.star.sheet.SpreadsheetDocument',
+    source: sheetRecipe.source,
+    extension: 'tsv',
+    formats: [
+      ['ods', 'application/vnd.oasis.opendocument.spreadsheet'],
+      ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ],
+  },
+} as const
 type Entry = Map<string, string>
 type Section = 'Types' | 'Filter'
 
@@ -24,6 +46,7 @@ function declarations(xml: string) {
     'Extensions',
     'MediaType',
     'PreferredFilter',
+    'Preferred',
   ])
   const parser = new SaxesParser()
   let depth = 0
@@ -69,7 +92,7 @@ function declarations(xml: string) {
     if (depth === 6) value = undefined
     if (depth === 5) property = undefined
     if (depth === 4 && entry && section) {
-      // Writer declares a few shared file types in multiple components.
+      // The registry declares a few shared file types in multiple components.
       const prior = registry[section].get(name)
       check(
         !prior || (entry.size === prior.size && [...entry].every(([k, v]) => prior.get(k) === v)),
@@ -85,28 +108,27 @@ function declarations(xml: string) {
   return registry
 }
 
-export const textFilter = 'Text (encoded)'
-export function writerFormats(bytes: Buffer) {
+export function officeFormats(bytes: Buffer, family: Family) {
   const { Types, Filter } = declarations(new TextDecoder('utf8', { fatal: true }).decode(bytes))
-  const writer = 'com.sun.star.text.TextDocument'
+  const spec = supported[family]
   const flags = (entry: Entry) => new Set(entry.get('Flags')?.split(/\s+/))
-  const input = Filter.get(textFilter)
+  const input = Filter.get(spec.source)
   const plain = Types.get(input?.get('Type') ?? '')
   if (
     !input ||
-    input.get('DocumentService') !== writer ||
+    input.get('DocumentService') !== spec.service ||
     !flags(input).has('IMPORT') ||
     !flags(input).has('EXPORT') ||
     plain?.get('MediaType') !== 'text/plain' ||
-    !plain.get('Extensions')?.split(/\s+/).includes('txt')
+    !plain.get('Extensions')?.split(/\s+/).includes(spec.extension)
   )
     return []
-  return supported.flatMap(([extension, mediaType]) => {
-    const matches = [...Filter].filter(([name, filter]) => {
+  return spec.formats.flatMap(([extension, mediaType]) => {
+    let matches = [...Filter].filter(([name, filter]) => {
       const type = Types.get(filter.get('Type') ?? '')
       const permissions = flags(filter)
       if (
-        filter.get('DocumentService') !== writer ||
+        filter.get('DocumentService') !== spec.service ||
         !permissions.has('EXPORT') ||
         !/^[A-Za-z][A-Za-z0-9 _-]{0,79}$/.test(name) ||
         ['TEMPLATEPATH', 'INTERNAL', 'NOTINFILEDIALOG'].some((f) => permissions.has(f)) ||
@@ -118,17 +140,30 @@ export function writerFormats(bytes: Buffer) {
         return filter.get('FilterService') === 'com.sun.star.comp.PDF.PDFFilter'
       return permissions.has('IMPORT') && type.get('PreferredFilter') === name
     })
+    // An installation can declare several file types for one MIME type
+    // (e.g. two generations of XLSX). Never choose by registry ordering.
+    if (matches.length > 1)
+      matches = matches.filter(
+        ([, filter]) => Types.get(filter.get('Type') ?? '')?.get('Preferred') === 'true',
+      )
     if (matches.length !== 1) return []
     return [
       {
+        family,
         action: 'export_' + extension,
         extension,
         mediaType,
         filter: matches[0]![0],
-        verified: extension === 'pdf' ? ('structure' as const) : ('text' as const),
+        verified:
+          extension === 'pdf'
+            ? ('structure' as const)
+            : family === 'calc'
+              ? ('cells' as const)
+              : ('text' as const),
       },
     ]
   })
 }
 
-export type WriterFormat = ReturnType<typeof writerFormats>[number]
+export const writerFormats = (bytes: Buffer) => officeFormats(bytes, 'writer')
+export type OfficeFormat = ReturnType<typeof officeFormats>[number]

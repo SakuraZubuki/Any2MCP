@@ -6,8 +6,16 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { sandbox as offline } from '../calc/catalog.js'
+import { prepare, verify } from '../office/formats.js'
 import { hash, regular } from './local.js'
-import { textFilter, writerFormats, type WriterFormat } from './native-office-registry.js'
+import {
+  families,
+  officeFormats,
+  sheetRecipe,
+  textFilter,
+  type Family,
+  type OfficeFormat,
+} from './native-office-registry.js'
 
 const execute = promisify(execFile)
 const runner = '/usr/bin/sandbox-exec'
@@ -22,6 +30,11 @@ const sandbox =
 (allow file-write* (subpath (param "PRIVATE")) (literal "/dev/null"))`
 const encoded = textFilter + ':UTF8,LF,,,'
 const sample = 'Studio report 42\n春季复盘  23\n\nInk & paper'
+const sheetSample = [
+  ['Code', 'Area', 'Item'],
+  ['0042', '北区', 'Ink, blue'],
+  ['0031', '', 'Paper "A4"'],
+]
 const utf8 = new TextDecoder('utf-8', { fatal: true })
 const normalize = (text: string) => text.replaceAll('\r\n', '\n')
 
@@ -44,12 +57,42 @@ export const nativeOfficeText = z
     )
   })
 
+// The TSV encoder from the existing Calc provider quotes all cells, sets
+// every column to type 2 (text) and disables formula evaluation on import.
+function sheetPlan(rows: string[][]) {
+  return prepare(sheetRecipe, rows.map((row) => row.join('\t')).join('\n'))
+}
+
+const cell = z
+  .string()
+  .max(512)
+  .refine(
+    (value) =>
+      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) &&
+      !/[\[\]$!#|]|^−/u.test(value.normalize('NFKC').trim()),
+  )
+export const nativeOfficeRows = z
+  .array(z.array(cell).min(2).max(16))
+  .min(1)
+  .max(128)
+  .refine((rows) => {
+    // Calc removes entirely empty trailing columns. Reject those shapes before
+    // starting the converter. The shared plan checks the rectangle, cell
+    // prefixes, external references and Unicode validity before encoding.
+    if (!rows.some((row) => row.at(-1)) || rows.length > 128) return false
+    try {
+      return sheetPlan(rows).content.length <= 4096
+    } catch {
+      return false
+    }
+  })
+
 function check(ok: unknown, reason: string): asserts ok {
   if (!ok) throw new Error('LIVE_OFFICE_' + reason)
 }
 
 // Inspection never invokes the supplied application. Pin the launcher,
-// Writer registry, startup configuration, key native modules and isolation
+// installed registries, startup configuration, key native modules and isolation
 // policy. This still requires a trusted installation, not just a bundle ID.
 async function inspectBundle(file: string) {
   if (process.platform !== 'darwin' || !isAbsolute(file) || !file.endsWith('.app')) return
@@ -78,7 +121,16 @@ async function inspectBundle(file: string) {
       (await lstat(executable)).mode & 0o111,
     'INSTALLATION',
   )
-  const registry = await component('Resources/registry/writer.xcd', 4 * 1024 * 1024)
+  const registries = new Map<Family, Buffer>()
+  for (const family of families) {
+    const name = 'Resources/registry/' + family + '.xcd'
+    if (
+      await lstat(join(root, name)).catch((err) => {
+        if (err.code !== 'ENOENT') throw err
+      })
+    )
+      registries.set(family, await component(name, 4 * 1024 * 1024))
+  }
   for (const name of [
     'bootstraprc',
     'fundamentalrc',
@@ -87,7 +139,15 @@ async function inspectBundle(file: string) {
     'services/services.rdb',
   ])
     await component('Resources/' + name, 4 * 1024 * 1024)
-  for (const name of ['libsofficeapp', 'libswlo', 'libsw_writerfilterlo', 'libpdffilterlo']) {
+  for (const name of [
+    'libsofficeapp',
+    'libswlo',
+    'libsw_writerfilterlo',
+    'libpdffilterlo',
+    'libsclo',
+    'libscfiltlo',
+    'libooxlo',
+  ]) {
     const module = 'Frameworks/' + name + '.dylib'
     // Some releases merge modules into a single library.
     if (await lstat(join(root, module)).catch(() => undefined))
@@ -95,12 +155,25 @@ async function inspectBundle(file: string) {
   }
   const info = await lstat(runner)
   check(info.uid === 0 && !(info.mode & 0o022) && (await realpath(runner)) === runner, 'ISOLATION')
-  const digest = hash(JSON.stringify([parts, sandbox, hash(await regular(runner, 1024 * 1024))]))
-  return { executable, registry, digest, bundle }
+  const runnerDigest = hash(await regular(runner, 1024 * 1024))
+  const fingerprint = (inputs: [string, string][]) =>
+    hash(JSON.stringify([inputs, sandbox, runnerDigest]))
+  const digest = fingerprint(parts)
+  // Pin every registry for the installation, but keep independent trial
+  // identities when a different document family's declaration changes.
+  const familyDigest = (family: Family) =>
+    fingerprint(
+      parts.filter(
+        ([name]) =>
+          !name.startsWith('Resources/registry/') ||
+          name === 'Resources/registry/' + family + '.xcd',
+      ),
+    )
+  return { executable, registries, digest, familyDigest, bundle }
 }
 
 async function isolated<T>(work: (dir: string) => Promise<T>) {
-  const dir = await mkdtemp(join(tmpdir(), 'any2mcp-writer-'))
+  const dir = await mkdtemp(join(tmpdir(), 'any2mcp-native-office-'))
   try {
     return await work(await realpath(dir))
   } finally {
@@ -171,16 +244,42 @@ function verifyPDF(bytes: Buffer) {
   )
 }
 
-async function render(run: Invoke, format: WriterFormat, text: string) {
+function planFor(format: OfficeFormat, input: string | string[][]) {
+  if (format.family === 'calc') {
+    const result = nativeOfficeRows.safeParse(input)
+    check(result.success, 'ROWS')
+    const plan = sheetPlan(result.data)
+    return {
+      extension: plan.extension,
+      content: plan.content,
+      inputFilter: plan.inputFilter,
+      readExtension: 'csv',
+      readFilter: plan.exportFilter,
+      validate: (read: string) => verify(sheetRecipe, plan, read),
+    }
+  }
+  const result = nativeOfficeText.safeParse(input)
+  check(result.success, 'TEXT')
+  const content = normalize(result.data) + '\n'
+  return {
+    extension: 'txt',
+    content,
+    inputFilter: encoded,
+    readExtension: 'txt',
+    readFilter: 'txt:' + encoded,
+    validate: (read: string) => check(read === content, 'READBACK'),
+  }
+}
+
+async function render(run: Invoke, format: OfficeFormat, plan: ReturnType<typeof planFor>) {
   const { extension, filter, mediaType, verified } = format
   return isolated(async (dir) => {
-    const source = join(dir, 'page.txt')
+    const source = join(dir, 'page.' + plan.extension)
     const target = join(dir, 'page.' + extension)
-    const content = normalize(text) + '\n'
-    await writeFile(source, content, { flag: 'wx', mode: 0o600 })
+    await writeFile(source, plan.content, { flag: 'wx', mode: 0o600 })
     await run(
       dir,
-      '--infilter=' + encoded,
+      '--infilter=' + plan.inputFilter,
       '--convert-to',
       extension + ':' + filter,
       '--outdir',
@@ -192,29 +291,30 @@ async function render(run: Invoke, format: WriterFormat, text: string) {
     else {
       check(
         bytes.readUInt32LE(0) === 0x04034b50 &&
-          (extension === 'odt'
+          (extension === 'odt' || extension === 'ods'
             ? bytes.includes('mimetype' + mediaType) && bytes.includes('content.xml')
-            : bytes.includes('[Content_Types].xml') && bytes.includes('word/document.xml')),
+            : bytes.includes('[Content_Types].xml') &&
+              bytes.includes(
+                extension === 'xlsx' ? 'xl/worksheets/sheet1.xml' : 'word/document.xml',
+              )),
         'OUTPUT',
       )
-      // A separate output directory prevents accidentally checking page.txt
-      // when Writer exits successfully but does not actually export a file.
+      // A separate output directory prevents checking the original input
+      // when the application exits without actually exporting a file.
       const back = join(dir, 'readback')
       await mkdir(back, { mode: 0o700 })
       await run(
         dir,
         '--infilter=' + filter,
         '--convert-to',
-        'txt:' + encoded,
+        plan.readFilter,
         '--outdir',
         back,
         target,
       )
-      const read = utf8.decode(await regular(join(back, 'page.txt'), 32768))
-      check(
-        normalize(read) === content && bytes.equals(await regular(target, 4 * 1024 * 1024)),
-        'READBACK',
-      )
+      const read = utf8.decode(await regular(join(back, 'page.' + plan.readExtension), 32768))
+      plan.validate(normalize(read))
+      check(bytes.equals(await regular(target, 4 * 1024 * 1024)), 'READBACK')
     }
     return { extension, bytes, mediaType, verified }
   })
@@ -230,10 +330,10 @@ export async function discoverOffice(
   })
   if (!app) return
   check(approved === undefined || Array.isArray(approved), 'ACTION')
-  const formats = writerFormats(app.registry)
+  const formats = [...app.registries].flatMap(([family, bytes]) => officeFormats(bytes, family))
   const candidates = formats.map((f) => f.action)
   const run = launch(app.executable, app.bundle)
-  const permitted = new Map<string, WriterFormat>()
+  const permitted = new Map<string, OfficeFormat>()
   const recheck = async () => {
     const current = await inspectBundle(file).catch(() => undefined)
     check(
@@ -241,6 +341,7 @@ export async function discoverOffice(
       'CHANGED',
     )
   }
+  const probe = (f: OfficeFormat) => planFor(f, f.family === 'calc' ? sheetSample : sample)
   const selected = formats.filter((f) => approved?.includes(f.action) ?? mode === 'trial')
   if (mode === 'trial' && selected.length) {
     await recheck()
@@ -257,7 +358,8 @@ export async function discoverOffice(
     })
     for (const format of selected) {
       await recheck()
-      const passed = await render(run, format, sample).then(
+      const plan = probe(format)
+      const passed = await render(run, format, plan).then(
         () => true,
         () => false,
       )
@@ -271,12 +373,23 @@ export async function discoverOffice(
     candidates,
     formats: formats.map((f) => ({ ...f })),
     actions: [...permitted.keys()],
-    async convert(action: string, text: string) {
+    witness(action: string) {
       const format = permitted.get(action)
       check(format, 'ACTION')
-      check(nativeOfficeText.safeParse(text).success, 'TEXT')
+      const { content, inputFilter, readFilter } = probe(format)
+      return {
+        ...format,
+        installation: app.familyDigest(format.family),
+        probeDigest: hash(JSON.stringify([content, inputFilter, readFilter, format])),
+        probes: 1,
+      }
+    },
+    async convert(action: string, input: string | string[][]) {
+      const format = permitted.get(action)
+      check(format, 'ACTION')
+      const plan = planFor(format, input)
       await recheck()
-      const result = await render(run, format, text).catch(() => {
+      const result = await render(run, format, plan).catch(() => {
         throw new Error('LIVE_OFFICE_EXPORT')
       })
       await recheck()

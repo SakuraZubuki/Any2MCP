@@ -69,25 +69,52 @@ try {
       '--confirm-edit',
       '--only',
       'export_odt',
+      '--only',
+      'export_xlsx',
       '--out',
       'writer',
     )
-    assert.deepEqual(report.actions, ['native_read', 'export_odt'])
+    assert.deepEqual(report.actions, ['native_read', 'export_odt', 'export_xlsx'])
+    const review = request(
+      'review-native',
+      'writer',
+      '--pin',
+      report.pin,
+      '--app',
+      app,
+      '--confirm-open',
+      '--confirm-trials',
+      '--confirm-edit',
+    )
+    assert.equal(review.reviewRequired, false)
+    assert.deepEqual(review.unchanged, ['export_odt', 'export_xlsx'])
+    assert.deepEqual(review.service, null)
     const config = JSON.parse(await readFile(join(temp, 'writer/mcp.json'), 'utf8'))
     const client = new Client({ name: 'installed-writer', version: pkg.version })
     try {
       await client.connect(new StdioClientTransport(Object.values(config.mcpServers)[0]))
-      const result = await client.callTool({
-        name: 'export_odt',
-        arguments: { text: '打包复验\nStation 72' },
-      })
-      assert.equal(result.structuredContent.verified, 'text')
-      const file = await client.readResource({ uri: result.structuredContent.uri })
-      assert.equal(
-        createHash('sha256').update(Buffer.from(file.contents[0].blob, 'base64')).digest('hex'),
-        result.structuredContent.sha256,
-      )
-      native.push('export_odt')
+      for (const [name, input, proof] of [
+        ['export_odt', { text: '打包复验\nStation 72' }, 'text'],
+        [
+          'export_xlsx',
+          {
+            rows: [
+              ['编号', '站点'],
+              ['0014', '码头'],
+            ],
+          },
+          'cells',
+        ],
+      ]) {
+        const result = await client.callTool({ name, arguments: input })
+        assert.equal(result.structuredContent.verified, proof)
+        const file = await client.readResource({ uri: result.structuredContent.uri })
+        assert.equal(
+          createHash('sha256').update(Buffer.from(file.contents[0].blob, 'base64')).digest('hex'),
+          result.structuredContent.sha256,
+        )
+        native.push(name)
+      }
     } finally {
       await client.close()
     }

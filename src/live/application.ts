@@ -1,47 +1,45 @@
 import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { discoverLsp, describeLsp, runLsp } from '../lsp/index.js'
-import { address, languages, operations, version } from '../lsp/model.js'
+import { inspectEditor, verifyEditor } from '../lsp/bundle.js'
 import { inspectBundle, inspectSdef } from './sdef.js'
-import { discoverOffice, nativeOfficeText } from './native-office.js'
+import { discoverOffice, nativeOfficeText, nativeOfficeRows } from './native-office.js'
 import { hash, nativeSource, type NativeSource } from './local.js'
 import type { LiveApp, LiveTool } from './types.js'
 
-// Matching a bundle identifier never authorizes launching its executable.
-// VS Code uses the existing byte-pinned built-in language servers. Writer
-// additionally checks its installation and supported filters on disk.
-async function identify(target: string) {
+// Discovery never executes an application or a command named by its metadata.
+// Bind the public declarations and the actual provider inputs to the same pin.
+export async function inspectNative(target: string) {
   const file = await realpath(resolve(target))
   const info = await inspectBundle(file)
-  const writer =
+  const office =
     info.bundle === 'org.libreoffice.script' && info.executable === 'soffice'
       ? await discoverOffice(file, 'inspect')
       : undefined
-  const code =
-    process.platform === 'darwin' &&
-    file === '/Applications/Visual Studio Code.app' &&
-    info.bundle === 'com.microsoft.VSCode' &&
-    info.version === version
-  const provider = writer ? 'writer' : code ? 'lsp' : undefined
-  const candidates =
-    writer?.candidates ??
-    (code ? languages.flatMap((lang) => operations.map((op) => address(lang, op).name)) : [])
-  const digest = hash(JSON.stringify([info.infoDigest, provider, writer?.digest, candidates]))
-  return { file, info, digest, provider, candidates, writer }
+  const editor = office ? undefined : await inspectEditor(file)
+  if (editor && editor.bundle !== info.bundle) throw Error('LIVE_NATIVE_BUNDLE')
+  const implementation = office ?? editor
+  const provider = office ? 'office' : editor ? 'lsp' : null
+  const candidates = implementation?.candidates ?? []
+  const digest = hash(
+    JSON.stringify([info.infoDigest, provider, implementation?.digest, candidates]),
+  )
+  const source = nativeSource.parse({ type: 'native', file, digest })
+  return { source, info, provider, candidates, office, editor }
 }
 
 export async function analyzeApplication(target: string) {
-  const { file, info, provider, candidates } = await identify(target)
-  const dictionary = info.scripting ? await inspectSdef(file) : undefined
+  const { source, info, provider, candidates } = await inspectNative(target)
+  const dictionary = info.scripting ? await inspectSdef(source.file) : undefined
   if (info.scripting && dictionary?.infoDigest !== info.infoDigest) throw Error('LIVE_CHANGED')
   return {
     ...info,
     ...(dictionary ? { dictionary } : {}),
-    provider: provider ?? null,
+    sourceDigest: source.digest,
+    provider,
     candidates,
     verified: [],
-    next: provider ? 'analyze --out' : 'live-desktop',
+    next: candidates.length ? 'analyze --out' : 'live-desktop',
   }
 }
 
@@ -51,45 +49,49 @@ export async function getNativeSource(
     confirmTrials?: boolean
     confirmEdit?: boolean
     only?: string[]
+    expect?: string
   },
 ) {
   if (!options.confirmTrials) throw Error('LIVE_CONFIRM_TRIALS')
-  const { file, digest, provider, candidates } = await identify(target)
+  const { source, provider, candidates } = await inspectNative(target)
+  if (options.expect !== undefined && source.digest !== options.expect) throw Error('LIVE_CHANGED')
   if (!provider || !candidates.length)
     throw Error(
       'LIVE_NATIVE_UNAVAILABLE. Inspect the app without --out or use live-desktop for a supported window.',
     )
-  if (provider === 'writer' && !options.confirmEdit) throw Error('LIVE_CONFIRM_EDIT')
+  if (provider === 'office' && !options.confirmEdit) throw Error('LIVE_CONFIRM_EDIT')
   if (
     options.only?.length &&
     (!options.only.some((n) => candidates.includes(n)) ||
       options.only.some((n) => n !== 'native_read' && !candidates.includes(n)))
   )
     throw Error('LIVE_SCOPE')
-  return nativeSource.parse({ type: 'native', file, digest })
+  return source
 }
 
 export async function openApplication(
   s: NativeSource,
   serving: boolean,
   scope?: string[],
+  allowEmpty = false,
 ): Promise<LiveApp> {
-  const { info, file, provider, writer, candidates, digest } = await identify(s.file)
-  if (file !== s.file || s.digest !== digest || !provider) throw Error('LIVE_CHANGED')
+  const { info, source, provider, office, editor, candidates } = await inspectNative(s.file)
+  if (source.file !== s.file || source.digest !== s.digest || !provider) throw Error('LIVE_CHANGED')
   const selected = scope?.length ? scope : undefined
   if (serving && !selected) throw Error('LIVE_SCOPE')
   const tools: LiveTool[] = []
   const outputs: NonNullable<LiveApp['exports']> = []
   const artifacts = new Map<string, Record<string, unknown>>()
   let last: Record<string, unknown> | null = null
-  const evidence: unknown[] = []
-  if (writer) {
-    const app = await discoverOffice(file, serving ? 'serve' : 'trial', selected)
-    if (!app || app.digest !== writer.digest) throw Error('LIVE_CHANGED')
+  const witnesses: Record<string, Record<string, unknown>> = {}
+  if (office) {
+    const app = await discoverOffice(s.file, serving ? 'serve' : 'trial', selected)
+    if (!app || app.digest !== office.digest) throw Error('LIVE_CHANGED')
     for (const name of app.actions) {
-      const format = app.formats.find((x) => x.action === name)!
+      const format = app.formats.find((f) => f.action === name)!
       const { extension, mediaType, verified } = format
-      evidence.push(format)
+      const sheet = format.family === 'calc'
+      witnesses[name] = app.witness(name)
       let buffer: Buffer | undefined
       outputs.push({
         extension,
@@ -99,17 +101,24 @@ export async function openApplication(
           return buffer
         },
       })
+      const inputSchema: LiveTool['inputSchema'] = sheet
+        ? { rows: nativeOfficeRows }
+        : { text: nativeOfficeText }
       tools.push({
         name,
         description:
           'Create a ' +
           extension.toUpperCase() +
-          ' document from the exact plain text using LibreOffice Writer. No URLs or paths. The latest export of this format is available as a session resource. Checks ' +
-          (verified === 'text' ? 'text by reopening the document.' : 'PDF structure only.'),
-        inputSchema: { text: nativeOfficeText },
+          (sheet
+            ? ' spreadsheet using LibreOffice Calc. Supply a rectangular array of rows, each cell a plain string. No formulas or external references. The file is reopened and checked cell by cell.'
+            : ' document from exact plain text using LibreOffice Writer. No URLs or paths. Checks ' +
+              (verified === 'text' ? 'text by reopening the document.' : 'PDF structure only.')) +
+          ' The latest export of this format is available as a session resource.',
+        inputSchema,
         mutates: true,
-        run: async ({ text }) => {
-          const { bytes } = await app.convert(name, text as string)
+        run: async (input) => {
+          const data = sheet ? (input.rows as string[][]) : (input.text as string)
+          const { bytes } = await app.convert(name, data)
           const detail = {
             extension,
             mediaType,
@@ -120,29 +129,33 @@ export async function openApplication(
           }
           buffer = bytes
           artifacts.set(name, detail)
-          last = { action: name, ...detail }
+          last = {
+            action: name,
+            ...detail,
+            ...(sheet ? { rowCount: data.length, columnCount: data[0]!.length } : {}),
+          }
           return { applied: true, ...last }
         },
       })
     }
-  } else {
-    const found = await discoverLsp(selected)
-    for (const { name, contract } of found.tools) {
-      evidence.push(contract)
+  } else if (editor) {
+    const found = await verifyEditor(s.file, editor.digest, selected)
+    for (const { name, description, evidence, run } of found) {
+      witnesses[name] = evidence
       tools.push({
         name,
-        description: describeLsp(contract),
+        description,
         inputSchema: { text: z.string().min(1).max(4096) },
         mutates: false,
         run: async ({ text }) => {
-          const result = await runLsp(contract, { text: text as string })
+          const result = await run(text as string)
           last = { action: name, ...result }
           return last
         },
       })
     }
   }
-  if (!tools.length) throw Error('LIVE_NATIVE_UNVERIFIED')
+  if (!tools.length && !allowEmpty) throw Error('LIVE_NATIVE_UNVERIFIED')
   const summary = {
     bundle: info.bundle,
     version: info.version,
@@ -158,7 +171,7 @@ export async function openApplication(
     run: async () => ({ ...summary, last, artifacts: [...artifacts.values()] }),
   })
   return {
-    identity: { ...summary, candidates, evidence },
+    identity: { ...summary, sourceDigest: source.digest, candidates, witnesses },
     tools,
     exports: outputs,
     close: async () => {

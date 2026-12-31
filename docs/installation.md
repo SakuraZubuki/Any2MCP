@@ -30,7 +30,9 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
   --out writer --confirm-open --confirm-trials --confirm-edit --only export_odt
 ```
 
-核对 `writer/report.json` 后用 `writer/mcp.json` 连接。`export_odt` 接收 `text`，在临时目录导出并回读。用同一个 MCP 连接读取结果中的资源 URI。断开后文件不再可取。试用会运行真实软件，应用升级后应重新生成。
+核对 `writer/report.json` 后用 `writer/mcp.json` 连接。`export_odt` 接收 `text`，在临时目录导出并回读。用同一个 MCP 连接读取结果中的资源 URI。断开后文件不再可取。试用会运行真实软件。若在同一命令中指定 `--only export_xlsx` 或 `--only export_ods`，Calc 会接收矩形字符串数组 `rows`，重新打开导出的电子表格并逐格比对。兼容编辑器的 `lsp_json_format` 等操作只需 `--confirm-open --confirm-trials`。
+
+应用升级时，运行 `./node_modules/.bin/any2mcp review-native writer --pin "$PIN" --app /Applications/LibreOffice.app --confirm-open --confirm-trials --confirm-edit`。`PIN` 为原服务摘要。核对差异后，用 `--out 新目录 --expect 新的源摘要` 仅发布重新试验通过且合约和见证均未变化的动作。
 
 ## 从 macOS 原生窗口生成工具
 

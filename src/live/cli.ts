@@ -6,7 +6,7 @@ import { publish } from '../publish.js'
 import { call } from '../client.js'
 import { desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
-import { createLive, serveLive, type Grant } from './index.js'
+import { createLive, reviewNative, serveLive, type Grant } from './index.js'
 import { analyzeApplication } from './application.js'
 import { hash } from './local.js'
 import { record, localPort } from './agent-model.js'
@@ -34,7 +34,7 @@ export async function readBack(stage: string, { client, kind }: Window, previous
       if (
         !record(artifact) ||
         typeof artifact.extension !== 'string' ||
-        !['docx', 'odt', 'pdf'].includes(artifact.extension) ||
+        !['docx', 'odt', 'pdf', 'ods', 'xlsx'].includes(artifact.extension) ||
         artifact.uri !== 'live://session/export/' + artifact.extension
       )
         throw Error('LIVE_READBACK')
@@ -131,6 +131,7 @@ export function liveCommands(program: Command) {
       'Inspect macOS app declarations offline. With --out, test a supported native interface and generate a verified MCP server.',
     )
     .option('--out <folder>', 'new native MCP service directory')
+    .option('--expect <digest>', 'require the sourceDigest from an earlier offline inspection')
     .option('--confirm-trials', 'allow isolated interface checks on synthetic input')
     .option(
       '--only <action>',
@@ -139,12 +140,34 @@ export function liveCommands(program: Command) {
       [],
     )
     .action(async (target, o) => {
-      if (!o.out && (o.confirmOpen || o.confirmTrials || o.confirmEdit || o.only.length))
+      if (
+        !o.out &&
+        (o.expect !== undefined ||
+          o.confirmOpen ||
+          o.confirmTrials ||
+          o.confirmEdit ||
+          o.only.length)
+      )
         throw Error('LIVE_NATIVE_OUT')
       const result = o.out
         ? await createLive('native', target, o)
         : await analyzeApplication(target)
       console.log(JSON.stringify(result, null, 2))
+    })
+  base('review-native <bundle>')
+    .description(
+      'Retest previously approved actions on an explicit application. Optionally publish only unchanged actions to a new service.',
+    )
+    .requiredOption('--app <app>', 'trusted macOS app to inspect and retest')
+    .requiredOption('--pin <digest>', 'review pin of the previous service')
+    .option('--confirm-trials', 'allow isolated interface checks on synthetic input')
+    .option(
+      '--expect <digest>',
+      'reviewed sourceDigest, required to publish from a changed installation',
+    )
+    .option('--out <folder>', 'new service directory. By default only report differences')
+    .action(async (bundle, o) => {
+      console.log(JSON.stringify(await reviewNative(bundle, o.app, o), null, 2))
     })
   for (const [family, argument, description] of [
     ['code', 'text-file', 'Generate an MCP server for a private live VS Code document.'],

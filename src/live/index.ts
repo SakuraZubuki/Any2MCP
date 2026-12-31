@@ -13,7 +13,8 @@ import { VERSION } from '../version.js'
 import { identifier } from '../primitives.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
-import { getNativeSource, openApplication } from './application.js'
+import { getNativeSource, openApplication, inspectNative } from './application.js'
+import { compareNative } from './native-review.js'
 import { openDesktop, getDesktopSource } from './desktop.js'
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
@@ -36,6 +37,7 @@ type Create = Grant & {
   page?: string[]
   visible?: boolean
   only?: string[]
+  expect?: string
 }
 const proof = z.record(z.string(), z.json())
 const action = z.strictObject({
@@ -133,6 +135,18 @@ function readName(s: Source) {
   if (s.type === 'native') return 'native_read'
   return s.type === 'desktop' ? 'desktop_read' : s.type === 'code' ? 'code_read' : 'web_read'
 }
+async function destination(path: string) {
+  const dest = resolve(path)
+  if (
+    await lstat(dest).catch((e) => {
+      if (e.code !== 'ENOENT') throw e
+      return null
+    })
+  )
+    throw Error('LIVE_DESTINATION_EXISTS')
+  return dest
+}
+
 export async function createLive(
   family: 'code' | 'web' | 'explore' | 'desktop' | 'native',
   target: string,
@@ -148,14 +162,7 @@ export async function createLive(
   )
     throw new Error('LIVE_STORE_TARGET')
   if (family !== 'explore' && o.page?.length) throw new Error('LIVE_PAGES')
-  const dest = resolve(o.out)
-  if (
-    await lstat(dest).catch((e) => {
-      if (e.code !== 'ENOENT') throw e
-      return null
-    })
-  )
-    throw new Error('LIVE_DESTINATION_EXISTS')
+  const dest = await destination(o.out)
   const s =
     family === 'native'
       ? await getNativeSource(target, o)
@@ -194,6 +201,11 @@ export async function createLive(
   } finally {
     await app.close()
   }
+  return publishLive(family, dest, m, o)
+}
+
+async function publishLive(family: string, dest: string, m: Manifest, o: Grant) {
+  const s = m.source
   const pin = seal(m)
   await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
   const temp = await mkdtemp(join(dirname(dest), '.any2mcp-live-'))
@@ -238,6 +250,92 @@ export async function createLive(
     return report
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+}
+
+// A prior manifest is evidence only. Do not launch a path or transport read from it.
+// Accept 0.35 for review, never for execution under a different engine version.
+const priorNative = manifest.safeExtend({ engine: z.enum(['0.35.0', VERSION]) })
+export async function reviewNative(
+  directory: string,
+  target: string,
+  o: Grant & {
+    pin: string
+    confirmTrials?: boolean
+    expect?: string
+    out?: string
+  },
+) {
+  const parsed = priorNative.safeParse(await jsonFile(join(directory, 'live.json')))
+  if (!parsed.success || hash(JSON.stringify(parsed.data)) !== o.pin) throw Error('LIVE_PIN')
+  const before = parsed.data
+  if (
+    before.source.type !== 'native' ||
+    before.explore ||
+    before.visible ||
+    before.storeId ||
+    before.edit !== before.actions.some((t) => t.mutates) ||
+    new Set(before.actions.map((t) => t.name)).size !== before.actions.length ||
+    !before.actions.some((t) => t.name === 'native_read' && !t.mutates)
+  )
+    throw Error('LIVE_SCOPE')
+  authorize(o, before.edit)
+  if (!o.confirmTrials) throw Error('LIVE_CONFIRM_TRIALS')
+  const dest = o.out === undefined ? undefined : await destination(o.out)
+  const { info, source, provider, candidates } = await inspectNative(target)
+  if (info.bundle !== before.identity.bundle) throw Error('LIVE_NATIVE_BUNDLE')
+  if (o.expect !== undefined && source.digest !== o.expect) throw Error('LIVE_CHANGED')
+  const sourceChanged = before.source.digest !== source.digest || before.source.file !== source.file
+  if (dest && sourceChanged && !o.expect) throw Error('LIVE_NATIVE_EXPECT')
+  const prior = before.actions.filter((t) => t.name !== 'native_read').map((t) => t.name)
+  const selected = candidates.filter((n) => prior.includes(n))
+  if (provider === 'office' && selected.length) authorize(o, true)
+  const app = selected.length ? await openApplication(source, false, selected, true) : undefined
+  try {
+    const actions = app ? describe(app) : []
+    const identity = app?.identity ?? {
+      bundle: info.bundle,
+      version: info.version,
+      provider,
+      candidates,
+      verified: [],
+      sourceDigest: source.digest,
+      witnesses: {},
+    }
+    const diff = compareNative(before, { actions, identity })
+    const report = {
+      previousPin: o.pin,
+      previousEngine: before.engine,
+      sourceDigest: source.digest,
+      ...diff,
+      sourceChanged,
+      reviewRequired: diff.reviewRequired || sourceChanged,
+      pathChanged: before.source.file !== source.file,
+      untried: candidates.filter((n) => !prior.includes(n)),
+      failed: selected.filter((n) => !actions.some((a) => a.name === n)),
+    }
+    if (!dest || !app || !diff.unchanged.length) return { ...report, service: null }
+    const keep = new Set(diff.unchanged)
+    const safe = actions.filter((t) => t.name === 'native_read' || keep.has(t.name))
+    const verified = safe.map((t) => t.name).filter((n) => n !== 'native_read')
+    const witnesses = z.record(z.string(), proof).parse(identity.witnesses)
+    const m = manifest.parse({
+      version: 1,
+      engine: VERSION,
+      source,
+      visible: false,
+      edit: safe.some((t) => t.mutates),
+      identity: {
+        ...identity,
+        verified,
+        witnesses: Object.fromEntries(verified.map((n) => [n, witnesses[n]])),
+      },
+      actions: safe,
+    })
+    // The independent stdio startup verifies the narrowed manifest again.
+    return { ...report, service: await publishLive('native', dest, m, o) }
+  } finally {
+    await app?.close()
   }
 }
 
