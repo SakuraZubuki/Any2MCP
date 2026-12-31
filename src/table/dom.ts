@@ -5,10 +5,12 @@ type Filter = {
   value?: string
   project?: number[]
   training?: { key: string; output: string[] }[]
+  relations?: 'survey' | { index: number; cells: number; characters: number }
 }
 
-// Executed entirely in a script-disabled page. The caller receives no rows at
-// discovery and at most one exact match at runtime. No cell values in errors.
+// Ordinary discovery receives no rows. Only the internal relation builder can
+// request an in-memory view, after screening the visible labels in a survey.
+// Normal lookup always returns at most one match. No cell values in errors.
 export function inspectTable(filter: Filter) {
   if (filter.training && (filter.training.length < 2 || filter.training.length > 11))
     return { error: 'TABLE_EXAMPLES' }
@@ -23,6 +25,8 @@ export function inspectTable(filter: Filter) {
       style.clipPath === 'none' &&
       style.clip === 'auto' &&
       style.fontSize !== '0px' &&
+      (style.overflowX === 'visible' || !!rect.width) &&
+      (style.overflowY === 'visible' || !!rect.height) &&
       !(rect.width > 0 && rect.right <= 0) &&
       !(rect.height > 0 && rect.bottom <= 0) &&
       (!e.parentElement || withinLayout(e.parentElement))
@@ -55,14 +59,49 @@ export function inspectTable(filter: Filter) {
   }
 
   const tables = Array.from(document.querySelectorAll('table')).filter(
-    (t) => !t.parentElement?.closest('table') && visible(t),
+    (t) => !t.parentElement?.closest('table') && !t.closest('noscript') && visible(t),
   )
+  const view = filter.relations
+  if (view === 'survey') {
+    if (tables.length > 12) return { error: 'TABLE_LIMIT' }
+    const descriptors = []
+    for (const [index, table] of tables.entries()) {
+      const header = table.rows[0]
+      if (table.rows.length > 1001 || (header && header.cells.length > 16))
+        return { error: 'TABLE_LIMIT' }
+      if (!header || !visible(header) || header.cells.length < 2) continue
+      const caption = table.caption ? simple(table.caption) : null
+      if ((table.caption && !caption) || (!caption && tables.length > 1)) continue
+      // Even a malformed neighbour can make this caption ambiguous to the
+      // projection reader, which also checks the visible inventory on replay.
+      if (
+        caption &&
+        tables.some(
+          (other) =>
+            table !== other &&
+            other.caption &&
+            visible(other.caption) &&
+            text(other.caption.innerText) === caption,
+        )
+      )
+        continue
+      const headings = Array.from(header.cells, (cell) =>
+        cell.tagName === 'TH' ? simple(cell) : null,
+      )
+      if (headings.some((h) => !h)) continue
+      descriptors.push({ index, caption, headings: headings as string[] })
+    }
+    return { caption: null, headings: [], match: null, descriptors }
+  }
   const selected =
     filter.caption == null
       ? tables
       : tables.filter((t) => t.caption && simple(t.caption) === filter.caption)
+  if (view && selected.length > 1) return { error: 'TABLE_SELECTION' }
   if (selected.length !== 1) return { error: filter.headings ? 'TABLE_DRIFT' : 'TABLE_SELECTION' }
   const table = selected[0]!
+  if (view && (!filter.headings || tables[view.index] !== table || filter.training))
+    return { error: 'TABLE_DRIFT' }
   if (
     table.tBodies.length !== 1 ||
     table.tFoot ||
@@ -97,7 +136,7 @@ export function inspectTable(filter: Filter) {
     return { error: 'TABLE_DRIFT' }
   const unique = new Set(headings.map((h) => h.normalize('NFKC').toLowerCase()))
   const index = filter.key === undefined ? -1 : headings.indexOf(filter.key)
-  if (unique.size !== headings.length || (!filter.training && index === -1))
+  if (unique.size !== headings.length || (!filter.training && !view && index === -1))
     return { error: 'TABLE_HEADER' }
   if (table.rows.length > 1001) return { error: 'TABLE_LIMIT' }
 
@@ -113,8 +152,12 @@ export function inspectTable(filter: Filter) {
       }))
     : []
   let match: string[] | null = null
+  const rows: string[][] = []
+  let characters = 0
   for (const row of Array.from(table.rows).slice(1)) {
     if (!visible(row)) continue
+    if (view && (row.cells.length > 16 || (rows.length + 1) * headings.length > view.cells))
+      return { error: 'TABLE_LIMIT' }
     if (row.cells.length !== headings.length) return { error: 'TABLE_ROW_SHAPE' }
     const values: string[] = []
     for (const cell of row.cells) {
@@ -123,7 +166,12 @@ export function inspectTable(filter: Filter) {
       const value = simple(cell)
       if (value === null) return { error: 'TABLE_CELL' }
       if (value.length > 4096) return { error: 'TABLE_LIMIT' }
+      if (view && (characters += value.length) > view.characters) return { error: 'TABLE_LIMIT' }
       values.push(value)
+    }
+    if (view) {
+      rows.push(values)
+      continue
     }
     if (training) {
       for (const [i, trial] of trials.entries()) {
@@ -150,6 +198,7 @@ export function inspectTable(filter: Filter) {
     if (filter.value !== undefined && key === filter.value)
       match = filter.project ? filter.project.map((i) => values[i]!) : values
   }
+  if (view) return { caption, headings, match: null, rows, characters }
   if (training) {
     const candidates: { key: number; choices: number[][] }[] = []
     for (const [key, trial] of trials.entries()) {

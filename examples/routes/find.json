@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "locate_hall",
+  "sources": [{ "kind": "dataset" }],
+  "examples": [
+    { "input": { "ticket": "T16" }, "output": { "hall": "晨光厅" } },
+    { "input": { "ticket": "T27" }, "output": { "hall": "溪流厅" } },
+    { "input": { "ticket": "T38" }, "output": { "hall": "水墨厅" } },
+    { "input": { "ticket": "T49" }, "output": { "hall": "林间厅" } }
+  ]
+}

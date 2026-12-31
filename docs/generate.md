@@ -4,6 +4,8 @@
 
 ## 用一份示范还是分别提供样例
 
+如果原始来源和先后关系都尚未整理，已有几条业务输入和答案，可先试 [`discover`](discover.md)。它直接在已批准的来源间寻找连接。这里的 `generate --discover` 用于已有能力目录。
+
 若掌握各软件的先后关系和交接值，用 [`learn`](lesson.md) 从同一组示范自动派生各阶段样例。若各步示范另有来源，项目的 `sources` 也接受下列写法。每项都要有 `name`、`kind`、`examples`，可以附加 `from` 约束可读取的上游字段。
 
 - `dataset` 搭配[文件查询样例](dataset-examples.md)。`snapshot` 可指定已用 `--allow-dataset` 批准的内容摘要。

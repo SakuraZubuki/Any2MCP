@@ -80,6 +80,35 @@ try {
   } finally {
     await consumer.close()
   }
+  const discovered = request(
+    'discover',
+    join(root, 'examples/routes/find.json'),
+    ...['sections.tsv', 'halls.json', 'tickets.csv'].flatMap((file) => [
+      '--allow-dataset',
+      join(root, 'examples/routes', file),
+    ]),
+    '--confirm-handoffs',
+    '--confirm-samples',
+    '--out',
+    'routes',
+  )
+  assert.equal(discovered.discovery.depth, 3)
+  assert.equal(discovered.discovery.observedHandoffs, 0)
+  assert.equal(discovered.verification.passed, 4)
+  const visitor = new Client({ name: 'installed-route', version: pkg.version })
+  try {
+    const config = JSON.parse(await readFile(join(temp, 'routes/mcp.json'), 'utf8')).mcpServers
+      .any2mcp
+    await visitor.connect(new StdioClientTransport({ ...config, cwd: tmpdir() }))
+    assert.deepEqual(
+      (await visitor.listTools()).tools.map((t) => t.name),
+      ['locate_hall'],
+    )
+    const reply = await visitor.callTool({ name: 'locate_hall', arguments: { ticket: 'T94' } })
+    assert.deepEqual(reply.structuredContent, { hall: '云海厅' })
+  } finally {
+    await visitor.close()
+  }
   const app = await warehouse()
   try {
     const generated = await runAsync(
@@ -592,6 +621,7 @@ try {
         installed: true,
         liveTeaching: true,
         recordedRestore: true,
+        discoveredDepth: discovered.discovery.depth,
         learnedFromObservations: learned.verification.passed,
         learnedFilter: training.program,
         automaticCandidates: automatic.pool.length,

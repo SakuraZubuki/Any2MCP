@@ -12,12 +12,10 @@ import { infer } from './infer.js'
 import { readProject, type Project } from './project.js'
 import { prepareSources, type Grants } from './sources.js'
 
-async function compileBundle(
+export async function inferBundle(
   project: Project,
   prepare: Awaited<ReturnType<typeof prepareSources>>,
   search: string,
-  stage: string,
-  dest: string,
 ) {
   const { approved, scope } = await prepare()
   for (const tool of approved) await saveTool(search, tool)
@@ -27,12 +25,17 @@ async function compileBundle(
     infer(c, { ...options, training }, approved),
   )
   const selected = approved.filter((t) => workflow.steps.some((s) => s.tool === t.name))
-  return deploy(project, workflow, selected, scope(selected), stage, dest, {
-    plan,
-    pool: approved.map((t) => t.name),
-    discarded: approved.length - selected.length,
-    search: { ...stats, training: training.length, heldOut: 1 },
-  })
+  return {
+    workflow,
+    selected,
+    scoped: scope(selected),
+    evidence: {
+      plan,
+      pool: approved.map((t) => t.name),
+      discarded: approved.length - selected.length,
+      search: { ...stats, training: training.length, heldOut: 1 },
+    },
+  }
 }
 
 export async function learn(file: string, directory: string, target: string, policy: Grants) {
@@ -82,12 +85,19 @@ export async function generateProjects(
     const servers: Servers = {}
     for (const [i, project] of projects.entries()) {
       const folder = batch ? project.name : ''
-      const { config, report } = await compileBundle(
+      const { workflow, selected, scoped, evidence } = await inferBundle(
         project,
         prepared[i]!,
         join(temp, 'search-' + i),
+      )
+      const { config, report } = await deploy(
+        project,
+        workflow,
+        selected,
+        scoped,
         join(stage, folder),
         join(dest, folder),
+        evidence,
       )
       servers['any2mcp_' + project.name] = config
       reports.push(report)

@@ -260,3 +260,17 @@ CLI=./node_modules/.bin/any2mcp
 ```
 
 第一条只检查示范结构。第二条用前两行推断文件中的列，用 C30 验收单步，用 D40 单独验收最终工具。审核 `observed/mcp.json` 后可将其中的服务配置交给支持 stdio 的 MCP 客户端。调用 `product_field` 并传 `{"sku":"E50"}`，应得到 `{"field":"deliveryZone"}`。文件路径和内容摘要会固定在授权和部署中，请保持原文件可用。示范窗口和模拟服务器只在源码仓库中提供。
+
+## 只给起点和终点
+
+若不清楚涉及的文件、操作或执行顺序，将前一节的 `lookup.json` 中的 `"routes": [[{ "kind": "dataset" }]]` 改成 `"sources": [{ "kind": "dataset" }]`，保存为 `find.json`。执行以下命令，使用同一份 `stock.csv`。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" discover find.json --allow-dataset stock.csv \
+  --confirm-samples --confirm-handoffs --out located
+```
+
+一个 `dataset` 声明覆盖命令行中逐份批准的文件。重复 `--allow-dataset` 可组合多份文件。系统搜索最多四步的只读流程，单独验证后才发布 `located/mcp.json`。有多个同样短的候选时退出码为 2，不创建目标目录。可在训练区加入能区分选择的新记录，仍将最后两行留作验收。`--suggest-keys` 允许从来源选择并显示一个建议查询的键。`--keep-examples` 可保存含原始示例和推断中间值的 `located/evidence/project.json`，供 `refresh` 使用。
+
+`--confirm-handoffs` 表示允许已明确批准的工具接收来自不同候选步骤的试算值。请仅使用可信只读程序和非敏感数据。其他来源和窗口用法见私有仓库的 `docs/discover.md`。

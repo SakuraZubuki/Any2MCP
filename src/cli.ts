@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { discover } from './discover/index.js'
 import { exportProfiles } from './profiles.js'
 import { serveTeacher, teacherConfig } from './trace/index.js'
 import { teacherUI } from './trace/ui.js'
@@ -972,6 +973,30 @@ program
     })
     console.log(batchPin(rows))
   })
+runtime('discover <file>')
+  .description('Find a unique read-only route from unordered sources and end-to-end examples.')
+  .option('--allow-operation <id>', 'approve an OpenAPI array GET operation (repeatable)', add, [])
+  .option('--confirm-read', 'approve reading the specified loopback sources')
+  .requiredOption('--confirm-samples', 'allow replaying non-sensitive examples')
+  .requiredOption(
+    '--confirm-handoffs',
+    'allow approved catalog tools to receive trial intermediate values from any approved source',
+  )
+  .option(
+    '--suggest-keys',
+    'allow probing and displaying a new input key from an approved source on ambiguity',
+  )
+  .option(
+    '--keep-examples',
+    'also export the derived project with raw examples, intermediate values and source declarations',
+  )
+  .requiredOption('--out <directory>', 'new local MCP bundle')
+  .action(async (file, o) => {
+    const report = await discover(file, o.tools, o.out, o)
+    console.log(JSON.stringify(report, null, 2))
+    if (report.status === 'ambiguous') process.exitCode = 2
+  })
+
 cmd('preview-lesson <file>')
   .description(
     'Inspect software boundaries and example counts without touching the referenced sources.',

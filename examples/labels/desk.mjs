@@ -12,11 +12,17 @@ function explain(e) {
   if (code.includes('HOLDOUT')) return '验收未通过。请检查保留的输入和正确答案。'
   if (code.includes('AMBIGUOUS')) return '有多个解释符合示范，请增加能区分它们的训练行。'
   if (code.includes('NO_MATCH')) return '没有找到符合示范的操作。请核对输入、中间值和答案。'
+  if (code === 'DISCOVER_VARIATION') return '输入需要彼此不同，至少两条训练记录的结果需要不同。'
+  if (code === 'DISCOVER_NAMES' || code === 'DISCOVER_REQUEST' || code === 'DISCOVER_FIELDS')
+    return '请检查示范格式和字段名。用英文字母开头，后面可用字母、数字或下划线。'
+  if (code === 'DISCOVER_ROUTE_CHANGED') return '来源已变动。请核实文件、列和操作后再试。'
+  if (code === 'DISCOVER_CALL_LIMIT' || code === 'DISCOVER_SEARCH_LIMIT')
+    return '候选过多，请缩小授权范围再学习。'
   if (code.startsWith('LABELS_')) return '未找到可核验的结果，请检查输入和来源。'
   return '未完成。请检查来源、应用和授权，或在新目录中重试。'
 }
 
-export async function withDesk(app, action) {
+export async function withDesk(app, action, asset = new URL('./index.html', import.meta.url)) {
   const headless = !!action
   const browser = await launch(headless)
   let pending,
@@ -56,7 +62,7 @@ export async function withDesk(app, action) {
           pending = undefined
         }
       })
-    await page.setContent(await readFile(new URL('./index.html', import.meta.url), 'utf8'))
+    await page.setContent(await readFile(asset, 'utf8'))
     await page.evaluate((info) => window.init(info), app.info)
     if (action) return await action(page)
     await page.waitForEvent('close', { timeout: 0 })

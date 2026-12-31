@@ -4,6 +4,8 @@ import { identifier, localOrigin } from '../primitives.js'
 import {
   pointer,
   keyColumn,
+  exampleOperations,
+  exampleSource,
   maxLookupItems,
   signature,
   type Lookup,
@@ -442,12 +444,15 @@ function selected(document: unknown, origin: string, operations: string[], looku
 
 // Compile the entire approved list before any service can be contacted.
 // Group all possible local keys under the same immutable GET declaration.
-export function exampleCandidates(document: unknown, origin: string, operations: string[]) {
-  if (!operations.length || operations.length > 8) throw new Error('SPEC_EXAMPLES_CANDIDATES')
-  const { tools } = selected(document, origin, operations, infer)
-  return operations.map((operation) => {
+export function exampleCandidates(document: unknown, origin: string, approved: string[]) {
+  const selectedIds = exampleOperations.safeParse(approved)
+  if (!selectedIds.success) throw new Error('SPEC_EXAMPLES_CANDIDATES')
+  const candidates = selectedIds.data.sort()
+  const { tools } = selected(document, origin, candidates, infer)
+  const groups = candidates.map((operation) => {
     const group = tools.filter((t) => t.name === operation).map((t) => t.contract)
-    if (!group.length) throw new Error('SPEC_EXAMPLES_CANDIDATES')
+    if (!group.length || !exampleSource(group[0]!)) throw new Error('SPEC_EXAMPLES_CANDIDATES')
     return group
   })
+  return { candidates, groups }
 }

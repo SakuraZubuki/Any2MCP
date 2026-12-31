@@ -6,6 +6,12 @@
 
 优先解决“一个人能否把可见操作交给另一个 Agent 可靠复用”。录制器、API 转换器、浏览器 MCP 都已有先例。最值得验证的组合是让同一份能力描述同时说明输入从哪里来、执行需要的授权、成功后应看到什么，以及何时停止执行。
 
+### 发现跨来源连接
+
+[Auto-Join](https://www.microsoft.com/en-us/research/publication/auto-join-joining-tables-leveraging-transformations/) 讨论两个表对同一事物使用不同表示时，如何通过转换建立连接。[WebRelate](https://www.microsoft.com/en-us/research/publication/webrelate-integrating-web-data-with-spreadsheets-using-examples/) 研究用示例连接表格与网络数据。这两类问题在书展示例里同时出现。文件的分区名需要转换大小写才能查到网页馆号，接口按馆号返回展厅名称。
+
+[本项目的实现](discover.md)只使用用户指定的有限来源，转换来自明确批准、可真实调用的 MCP 目录。用 REA 式的来源记录区分“能解释样本”和“在部署时仍绑定原操作”。实验只衡量本机合成用例，尚未在上述论文的数据集上复现其性能。
+
 ### 一组示范怎样用于多种软件
 
 | 一手来源 | 对本次设计的启发 | 实现与边界 |

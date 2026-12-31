@@ -4,7 +4,20 @@
 
 例如，先在笔记网页上提交一次标题，Any2MCP 根据表单与确认结果生成 `save_note(title)`。再接入本机 Pandoc，就能把 Markdown 标题转成纯文本并交给笔记应用。两步都由 MCP 工具实际执行，不需要模型 API 密钥。
 
-**v0.17.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+**v0.18.0 私有原型**　[本地安装包](docs/installation.md) · [调研](docs/research.md) · [架构](docs/design.md) · [验证记录](docs/validation.md) · [路线图](docs/roadmap.md)
+
+## 给出起点和答案，让系统找出操作顺序
+
+在仓库根目录执行。需要 Node.js 20.19+、npm、Chrome 或 Playwright Chromium。输出选一个新目录。
+
+```sh
+npm ci --ignore-scripts
+npm run find-route -- --out .any2mcp/fair
+```
+
+在[书展窗口](docs/discover.md)点击「自动发现并验证」。前两张票同时符合两套分区表，系统会请你补充 `T50` 的正确答案。点击「补充这条示范」，填入「星空厅」，再次验证。试试新票号 `T61`，应该返回「雪松厅」。生成的 `locate_hall` 工具只需一个票号，客户端启动配置在 `.any2mcp/fair/bundle/mcp.json`。
+
+也可以重复传入 `--file` 或 `--page`，使用自己的非敏感来源。CLI 的 `discover` 从无序的[文件](docs/dataset-relations.md)、[网页表格](docs/table-relations.md)、[OpenAPI 列表](docs/spec-relations.md)和已批准的单输入工具中寻找最多四步的只读流程。另一个[真实程序组合示例](examples/routes/demo.mjs)将本机 ICU 文本转换插入文件与网页之间，再从 HTTP API 取回结果。
 
 ## 从四行示范生成自己的 MCP
 

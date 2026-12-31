@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>自动发现流程 · Any2MCP</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        --ink: #173e37;
+        --muted: #556d65;
+        --line: #d8e1db;
+        --mint: #e0f0e4;
+        --brand: #075648;
+        --mono: ui-monospace, Menlo, monospace;
+      }
+      body {
+        margin: 0;
+        background: #f3f5ef;
+        color: var(--ink);
+        font:
+          15px/1.55 system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      main {
+        width: min(1110px, 94%);
+        margin: 26px auto;
+      }
+      header,
+      .between {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid #cbd7cb;
+        padding: 0 0 17px;
+      }
+      header b {
+        font-size: 21px;
+        letter-spacing: -0.6px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .logo {
+        background: var(--brand);
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+      }
+      .logo svg {
+        width: 23px;
+        height: 23px;
+      }
+      header span,
+      .tag {
+        background: #dfebdc;
+        padding: 6px 12px;
+        border-radius: 20px;
+        color: #285a48;
+        font-size: 13px;
+      }
+      h1 {
+        margin: 24px 0 3px;
+        font-size: clamp(27px, 3vw, 37px);
+        letter-spacing: -1px;
+      }
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      p {
+        color: var(--muted);
+      }
+      small {
+        font-size: 13px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.78fr) minmax(275px, 1fr);
+        gap: 20px;
+        align-items: start;
+        margin-top: 22px;
+      }
+      section,
+      aside {
+        min-width: 0;
+        padding: 26px;
+        border-radius: 19px;
+        background: white;
+        border: 1px solid var(--line);
+      }
+      fieldset {
+        border: none;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+      }
+      .names {
+        display: grid;
+        grid-template-columns: 1.5fr 1fr 1fr;
+        gap: 12px;
+        padding-bottom: 22px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 18px;
+      }
+      label {
+        font-weight: 650;
+        font-size: 14px;
+        display: block;
+        min-width: 0;
+      }
+      input {
+        display: block;
+        color: var(--ink);
+        background: #fcfdfa;
+        border: 1px solid #b3c6bd;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font: 15px/1.4 var(--mono);
+        width: 100%;
+        min-width: 0;
+      }
+      label input {
+        margin-top: 6px;
+      }
+      button {
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+        border: 0;
+        padding: 8px 13px;
+        border-radius: 9px;
+        color: var(--brand);
+        background: #eaf2e9;
+      }
+      button:hover {
+        filter: brightness(0.95);
+      }
+      button:disabled,
+      fieldset:disabled button {
+        opacity: 0.52;
+        cursor: default;
+      }
+      button:focus-visible,
+      input:focus {
+        outline: 3px solid #c87920;
+        outline-offset: 2px;
+      }
+      .primary {
+        background: var(--brand);
+        color: #fff;
+        width: 100%;
+        padding: 13px;
+        margin-top: 17px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1.35fr);
+        align-items: center;
+        gap: 10px;
+        margin-top: 9px;
+      }
+      .row small {
+        background: #e9f2eb;
+        padding: 5px 9px;
+        border-radius: 7px;
+        text-align: center;
+      }
+      .row small.test {
+        color: #8b4e15;
+        background: #fbefd8;
+      }
+      .heading {
+        color: var(--muted);
+        font-size: 13px;
+        margin: 15px 0 0;
+      }
+      .hint,
+      footer {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 15px;
+      }
+      aside {
+        background: #123e35;
+        color: #fff;
+        border-color: #123e35;
+        padding: 24px 25px;
+      }
+      aside p {
+        color: #c5dfd2;
+        font-size: 14px;
+        margin-top: 5px;
+      }
+      #assets {
+        margin-top: 17px;
+        display: grid;
+      }
+      .asset,
+      .step {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 13px;
+        align-items: center;
+        padding: 14px 0;
+        border-top: 1px solid #ffffff30;
+      }
+      .asset span,
+      .step span {
+        font: 13px var(--mono);
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: #ffffff16;
+        color: #d2f59e;
+      }
+      .asset small,
+      .step small {
+        display: block;
+        margin-top: 3px;
+        color: #c1dcd1;
+      }
+      .asset b,
+      .step b {
+        font-family: var(--mono);
+        font-weight: 550;
+      }
+      #permissions {
+        padding-top: 15px;
+        border-top: 1px solid #ffffff30;
+        font-size: 13px;
+      }
+      #challenge {
+        margin-top: 15px;
+        border: 1px solid #edcd95;
+        background: #fff7e7;
+        padding: 17px;
+        border-radius: 13px;
+        color: #78420e;
+      }
+      #challenge p {
+        color: #744f2b;
+        font-size: 14px;
+        margin: 4px 0;
+      }
+      #challenge button {
+        margin-top: 10px;
+        color: white;
+        background: #804918;
+      }
+      #alternatives {
+        white-space: pre-line;
+        font: 13px/1.6 var(--mono);
+      }
+      #status:not(:empty),
+      #feedback:not(:empty) {
+        margin-top: 12px;
+        font-size: 14px;
+      }
+      [data-error='true'] {
+        color: #993119;
+      }
+      #signature {
+        font: 600 19px var(--mono);
+        margin: 13px 0 19px;
+      }
+      #answer {
+        display: block;
+        border-radius: 12px;
+        background: #e9f4e5;
+        white-space: pre-wrap;
+        padding: 16px;
+        font: 650 23px var(--mono);
+        margin: 15px 0;
+      }
+      #path {
+        margin: 10px 0 20px;
+      }
+      .step {
+        border-top: 1px solid var(--line);
+        padding: 11px 0;
+      }
+      .step span {
+        background: #e2efe3;
+        color: #165341;
+      }
+      .step small {
+        color: var(--muted);
+      }
+      #pin {
+        font: 12px/1.5 var(--mono);
+        color: var(--muted);
+      }
+      #learned {
+        border-top: 1px solid var(--line);
+        margin-top: 23px;
+        padding-top: 19px;
+      }
+      footer {
+        padding-bottom: 20px;
+      }
+      @media (max-width: 780px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        section,
+        aside {
+          padding: 19px;
+        }
+        .names {
+          grid-template-columns: 1fr 1fr;
+        }
+        .names label:first-child {
+          grid-column: 1/-1;
+        }
+        header {
+          padding-bottom: 12px;
+        }
+      }
+      @media (max-width: 530px) {
+        .row {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          gap: 7px;
+        }
+        .row small {
+          grid-column: 1/-1;
+          justify-self: start;
+        }
+        .heading span:first-child {
+          display: none;
+        }
+        .heading {
+          display: none;
+        }
+        input {
+          font-size: 14px;
+          padding: 9px 7px;
+        }
+        header span {
+          font-size: 12px;
+        }
+        main {
+          margin-top: 16px;
+        }
+        h1 {
+          margin-top: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b
+          ><i class="logo"
+            ><svg viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke="#c8ef99" stroke-width="2" fill="none" d="M5 18v-6h14V6M12 12V6" />
+              <g fill="#fff">
+                <circle cx="5" cy="18" r="3" />
+                <circle cx="12" cy="5" r="3" />
+                <circle cx="19" cy="5" r="3" />
+              </g></svg></i
+          >Any2MCP</b
+        ><span>自动发现 · 只读</span>
+      </header>
+      <h1 id="title">从输入和答案找到操作顺序</h1>
+      <p id="subtitle">
+        不需要填写中间步骤。系统会尝试组合已授权的来源，找到能复现示范的最短流程。
+      </p>
+      <div class="layout">
+        <section>
+          <form id="form" autocomplete="off">
+            <fieldset id="controls">
+              <div class="names">
+                <label
+                  >工具名称<input
+                    id="name"
+                    required
+                    maxlength="63"
+                    pattern="[A-Za-z][A-Za-z0-9_]*"
+                    spellcheck="false"
+                /></label>
+                <label
+                  >输入字段<input
+                    id="input"
+                    required
+                    maxlength="63"
+                    pattern="[A-Za-z][A-Za-z0-9_]*"
+                    spellcheck="false"
+                /></label>
+                <label
+                  >输出字段<input
+                    id="output"
+                    required
+                    maxlength="63"
+                    pattern="[A-Za-z][A-Za-z0-9_]*"
+                    spellcheck="false"
+                /></label>
+              </div>
+              <div class="between">
+                <h2>示范记录</h2>
+                <div>
+                  <button id="add" type="button">＋ 训练行</button>
+                  <button id="remove" type="button">移除一行</button>
+                </div>
+              </div>
+              <div class="row heading"><span>用途</span><span>输入</span><span>正确答案</span></div>
+              <div id="rows"></div>
+              <p class="hint">最后两行分别验证单步操作和完整流程。请为每行使用不同的输入。</p>
+              <div id="challenge" hidden aria-live="polite">
+                <h3 id="ambiguity"></h3>
+                <p id="prompt"></p>
+                <div id="alternatives"></div>
+                <button type="button" id="supply">补充这条示范</button>
+              </div>
+              <button class="primary" id="find">自动发现并验证 →</button>
+            </fieldset>
+            <p id="status" role="status"></p>
+          </form>
+          <div id="done" hidden>
+            <div class="between">
+              <h2>试用生成的工具</h2>
+              <span class="tag" id="total"></span>
+            </div>
+            <div id="signature"></div>
+            <form id="trial" autocomplete="off">
+              <label id="keylabel" for="key">新输入</label>
+              <input id="key" maxlength="256" required spellcheck="false" />
+              <button class="primary" id="run">运行任务 →</button>
+            </form>
+            <p id="feedback" role="status"></p>
+            <output id="answer" hidden></output>
+            <div id="learned">
+              <div class="between">
+                <h2>学到的流程</h2>
+                <small id="details"></small>
+              </div>
+              <div id="path"></div>
+              <p class="hint">版本摘要</p>
+              <div id="pin"></div>
+            </div>
+          </div>
+        </section>
+        <aside>
+          <h2 id="scope">已授权来源</h2>
+          <p id="description"></p>
+          <div id="assets"></div>
+          <p id="permissions"></p>
+        </aside>
+      </div>
+      <footer>仅使用非敏感样例。关闭窗口结束试用，生成的配置保留在本次工作目录。</footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const say = (id, s, error = false) => {
+        const p = $(id)
+        p.textContent = s
+        p.dataset.error = String(error)
+      }
+      function entry(id, i, title, note) {
+        const row = document.createElement('div')
+        row.className = id === 'path' ? 'step' : 'asset'
+        const number = document.createElement('span')
+        number.textContent = String(i + 1).padStart(2, '0')
+        const body = document.createElement('div')
+        const b = document.createElement('b'),
+          small = document.createElement('small')
+        b.textContent = title
+        small.textContent = note
+        body.append(b, small)
+        row.append(number, body)
+        $(id).append(row)
+      }
+      window.init = ({ labels, demo, initial, keep, suggest, transforms }) => {
+        const names = demo ? ['locate_hall', 'ticket', 'hall'] : ['lookup_item', 'code', 'result']
+        ;['name', 'input', 'output'].forEach((k, i) => ($(k).value = names[i]))
+        say('scope', '已授权来源 · ' + labels.length)
+        say(
+          'description',
+          demo
+            ? '书展示例 · 根据票号找到展厅。文件顺序不限。'
+            : '仅使用启动时选定的文件、页面和操作。',
+        )
+        labels.forEach((s, i) => entry('assets', i, s.title, s.detail))
+        say(
+          'permissions',
+          (transforms ? '选定的 ICU 操作将试用不同来源的中间值。' : '') +
+            (suggest ? '出现多种解释时，可显示一个建议输入。' : '') +
+            (keep ? '保存含原始示范和中间值的项目文件。' : '不额外保存示范和中间值。'),
+        )
+        const collect = () =>
+          [...$('rows').children].map((div) => ({
+            key: div.children[1].value,
+            value: div.children[2].value,
+          }))
+        const reset = () => {
+          $('challenge').hidden = true
+          say('status', '')
+        }
+        function draw(rows) {
+          reset()
+          $('rows').replaceChildren()
+          rows.forEach((r, i) => {
+            const div = document.createElement('div')
+            div.className = 'row'
+            const role = document.createElement('small')
+            const test = i >= rows.length - 2
+            role.textContent = test
+              ? i === rows.length - 1
+                ? '整体验收'
+                : '单步验收'
+              : '训练 ' + (i + 1)
+            if (test) role.className = 'test'
+            div.append(role)
+            for (const field of ['key', 'value']) {
+              const b = document.createElement('input')
+              const label = field === 'key' ? '输入' : '正确答案'
+              b.required = true
+              b.placeholder = label
+              b.maxLength = field === 'key' ? 256 : 4096
+              b.spellcheck = false
+              b.id = field + '-' + i
+              b.value = r[field] ?? ''
+              b.setAttribute('aria-label', role.textContent + ' ' + label)
+              div.append(b)
+            }
+            $('rows').append(div)
+          })
+          $('remove').disabled = rows.length <= 4
+          $('add').disabled = rows.length >= 12
+        }
+        draw(initial ?? [{}, {}, {}, {}])
+        function more(key) {
+          const rows = collect()
+          if (rows.length >= 12) return
+          rows.splice(-2, 0, { key })
+          draw(rows)
+          $((key ? 'value' : 'key') + '-' + (rows.length - 3)).focus()
+          if (key && demo && key === 'T50')
+            say('status', '参考票据上写着 T50 对应“星空厅”。请填入展厅名，再次验证。')
+        }
+        $('add').onclick = () => more('')
+        $('remove').onclick = () => {
+          const rows = collect()
+          rows.splice(-3, 1)
+          draw(rows)
+        }
+        $('form').oninput = reset
+        let busy = false
+        $('form').onsubmit = async (e) => {
+          e.preventDefault()
+          if (busy || $('form').hidden) return
+          reset()
+          const rows = collect()
+          if (new Set(rows.map((r) => r.key)).size !== rows.length) {
+            say('status', '输入不能重复。', true)
+            return
+          }
+          const data = { rows }
+          for (const k of ['name', 'input', 'output']) data[k] = $(k).value
+          $('controls').disabled = busy = true
+          $('find').textContent = '正在寻找并复验…'
+          say('status', '正在检查候选步骤，并将唯一的流程交给独立 MCP 客户端验收。')
+          try {
+            const r = await window.train(data)
+            if (r.error) {
+              say('status', r.error, true)
+              return
+            }
+            say('status', '')
+            if (r.ambiguous) {
+              $('challenge').hidden = false
+              say('ambiguity', '有 ' + r.count + ' 条流程符合训练记录')
+              say(
+                'prompt',
+                r.key
+                  ? '补充 ' + r.key + ' 的正确答案可以进一步区分候选。'
+                  : '请增加能区分这些操作的训练行，或缩小授权范围。',
+              )
+              say('alternatives', r.choices.map((path) => path.join(' → ')).join('\n'))
+              $('supply').hidden = !r.key || rows.length >= 12
+              $('supply').onclick = () => more(r.key)
+              $('challenge').scrollIntoView({ block: 'nearest' })
+              return
+            }
+            $('form').hidden = true
+            $('done').hidden = false
+            say('title', '已生成 MCP 工具')
+            say('subtitle', '配置已保存到 bundle/mcp.json。试试示范以外的输入。')
+            say('signature', r.name + '(' + r.input + ') → ' + r.output)
+            say('total', r.passed + ' 组验证通过')
+            say('keylabel', '新输入 · ' + r.input)
+            say('details', r.edges + ' 种候选操作 · ' + r.depth + ' 步')
+            say('pin', r.pin)
+            r.path.forEach((s, i) => {
+              const info =
+                s.kind === 'spec'
+                  ? s.operation + ' · ' + s.key + ' → ' + s.column
+                  : s.kind === 'catalog'
+                    ? s.key + ' → ' + s.column
+                    : '第 ' + s.key + ' 列查找 → 第 ' + s.column + ' 列返回'
+              entry('path', i, labels[s.source - 1].title, info)
+            })
+            $('key').value = demo ? 'T61' : ''
+            $('key').focus()
+          } catch {
+            say('status', '连接已结束，请检查工作目录。', true)
+          } finally {
+            $('controls').disabled = busy = false
+            $('find').textContent = '自动发现并验证 →'
+          }
+        }
+        const resetAnswer = () => {
+          say('feedback', '')
+          $('answer').hidden = true
+          $('answer').textContent = ''
+        }
+        $('key').oninput = resetAnswer
+        $('trial').onsubmit = async (e) => {
+          e.preventDefault()
+          if (busy || $('done').hidden) return
+          resetAnswer()
+          $('key').disabled = $('run').disabled = busy = true
+          say('feedback', '正在调用…')
+          try {
+            const r = await window.ask($('key').value)
+            if (r.error) {
+              say('feedback', r.error, true)
+              return
+            }
+            say('feedback', '核对通过 · ' + $('output').value)
+            $('answer').textContent = r.value
+            $('answer').hidden = false
+          } catch {
+            say('feedback', '调用失败，请核对配置。', true)
+          } finally {
+            $('key').disabled = $('run').disabled = busy = false
+          }
+        }
+      }
+    </script>
+  </body>
+</html>

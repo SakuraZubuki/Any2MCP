@@ -32,7 +32,7 @@ function binding(caption: string | null, columns: Column[], p: Omit<Projection, 
     columns.map((c) => [c.header, c.alias]),
   ])
 }
-function sensitive(caption: string | null, fields: string[]) {
+export function sensitive(caption: string | null, fields: string[]) {
   return (
     privateFields(caption, fields) ||
     [caption ?? '', ...fields].some((s) =>
@@ -105,8 +105,8 @@ export function parseTableExamples(raw: unknown) {
   }
 }
 
-class Failure extends Error {}
-async function render<T>(url: string, work: (page: Page) => Promise<T>) {
+export class Failure extends Error {}
+export async function render<T>(url: string, work: (page: Page) => Promise<T>) {
   const { launch, ExecutionFailure } = await import('../browser.js')
   const browser = await launch().catch(() => {
     throw new ExecutionFailure('TABLE_BROWSER')
@@ -138,10 +138,11 @@ function resolve(choices: number[][]) {
   return choices.map((group) => group[0]!)
 }
 
-export async function inferProjection(
-  url: string,
-  { key, aliases, training }: Omit<ReturnType<typeof parseTableExamples>, 'heldOut'>,
-) {
+export function projectionSchema(caption: string | null, headings: string[]) {
+  return hash([caption, headings])
+}
+
+export function projectionTarget(url: string) {
   let target: URL
   try {
     target = new URL(url)
@@ -155,6 +156,14 @@ export async function inferProjection(
     (url !== origin && url !== origin + path)
   )
     throw new Error('TABLE_TARGET')
+  return { origin, path }
+}
+
+export async function inferProjection(
+  url: string,
+  { key, aliases, training }: Omit<ReturnType<typeof parseTableExamples>, 'heldOut'>,
+) {
+  const { origin, path } = projectionTarget(url)
   const selected = await render(origin + path, async (page) => {
     let winner: { caption: string | null; columns: Column[]; projection: Projection } | undefined
     for (const { caption, headings } of await tables(page)) {
@@ -176,7 +185,7 @@ export async function inferProjection(
           positions,
           width: headings.length,
           target: hash(origin + path),
-          schemaDigest: hash([caption, headings]),
+          schemaDigest: projectionSchema(caption, headings),
         }
         winner = {
           caption,
@@ -213,7 +222,7 @@ export async function readProjection(
     if (
       p.width !== headings.length ||
       sensitive(caption, headings) ||
-      hash([caption, headings]) !== p.schemaDigest ||
+      projectionSchema(caption, headings) !== p.schemaDigest ||
       c.columns.some((col, i) => headings[p.positions[i]!] !== col.header)
     )
       throw new Failure('TABLE_DRIFT')

@@ -6,8 +6,6 @@ import {
   exampleAlias,
   exampleBinding,
   exampleName,
-  exampleOperations,
-  exampleSource,
   exampleTarget,
   mappedOutputs,
   specContract,
@@ -106,12 +104,9 @@ export function prepareSpecExamples(
   approved: string[],
 ) {
   if (!localOrigin.safeParse(origin).success) throw new Error('SPEC_INVALID_ORIGIN')
-  const selected = exampleOperations.safeParse(approved)
-  if (!selected.success || !exampleName.safeParse(name).success) fail('CANDIDATES')
-  const candidates = selected.data.sort()
+  if (!exampleName.safeParse(name).success) fail('CANDIDATES')
   const { training, aliases, holdout } = samples(raw)
-  const groups = exampleCandidates(document, origin, candidates)
-  if (groups.some((group) => !exampleSource(group[0]!))) fail('CANDIDATES')
+  const { candidates, groups } = exampleCandidates(document, origin, approved)
   return async () => {
     const { base, bindings } = await choose(origin, groups, training, aliases)
     const evidence = {
