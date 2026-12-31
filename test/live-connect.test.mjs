@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 // Isolate the interactive wrapper. No application, model or GUI is needed.
 const approval = 'a'.repeat(64)
 const edit = ['--confirm-edit', '--approve-visible', approval]
-async function desktopPreview(t) {
+async function desktopPreview(t, override = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'any2mcp-connect-window-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const installed = join(dir, 'node_modules/any2mcp/dist')
@@ -45,10 +45,16 @@ async function desktopPreview(t) {
       name: 'desktop_menu_reset', title: 'Review › North › Reset',
       control: { label: 'Reset', groups: ['Review', 'North'], kind: 'menu' }
     })
+    if (args.includes('--menu=窗口 工具')) candidates.push({
+      name: 'desktop_menu_south_reset', title: '窗口 工具 › South › Reset',
+      control: { label: 'Reset', groups: ['窗口 工具', 'South'], kind: 'menu', role: 'MENU_ITEM' }
+    })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
+    const textOperation = args.includes('--learn-text') ? {resource:'live://session/export/txt'} : undefined
     console.log(JSON.stringify({pin:'${approval}', edit:args.includes('--confirm-edit'),
-      actions:['desktop_read'],identity:{approval:'${approval}',candidates,menus,image}}))`,
+      actions:textOperation ? ['desktop_read','desktop_uppercase'] : ['desktop_read'],
+      identity:{approval:'${approval}',candidates,menus,image,textOperation,...${JSON.stringify(override)}}}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -137,13 +143,7 @@ test('connect desktop rejects ambiguous image IDs, host paths and non-Linux opti
     target + ' --arg',
   ])
     await reject(bad, id)
-  for (const opts of [
-    ['--menus'],
-    ['--menu', 'View'],
-    ['--headless'],
-    ['--asset', 'a.js'],
-    ['--page', 'a.html'],
-  ])
+  for (const opts of [['--headless'], ['--asset', 'a.js'], ['--page', 'a.html']])
     await reject(target, id, ...opts)
 })
 
@@ -209,13 +209,101 @@ test(
     const script = '/usr/bin/ldd'
     if ((await readFile(script, 'utf8').catch(() => '')).startsWith('#!'))
       assert.match(await rejected(script), /ELF.*脚本/)
-    await rejected(app, '--menus')
-    await rejected(app, '--menu', 'Review')
     await rejected(app, '--page', 'info.html')
     await rejected(app, '--asset', 'app.js')
     await rejected(app, '--headless')
   },
 )
+
+const image = ['--linux-image', 'sha256:' + 'f0'.repeat(32)]
+for (const [host, target, grant] of [
+  ['installed Linux executable', '/usr/bin/true', []],
+  ['explicit Linux image', '/usr/bin/Board', image],
+]) {
+  test(
+    'connect desktop scopes menus and trials for an ' + host,
+    { skip: !grant.length && process.platform !== 'linux' },
+    async (t) => {
+      const run = await desktopPreview(t)
+      const roots = await run('OPEN\n\n\n', [...grant, '--menus'], target)
+      assert.equal(roots.status, 0, roots.stderr)
+      assert.match(roots.stdout, /Review.*窗口 工具/)
+      assert.doesNotMatch(roots.stdout, /Review ›|窗口 工具 ›|TRIAL|应用声明/)
+      assert.deepEqual(roots.grants, [[...grant, '--menus']])
+
+      const flags = [...grant, '--menu', '窗口 工具', '--menu', 'Review']
+      const scope = [...grant, '--menu=窗口 工具', '--menu=Review']
+      const declined = await run('OPEN\n4\nTEST\n', flags, target)
+      assert.equal(declined.status, 0, declined.stderr)
+      assert.match(declined.stdout, /输入 TRIAL/)
+      assert.deepEqual(declined.grants, [scope])
+      const accepted = await run('OPEN\n4 1\nTRIAL\n\n', flags, target)
+      assert.equal(accepted.status, 0, accepted.stderr)
+      assert.match(accepted.stdout, /Review › North › Reset/)
+      assert.match(accepted.stdout, /所选动作.*窗口 工具 › South › Reset.*North › Reset/)
+      assert.deepEqual(accepted.grants, [
+        scope,
+        [
+          ...scope,
+          ...edit,
+          '--allow-tool',
+          'desktop_menu_south_reset',
+          '--allow-tool',
+          'desktop_press_north',
+          '--confirm-trials',
+        ],
+      ])
+    },
+  )
+}
+
+test('connect desktop rejects conflicting or ambiguous menu scopes before any trial', async (t) => {
+  const target = '/usr/bin/Board'
+  const run = await desktopPreview(t)
+  for (const flags of [
+    ['--menus', '--menu', 'Review'],
+    ['--menu', 'Café', '--menu', 'Cafe\u0301'],
+    ['--menu', ' Review'],
+  ]) {
+    const result = await run('OPEN\n', [...image, ...flags], target)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [])
+    assert.doesNotMatch(result.stdout, /输入 OPEN/)
+  }
+  const leaf = {
+    name: 'desktop_menu_reset',
+    title: 'Review › Reset',
+    control: { kind: 'menu', groups: ['Review'], label: 'Reset' },
+  }
+  const unexpected = await desktopPreview(t, { candidates: [leaf] })
+  const denied = await unexpected('OPEN\n1\nTRIAL\n', [...image, '--menus'], target)
+  assert.notEqual(denied.status, 0)
+  assert.deepEqual(denied.grants, [[...image, '--menus']])
+  assert.doesNotMatch(denied.stdout, /Review › Reset|输入 TRIAL/)
+  for (const override of [
+    { menus: ['Review', 'Review'] },
+    { menus: ['Other'] },
+    { candidates: [leaf, { ...leaf, name: 'desktop_menu_also_reset' }] },
+    {
+      candidates: [
+        leaf,
+        { ...leaf, title: 'Review › Clear', control: { ...leaf.control, label: 'Clear' } },
+      ],
+    },
+    { candidates: [{ ...leaf, title: 'Other › Reset' }] },
+    {
+      candidates: [
+        { ...leaf, title: 'Other › Reset', control: { ...leaf.control, groups: ['Other'] } },
+      ],
+    },
+  ]) {
+    const preview = await desktopPreview(t, override)
+    const denied = await preview('OPEN\n1\nTRIAL\n', [...image, '--menu', 'Review'], target)
+    assert.notEqual(denied.status, 0)
+    assert.deepEqual(denied.grants, [[...image, '--menu=Review']])
+    assert.doesNotMatch(denied.stdout, /输入 TRIAL/)
+  }
+})
 
 test('connect desktop lists menu roots only on request and limits ordinary controls by tool', async (t) => {
   const run = await desktopPreview(t)
@@ -248,7 +336,7 @@ test('connect desktop requires explicit trials only for selected menu items', as
   const run = await desktopPreview(t)
   const flags = ['--menu', 'Review', '--menu', '窗口 工具']
   const scope = ['--menu=Review', '--menu=窗口 工具']
-  const invalid = await run('OPEN\n4\n', flags)
+  const invalid = await run('OPEN\n5\n', flags)
   assert.notEqual(invalid.status, 0)
   assert.deepEqual(invalid.grants, [scope])
   for (const confirmation of ['', 'TEST']) {
@@ -273,6 +361,74 @@ test('connect desktop requires explicit trials only for selected menu items', as
       '--confirm-trials',
     ],
   ])
+})
+
+test('connect desktop learns text only after an ordered editor and menu selection plus TRIAL', async (t) => {
+  const run = await desktopPreview(t, {
+    menus: ['Edit'],
+    candidates: [
+      {
+        name: 'desktop_set_text',
+        title: 'Editor',
+        control: { kind: 'multiline', label: 'Editor' },
+      },
+      ...['Uppercase', 'Select All', 'Lowercase'].map((label, i) => ({
+        name: ['desktop_menu_upper', 'desktop_menu_all', 'desktop_menu_lower'][i],
+        title: 'Edit › ' + label,
+        control: { kind: 'menu', groups: ['Edit'], label },
+      })),
+    ],
+  })
+  const flags = ['--menu', 'Edit', '--learn-text']
+  const preview = ['--menu=Edit']
+  for (const [target, extra] of [
+    ['Board.app', ['--learn-text']],
+    ['Board.app', ['--menus', '--learn-text']],
+    ['index.html', flags],
+  ]) {
+    const invalid = await run('OPEN\n', extra, target)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [])
+    assert.doesNotMatch(invalid.stdout, /输入 OPEN/)
+  }
+  for (const selection of ['1', '2 1', '2 3', '1 2 2', '1 3 2 4']) {
+    const invalid = await run('OPEN\n' + selection + '\nTRIAL\n', flags)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [preview])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL/)
+  }
+  for (const input of ['OPEN\n\n\n', 'OPEN\n1 2\nTEST\n']) {
+    const declined = await run(input, flags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [preview])
+    assert.doesNotMatch(declined.stdout, /live:\/\/session/)
+  }
+  for (const [target, grant, selection, middle] of [
+    ['Board.app', [], '1 2', []],
+    ['/usr/bin/Board', image, '1 3 2', ['--allow-tool', 'desktop_menu_all']],
+  ]) {
+    const learned = await run('OPEN\n' + selection + '\nTRIAL\n\n', [...grant, ...flags], target)
+    assert.equal(learned.status, 0, learned.stderr)
+    assert.match(learned.stdout, /两个样本.*白名单/)
+    assert.match(learned.stdout, /只开放合成.*读取.*UTF-8/)
+    assert.match(learned.stdout, /可用工具 desktop_read · desktop_uppercase/)
+    assert.match(learned.stdout, /live:\/\/session\/export\/txt/)
+    assert.deepEqual(learned.grants, [
+      [...grant, ...preview],
+      [
+        ...grant,
+        ...preview,
+        ...edit,
+        '--allow-tool',
+        'desktop_set_text',
+        ...middle,
+        '--allow-tool',
+        'desktop_menu_upper',
+        '--confirm-trials',
+        '--learn-text',
+      ],
+    ])
+  }
 })
 
 test('connect previews exactly the declared site and only publishes links with a second grant', async (t) => {

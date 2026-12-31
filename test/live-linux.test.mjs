@@ -176,8 +176,9 @@ test('Linux desktop inspection rejects shell syntax, unpinned images and unscope
   for (const id of ['', 'app:latest', image.slice(0, -1), '--privileged', image.toUpperCase()])
     await assert.rejects(inspectLinux('/usr/bin/editor', id), /DESKTOP_IMAGE/)
   for (const scope of [
-    { menus: true },
-    { menu: ['Test'] },
+    { menus: true, menu: ['Edit'] },
+    { menu: ['Test', 'Test'] },
+    { menu: ['Edit'], confirmEdit: true, approveVisible: 'a'.repeat(64), confirmTrials: true },
     { confirmEdit: true, allowControl: ['Document'] },
     { confirmEdit: true, approveVisible: 'a'.repeat(64) },
     { confirmEdit: true, approveVisible: 'a'.repeat(64), allowTool: ['desktop_set_document'] },
@@ -203,6 +204,12 @@ test('Linux desktop inspection rejects shell syntax, unpinned images and unscope
   )
   const local = linuxDriver('test', '/usr/bin/editor', '/unused')
   assert.equal(local.command, '/usr/bin/xvfb-run')
+  assert.equal(local.args.at(-1), '/unused')
+  assert.equal(linuxDriver('test', '/usr/bin/editor', '/unused', undefined, []).args.at(-1), '[]')
+  assert.equal(
+    linuxDriver('test', '/usr/bin/editor', '/unused', image, ['Édit', 'Tools']).args.at(-1),
+    '["Édit","Tools"]',
+  )
   for (const variable of [
     'DISPLAY',
     'DBUS_SESSION_BUS_ADDRESS',

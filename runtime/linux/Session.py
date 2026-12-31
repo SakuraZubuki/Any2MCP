@@ -48,6 +48,19 @@ def object_fields(pairs):
     return result
 
 
+def menu_scope(raw):
+    require(len(raw.encode("utf-8")) <= 8192, "INPUT")
+    values = json.loads(raw)
+    require(isinstance(values, list) and len(values) <= 6
+            and all(isinstance(s, str) and s and label(s) == s for s in values), "INPUT")
+    require(len({unicodedata.normalize("NFC", s) for s in values}) == len(values), "INPUT")
+    return frozenset(values)
+
+
+def identifier_of(raw):
+    return raw if re.fullmatch("[a-zA-Z][a-zA-Z0-9_.-]{0,95}", raw) else ""
+
+
 def settle(seconds):
     # Bound event processing as well as the number of accessible objects.
     context = GLib.MainContext.default()
@@ -99,12 +112,20 @@ def click(node):
 # persistent boolean value. Only CHECK_BOX is a boolean setter.
 BUTTONS = {"PUSH_BUTTON": "press", "TOGGLE_BUTTON": "press",
            "CHECK_BOX": "check", "RADIO_BUTTON": "radio"}
-SKIP = {"MENU_BAR", "MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM",
+SKIP = {"MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM",
         "TOOL_BAR", "SCROLL_BAR", "LINK", "SEPARATOR", "HEADER", "TITLE_BAR"}
 POPUPS = {"ALERT", "DIALOG", "FILE_CHOOSER", "COLOR_CHOOSER", "FONT_CHOOSER",
           "POPUP_MENU", "WINDOW", "DOCUMENT_WEB", "EMBEDDED", "TOOL_TIP"}
 PRIVATE = re.compile(r"password|passphrase|secret|credential|api[ _-]?key|"
                      r"\b(?:pin|token|otp)\b|密码|密碼|口令|验证码", re.I)
+# Exclude dialogs, clipboard actions, file/session commands and dynamic lists.
+# An eligible title alone never authorizes an action.
+EXCLUDED = re.compile(
+    r"\.\.\.|…|\b(?:cut|copy|paste|clipboard|preferences|settings|properties|help|"
+    r"history|recent|bookmarks?|templates?|accounts?|print|save|open|close|quit|exit|"
+    r"import|export|share|send|files?|folders?|windows?|new|run|execute|terminal|plugins?)\b",
+    re.I,
+)
 
 
 class Snapshot:
@@ -113,11 +134,17 @@ class Snapshot:
         self.count = self.length = 0
         self.targets = []
         self.lines = []
+        self.menus = []
+        self.bar = None
         self.window = session.window()
         self.caption = self.window.get_name() or ""
         require(size(self.caption) <= 240, "LIMIT")
         self.visit(self.window, [], [])
+        if self.bar is not None:
+            self.menu_items(*self.bar, [])
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
+        if session.menus is not None:
+            self.view["menus"] = self.menus
 
     def add_text(self, text, line=False):
         self.length += len(text.encode("utf-8"))
@@ -131,8 +158,15 @@ class Snapshot:
         require(self.count <= 480 and len(path) <= 18, "LIMIT")
         self.session.owner(node)
         role = role_of(node)
+        if role == "MENU_BAR":
+            if self.session.menus is not None and visible(available(node)):
+                require(self.bar is None, "WINDOW")
+                self.bar = (node, path)
+            return
+        if role in SKIP:
+            return
         states = available(node)
-        if role in SKIP or not visible(states):
+        if not visible(states):
             return
         require(role != "PASSWORD_TEXT", "PROTECTED")
         require(role not in POPUPS and not states.contains(S.MODAL), "WINDOW")
@@ -164,9 +198,60 @@ class Snapshot:
         for index in range(count):
             self.visit(node.get_child_at_index(index), path + [index], groups)
 
+    def menu_items(self, parent, path, groups):
+        # GTK exposes a collapsed branch as VISIBLE but not SHOWING. Never
+        # click an ancestor to discover children or change keyboard focus.
+        count = parent.get_child_count()
+        require(0 <= count <= (128 if groups else 32) and count + self.count <= 480
+                and len(path) < 18, "LIMIT")
+        self.count += count
+        items = []
+        for index in range(count):
+            node = parent.get_child_at_index(index)
+            self.session.owner(node)
+            role = role_of(node)
+            if role not in ("MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM"):
+                continue
+            states = available(node)
+            if not states.contains(S.VISIBLE) or (not groups and not visible(states)):
+                continue
+            name = label(node.get_name())
+            if not name or PRIVATE.search(name):
+                continue
+            items.append((unicodedata.normalize("NFC", name), name, role, path + [index], node, states))
+        for normalized, name, role, child_path, node, states in items:
+            # Neither a position nor a generated ID disambiguates two sibling
+            # captions, even when one of them is currently disabled.
+            if sum(item[0] == normalized for item in items) != 1:
+                continue
+            if not groups:
+                if role != "MENU":
+                    continue
+                self.menus.append(name)
+                if name not in self.session.menus:
+                    continue
+            if EXCLUDED.search(name):
+                continue
+            if role == "MENU":
+                if len(groups) < 6 and enabled(states):
+                    self.menu_items(node, child_path, groups + [name])
+                continue
+            if (role != "MENU_ITEM" or node.get_child_count() != 0
+                    or "Action" not in node.get_interfaces()):
+                continue
+            # Disabled commands can acquire their sole action later, e.g.
+            # Undo after the first edit. Recheck the action before dispatch.
+            if enabled(states) and click(node) is None:
+                continue
+            require(len(self.targets) < 64, "LIMIT")
+            self.targets.append((dict(
+                kind="menu", role=role, label=name, groups=groups, path=child_path,
+                identifier=identifier_of(node.get_accessible_id() or ""), disabled=not enabled(states),
+            ), node))
+
     def control(self, node, role, states, path, groups):
         raw = node.get_accessible_id() or ""
-        identifier = raw if re.fullmatch("[a-zA-Z][a-zA-Z0-9_.-]{0,95}", raw) else ""
+        identifier = identifier_of(raw)
         caption = node.get_name() or ""
         name = label(caption) or identifier
         interfaces = node.get_interfaces()
@@ -187,6 +272,13 @@ class Snapshot:
                 name = "Document" if multiline else "Text"
             control["value"] = text
             self.add_text(text)
+            if multiline and text and Atspi.Text.get_n_selections(node) == 1:
+                region = Atspi.Text.get_selection(node, 0)
+                if region and 0 <= region.start_offset < region.end_offset <= len(text):
+                    start, end = region.start_offset, region.end_offset
+                    selected = text[start:end]
+                    if Atspi.Text.get_text(node, start, end) == selected:
+                        control["selected"] = selected
         elif role == "SLIDER":
             if "Value" not in interfaces:
                 return
@@ -222,10 +314,11 @@ class Snapshot:
 
 
 class Session:
-    def __init__(self, process, executable, desktop):
+    def __init__(self, process, executable, desktop, menus):
         self.process = process
         self.executable = executable
         self.desktop = desktop
+        self.menus = menus
         self.app = self.frame = None
 
     def verify(self):
@@ -251,7 +344,7 @@ class Session:
             if self.app is not None and self.app.get_child_count():
                 settle(0.18)
                 result = Snapshot(self)
-                if result.targets or result.lines:
+                if result.targets or result.lines or result.menus:
                     self.frame = result.window
                     return result
         raise Failure("WINDOW")
@@ -278,8 +371,16 @@ class Session:
         require(node == old and previous.caption == fresh.caption, "CONTROL")
         self.owner(node)
         states = available(node)
-        require(visible(states) and enabled(states), "CONTROL")
         kind = target["kind"]
+        require(enabled(states), "CONTROL")
+        if kind == "menu":
+            require(self.menus and target["groups"][0] in self.menus
+                    and fresh.view == previous.view and states.contains(S.VISIBLE)
+                    and role_of(node) == "MENU_ITEM" and node.get_child_count() == 0
+                    and label(node.get_name()) == target["label"]
+                    and self.window() == previous.window, "CONTROL")
+        else:
+            require(visible(states), "CONTROL")
         value = request.get("value")
         if kind in ("text", "multiline"):
             require(isinstance(value, str) and size(value) <= 512, "INPUT")
@@ -297,7 +398,7 @@ class Session:
             if kind == "check":
                 require(isinstance(value, bool) and value != target["value"], "INPUT")
             else:
-                require(kind in ("press", "radio") and "value" not in request, "INPUT")
+                require(kind in ("press", "radio", "menu") and "value" not in request, "INPUT")
             action = click(node)
             require(action is not None, "CONTROL")
             success = Atspi.Action.do_action(node, action)
@@ -326,8 +427,9 @@ class Session:
 
 
 def run():
-    require(sys.platform == "linux" and len(sys.argv) == 3 and os.geteuid() != 0, "INPUT")
-    executable, root = sys.argv[1:]
+    require(sys.platform == "linux" and len(sys.argv) in (3, 4) and os.geteuid() != 0, "INPUT")
+    executable, root = sys.argv[1:3]
+    menus = menu_scope(sys.argv[3]) if len(sys.argv) == 4 else None
     require(re.fullmatch(r"/usr/bin/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}", executable)
             and os.path.realpath(executable) == executable and os.path.isfile(executable)
             and os.access(executable, os.X_OK) and os.stat(executable).st_uid == 0
@@ -352,7 +454,7 @@ def run():
     process = subprocess.Popen([executable], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        Session(process, executable, desktop).serve()
+        Session(process, executable, desktop, menus).serve()
     finally:
         # Never signal a process looked up via metadata or an accessibility node.
         if process.poll() is None:

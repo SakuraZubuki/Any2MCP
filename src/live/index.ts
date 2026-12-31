@@ -36,6 +36,7 @@ type Create = Grant & {
   menu?: string[]
   approveVisible?: string
   confirmTrials?: boolean
+  learnText?: boolean
   out: string
   asset?: string[]
   page?: string[]
@@ -166,6 +167,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (o.learnText && family !== 'desktop') throw Error('DESKTOP_TEXT_SCOPE')
   if (o.linuxImage !== undefined && family !== 'desktop') throw Error('DESKTOP_IMAGE')
   if (
     o.confirmStore &&
@@ -269,7 +271,9 @@ async function publishLive(family: string, dest: string, m: Manifest, o: Grant) 
 
 // A prior manifest is evidence only. Do not launch a path or transport read from it.
 // Accept previous engines for review, never for execution under a different engine version.
-const priorNative = manifest.safeExtend({ engine: z.enum(['0.35.0', '0.36.0', '0.37.0', VERSION]) })
+const priorNative = manifest.safeExtend({
+  engine: z.enum(['0.35.0', '0.36.0', '0.37.0', '0.38.0', VERSION]),
+})
 export async function reviewNative(
   directory: string,
   target: string,

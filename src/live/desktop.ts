@@ -1,3 +1,4 @@
+import { learnDesktopText } from './desktop-text.js'
 import { z } from 'zod'
 import { setTimeout as pause } from 'node:timers/promises'
 import { isDeepStrictEqual as same } from 'node:util'
@@ -33,7 +34,7 @@ const names: Record<string, string> = {
   xʸ: 'power',
 }
 function spec(c: DesktopControl) {
-  const { value, disabled, ...fixed } = c
+  const { value, selected, disabled, ...fixed } = c
   return fixed
 }
 type Spec = ReturnType<typeof spec>
@@ -182,7 +183,7 @@ async function perform(
       const content = (v: DesktopView) => [
         v.title,
         v.lines,
-        v.controls.filter((c) => c.kind !== 'menu').map((c) => [title(c), c.value]),
+        v.controls.filter((c) => c.kind !== 'menu').map((c) => [title(c), c.value, c.selected]),
       ]
       return !same(content(before), content(after))
     }
@@ -195,8 +196,8 @@ async function perform(
   return { after, applied: observed(after) }
 }
 function sample(c: DesktopControl, index: number): Value | undefined {
-  if (c.kind === 'text' || c.kind === 'multiline')
-    return String(index + 2) === c.value ? '1' : String(index + 2)
+  if (c.kind === 'multiline') return c.value === 'A2m Sample' ? 'B7m Trial' : 'A2m Sample'
+  if (c.kind === 'text') return String(index + 2) === c.value ? '1' : String(index + 2)
   if (c.kind === 'check') return !c.value
   if (c.kind === 'range') {
     const middle = c.min! / 2 + c.max! / 2
@@ -266,6 +267,40 @@ export async function openDesktop(
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
     const chosen = choose(source, start, candidates)
+    const next = async () => {
+      await host.close()
+      host = await startApp(source, bridge)
+      const state = await settle(host, host.view)
+      check(host.bundle === bundle && digest(state) === initial, 'TRIAL_RESET')
+      return state
+    }
+    const identity = {
+      bundle,
+      bridgeDigest,
+      ...(source.linux
+        ? { backend: 'atspi', ...source.linux, ...(source.image ? { image: source.image } : {}) }
+        : {}),
+      initial,
+      approval,
+      candidates,
+      ...(start.menus ? { menus: start.menus } : {}),
+    }
+
+    if (source.learnText) {
+      const app = await learnDesktopText(
+        {
+          start,
+          actions: chosen.map((c) => c.name),
+          next,
+          close,
+          locate: (view, i) => locate(view, chosen[i]!.control),
+          perform: (view, target, value) => perform(host, view, target, value),
+          read: () => settle(host),
+        },
+        expected,
+      )
+      return { ...app, identity: { ...identity, ...app.identity } }
+    }
     let trials: Trial[] = []
     if (source.trials) {
       if (expected) {
@@ -290,13 +325,6 @@ export async function openDesktop(
           'CHANGED',
         )
       } else {
-        const next = async () => {
-          await host.close()
-          host = await startApp(source, bridge)
-          const state = await settle(host, host.view)
-          check(host.bundle === bundle && digest(state) === initial, 'TRIAL_RESET')
-          return state
-        }
         trials = await exercise(host, start, chosen)
         const clean = await next()
         check(same(trials, await exercise(host, clean, chosen)), 'TRIAL_CHANGED')
@@ -309,18 +337,6 @@ export async function openDesktop(
         (!source.trials || trials.some((t) => t.name === name && t.changed)),
     )
     if (chosen.length && !expected) check(enabled.length, 'UNVERIFIED')
-    const identity = {
-      bundle,
-      bridgeDigest,
-      ...(source.linux
-        ? { backend: 'atspi', ...source.linux, ...(source.image ? { image: source.image } : {}) }
-        : {}),
-      initial,
-      approval,
-      candidates,
-      trials,
-      ...(start.menus ? { menus: start.menus } : {}),
-    }
     function read(view: DesktopView) {
       return {
         title: view.title,
@@ -331,6 +347,7 @@ export async function openDesktop(
             kind: c.kind,
             label: title(c),
             ...(c.value === undefined ? {} : { value: c.value }),
+            ...(c.selected === undefined ? {} : { selected: c.selected }),
             ...(c.disabled ? { disabled: true } : entry ? { tool: entry.name } : {}),
           }
         }),
@@ -397,7 +414,7 @@ export async function openDesktop(
       }
     }
     return {
-      identity,
+      identity: { ...identity, trials },
       close,
       tools: [
         {

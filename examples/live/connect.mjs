@@ -22,16 +22,19 @@ const command = new Command()
   .option('--installed', '使用当前目录安装的 Any2MCP')
   .option('--window', '使用窗口接入，macOS 跳过静态接口检查，Linux 默认启用')
   .option('--linux-image <id>', '在本机可信镜像中启动 /usr/bin 下的应用，需完整 sha256 镜像 ID')
-  .option('--menus', '使用 macOS 窗口接入并列出顶层菜单名称，不展开菜单')
-  .option('--menu <名称>', '使用 macOS 窗口接入并读取指定顶层菜单的项目，可重复', collect, [])
+  .option('--menus', '列出桌面应用的顶层菜单名称，不展开菜单')
+  .option('--menu <名称>', '读取指定顶层菜单的项目，可重复，最多 6 个', collect, [])
+  .option('--learn-text', '配合 --menu 从空白编辑器和所选菜单命令学习文本变换')
   .option('--headless', '在后台操作网页')
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
   .allowExcessArguments(false)
   .parse()
-const { installed, headless, page, asset, window, menus, menu, linuxImage } = command.opts()
+const { installed, headless, page, asset, window, menus, menu, linuxImage, learnText } =
+  command.opts()
 const windowOnly = window || menus || menu.length > 0
 const linuxPath = /^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/
+const unique = (names) => new Set(names.map((s) => s.normalize('NFC'))).size === names.length
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
 const terminal = createInterface({ input: process.stdin, output: process.stdout })
 const lines = terminal[Symbol.asyncIterator]()
@@ -109,6 +112,22 @@ function checkLinuxProgram(input, target) {
 }
 
 async function chooseControls({ approval, candidates, menus: roots }, linux) {
+  if (
+    (menus || menu.length) &&
+    (!Array.isArray(roots) || !unique(roots) || menu.some((s) => !roots.includes(s)))
+  )
+    throw Error('预览未能唯一确认所选顶层菜单，请先用 --menus 检查名称。')
+  if (
+    !unique(candidates.map((c) => c.name)) ||
+    !unique(candidates.map((c) => c.title || c.control.label))
+  )
+    throw Error('预览中存在重复的工具名或控件路径，请重新检查。')
+  for (const { title, control } of candidates) {
+    if (control.kind !== 'menu') continue
+    const groups = control.groups ?? []
+    if (!menu.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
+      throw Error('菜单项目与授权路径不符。')
+  }
   if (roots) {
     console.log('可用顶层菜单', pretty(roots))
     if (roots.length && !menu.length) console.log('可用 --menu <名称> 重新预览指定菜单的项目。')
@@ -117,23 +136,44 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
   candidates.forEach(({ title, control }, i) =>
     console.log(i + 1, pretty(title || control.label), control.kind),
   )
-  console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
-  if (linux) console.log('试验按输入的编号顺序执行。前一个动作可能改变后续控件的状态。')
-  const selection = await prompt('输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。')
+  if (learnText) {
+    console.log('选择空白多行编辑器（multiline），可选全选命令（menu），最后选择编辑命令（menu）。')
+    console.log('成功后只开放合成的文本变换工具和读取工具。可通过 MCP 资源取回 UTF-8 结果。')
+  } else {
+    console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
+    if (linux) console.log('试验按输入的编号顺序执行。前一个动作可能改变后续控件的状态。')
+  }
+  const selection = await prompt(
+    learnText
+      ? '按执行顺序输入 2 或 3 个编号，用空格隔开。直接回车仅供读取。'
+      : '输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。',
+  )
   if (!selection) return []
-  const chosen = [...new Set(selection.split(/[\s,，]+/))].map((n) => {
+  const numbers = selection.split(/[\s,，]+/)
+  const chosen = [...new Set(numbers)].map((n) => {
     const item = candidates[Number(n) - 1]
     if (!/^[1-9][0-9]?$/.test(n) || !item?.name) throw Error('控件编号无效。只读预览已保留。')
     return item
   })
+  if (
+    learnText &&
+    (chosen.length !== numbers.length ||
+      ![2, 3].includes(chosen.length) ||
+      chosen[0].control.kind !== 'multiline' ||
+      chosen.slice(1).some(({ control }) => control.kind !== 'menu'))
+  )
+    throw Error('请依次选择一个多行编辑器和一至两个不重复的菜单命令。只读预览已保留。')
   if (!approval) throw Error('缺少窗口预览摘要。只读预览已保留。')
   const scope = ['--confirm-edit', '--approve-visible', approval]
   for (const item of chosen) scope.push('--allow-tool', item.name)
   if (linux || chosen.some(({ control }) => control.kind === 'menu')) {
+    if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
     console.log(
-      linux
-        ? 'Linux 可写工具需要试验。将按以下顺序真实执行两轮全部所选动作。'
-        : '所选菜单项需要试验。将在应用内真实执行两轮所选动作，并重新启动应用两次。',
+      learnText
+        ? '将在新启动的应用中用两个样本真实执行所选动作，学习白名单内的文本变换。'
+        : linux
+          ? 'Linux 可写工具需要试验。将按以下顺序真实执行两轮全部所选动作。'
+          : '所选菜单项需要试验。将在应用内真实执行两轮所选动作，并重新启动应用两次。',
     )
     console.log(
       '请仅在获准试用且无外部影响的应用中继续。所选动作',
@@ -141,12 +181,14 @@ async function chooseControls({ approval, candidates, menus: roots }, linux) {
     )
     if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL') return
     scope.push('--confirm-trials')
+    if (learnText) scope.push('--learn-text')
   }
   return scope
 }
 
 async function run() {
   const input = command.args[0]
+  if (learnText && !menu.length) throw Error('--learn-text 需要先用 --menu 指定桌面应用菜单。')
   const container = linuxImage !== undefined
   if (container) {
     if (!/^sha256:[a-f0-9]{64}$/.test(linuxImage))
@@ -157,14 +199,23 @@ async function run() {
   // The container's executable path has no relationship to the host filesystem.
   const target = container ? input : realpathSync(input)
   const imageGrant = container ? ['--linux-image', linuxImage] : []
-  const mac = !container && target.endsWith('.app') && statSync(target).isDirectory()
-  const linux = container || (process.platform === 'linux' && !mac && !target.endsWith('.html'))
+  const linux =
+    container ||
+    (process.platform === 'linux' && !target.endsWith('.html') && linuxPath.test(input))
+  const mac = !linux && target.endsWith('.app') && statSync(target).isDirectory()
   const desktop = mac || linux
-  if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或本机 HTML 入口。')
+  if (!desktop && !target.endsWith('.html'))
+    throw Error('请选择 .app、/usr/bin 下的 Linux 程序或本机 HTML 入口。')
   if (desktop && (page.length || asset.length || headless))
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
-  if (!mac && (menus || menu.length)) throw Error('--menus 和 --menu 只适用于 macOS 应用。')
-  if (!desktop && window) throw Error('--window 仅适用于桌面应用。')
+  if (!desktop && windowOnly) throw Error('--window、--menus 和 --menu 仅适用于桌面应用。')
+  if (menus && menu.length) throw Error('--menus 与 --menu 不能同时使用。')
+  if (
+    menu.length > 6 ||
+    !unique(menu) ||
+    menu.some((s) => !s || s.trim() !== s || s.length > 120 || /[\p{Cc}\p{Cf}]/u.test(s))
+  )
+    throw Error('请指定最多 6 个完整且不重复的顶层菜单名称。')
   if (linux && !container) checkLinuxProgram(input, target)
   const mode = mac && !windowOnly ? await chooseInterface(target) : 'window'
   if (!mode) return
@@ -242,6 +293,8 @@ async function run() {
   }
   console.log('本机 MCP 配置', join(dir, 'mcp.json'))
   console.log('可用工具', report.actions.join(' · '))
+  if (learnText && report.identity.textOperation)
+    console.log('UTF-8 结果资源', pretty(report.identity.textOperation.resource))
   if (report.store) {
     console.log('只读配置', join(dir, 'read-only.mcp.json'))
     console.log('核对并保留服务摘要', report.pin)

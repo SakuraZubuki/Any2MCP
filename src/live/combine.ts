@@ -4,7 +4,12 @@ import { record } from './agent-model.js'
 import { loadLive, withLive, type Grant } from './index.js'
 
 type Selection = Grant & { pin: string; with?: string; withPin?: string; confirmShare?: boolean }
-export type Window = { client: Client; kind: 'web' | 'code' | 'desktop' | 'native'; code: boolean }
+export type Window = {
+  textResult?: boolean
+  client: Client
+  kind: 'web' | 'code' | 'desktop' | 'native'
+  code: boolean
+}
 type Peer = Pick<Client, 'listTools' | 'callTool'>
 type Manifest = Awaited<ReturnType<typeof loadLive>>
 
@@ -13,7 +18,12 @@ function liveWindow(client: Client, { source }: Manifest): Window {
     source.type === 'code' || source.type === 'desktop' || source.type === 'native'
       ? source.type
       : 'web'
-  return { client, kind, code: kind === 'code' }
+  return {
+    client,
+    kind,
+    code: kind === 'code',
+    ...(source.type === 'desktop' && source.learnText ? { textResult: true } : {}),
+  }
 }
 
 async function inventory(client: Client, manifest: Manifest) {

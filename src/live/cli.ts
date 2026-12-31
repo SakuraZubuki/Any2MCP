@@ -26,7 +26,11 @@ type RunOptions = Grant & {
 }
 // Each window is read directly from its own MCP client, outside the model
 // conversation. The second application needs a prefix only for like file types.
-export async function readBack(stage: string, { client, kind }: Window, previous?: Window['kind']) {
+export async function readBack(
+  stage: string,
+  { client, kind, textResult }: Window,
+  previous?: Window['kind'],
+) {
   const prefix = kind === previous ? 'other-' : ''
   const final = await call(client, kind + '_read', {})
   if (kind === 'native') {
@@ -61,6 +65,35 @@ export async function readBack(stage: string, { client, kind }: Window, previous
     await save(join(stage, prefix + 'native.json'), final)
   } else if (kind === 'desktop') {
     if (!desktopState(final)) throw new Error('LIVE_READBACK')
+    if (textResult && final.text !== '' && final.document === undefined)
+      throw Error('LIVE_READBACK')
+    if (textResult && final.document !== undefined) {
+      const uri = 'live://session/export/txt'
+      if (
+        !record(final.document) ||
+        final.document.uri !== uri ||
+        typeof final.text !== 'string' ||
+        final.document.sha256 !== hash(final.text) ||
+        final.document.bytes !== Buffer.byteLength(final.text) ||
+        !Array.isArray(final.controls) ||
+        final.controls.length !== 1 ||
+        !record(final.controls[0]) ||
+        final.controls[0].kind !== 'multiline' ||
+        final.controls[0].value !== final.text
+      )
+        throw Error('LIVE_READBACK')
+      const { contents } = await client.readResource({ uri })
+      const part = contents[0]
+      if (
+        contents.length !== 1 ||
+        part?.uri !== uri ||
+        part.mimeType !== 'text/plain' ||
+        !('blob' in part) ||
+        part.blob !== Buffer.from(final.text).toString('base64')
+      )
+        throw Error('LIVE_READBACK')
+      await writeFile(join(stage, prefix + 'desktop.txt'), final.text, { flag: 'wx', mode: 0o600 })
+    }
     await save(join(stage, prefix + 'desktop.json'), final)
   } else if (kind === 'code') {
     if (typeof final.text !== 'string') throw new Error('LIVE_READBACK')
@@ -222,6 +255,10 @@ export function liveCommands(program: Command) {
           'select an exact previewed desktop tool with --approve-visible (repeatable)',
           repeat,
           [],
+        )
+        .option(
+          '--learn-text',
+          'learn a verified text transformation from an approved empty document and ordered menu actions; expose only that transformation, readback and UTF-8 output',
         )
         .option('--menus', 'list application menu headings without inspecting menu contents')
         .option(

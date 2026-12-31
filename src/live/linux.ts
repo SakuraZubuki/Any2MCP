@@ -91,7 +91,13 @@ export async function analyzeLinux(file: string, image?: string) {
   }
 }
 
-export function linuxDriver(driver: string, file: string, root: string, image?: string) {
+export function linuxDriver(
+  driver: string,
+  file: string,
+  root: string,
+  image?: string,
+  menus?: string[],
+) {
   const home = image ? '/run/any2mcp' : root
   const env = {
     PATH: '/usr/bin:/bin',
@@ -120,6 +126,7 @@ export function linuxDriver(driver: string, file: string, root: string, image?: 
       driver,
       file,
       home,
+      ...(menus === undefined ? [] : [JSON.stringify(menus)]),
     ]
   if (!image) return { command, args, env }
   const settings = Object.entries(env).map(([k, v]) => k + '=' + v)

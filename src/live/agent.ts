@@ -95,7 +95,13 @@ export function desktopState(view: ObjectValue) {
         typeof c.kind === 'string' &&
         (c.disabled === undefined || typeof c.disabled === 'boolean') &&
         (c.tool === undefined || typeof c.tool === 'string') &&
-        (c.value === undefined || typeof c.value === 'string' || typeof c.value === 'boolean'),
+        (c.value === undefined || typeof c.value === 'string' || typeof c.value === 'boolean') &&
+        (c.selected === undefined ||
+          (c.kind === 'multiline' &&
+            typeof c.value === 'string' &&
+            typeof c.selected === 'string' &&
+            c.selected.length > 0 &&
+            c.value.includes(c.selected))),
     )
   )
 }

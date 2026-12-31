@@ -27,6 +27,7 @@ type Options = {
   menu?: string[]
   approveVisible?: string
   confirmTrials?: boolean
+  learnText?: boolean
   only?: string[]
   asset?: string[]
   visible?: boolean
@@ -83,7 +84,7 @@ export async function getDesktopSource(target: string, options: Options) {
   const whole = options.approveVisible !== undefined
   const selected = options.allowTool ?? []
   const menus = options.menu ?? []
-  ensureDesktop(desktopMenus.safeParse(menus).success, 'SCOPE')
+  ensureDesktop(desktopMenus.safeParse(menus).success && !(options.menus && menus.length), 'SCOPE')
   ensureDesktop(
     !selected.length || (whole && desktopSelection.safeParse(selected).success),
     'SCOPE',
@@ -103,9 +104,14 @@ export async function getDesktopSource(target: string, options: Options) {
     'TRIAL_SCOPE',
   )
   ensureDesktop(!whole || /^[a-f0-9]{64}$/.test(options.approveVisible!), 'APPROVAL')
+  ensureDesktop(
+    !options.learnText ||
+      (options.confirmTrials && menus.length && (selected.length === 2 || selected.length === 3)),
+    'TEXT_SCOPE',
+  )
   const linux = options.linuxImage !== undefined || process.platform === 'linux'
   if (linux) {
-    ensureDesktop(!menus.length && !options.menus && !labels.length, 'SCOPE')
+    ensureDesktop(!labels.length, 'SCOPE')
     ensureDesktop(
       !whole || (options.confirmTrials && selected.length && selected.length <= 16),
       'TRIAL_SCOPE',
@@ -121,6 +127,7 @@ export async function getDesktopSource(target: string, options: Options) {
     ...(selected.length ? { selected } : {}),
     ...(options.menus || menus.length ? { menus } : {}),
     trials: !!options.confirmTrials,
+    ...(options.learnText ? { learnText: true } : {}),
   })
 }
 
@@ -151,7 +158,7 @@ const atspi: Record<keyof typeof roles, string[]> = {
   check: ['CHECK_BOX'],
   radio: ['RADIO_BUTTON'],
   range: ['SLIDER'],
-  menu: [],
+  menu: ['MENU_ITEM'],
 }
 export const control = z
   .strictObject({
@@ -162,12 +169,18 @@ export const control = z
     groups: z.array(desktopLabel).min(1).max(6).optional(),
     identifier: z.string().max(96),
     disabled: z.boolean(),
+    selected: z.string().min(1).max(4096).optional(),
     value: z.union([z.boolean(), z.string().max(4096)]).optional(),
     min: z.number().optional(),
     max: z.number().optional(),
   })
   .refine((c) => {
     if (roles[c.kind] !== c.role && !atspi[c.kind].includes(c.role)) return false
+    if (
+      c.selected !== undefined &&
+      (c.kind !== 'multiline' || typeof c.value !== 'string' || !c.value.includes(c.selected))
+    )
+      return false
     if (c.kind === 'range')
       return (
         c.min !== undefined &&
@@ -205,15 +218,14 @@ export async function script(linux = false) {
 export async function startApp(source: DesktopSource, bridge: Buffer) {
   await verifyApp(source)
   const linux = !!source.linux
-  if (linux)
-    ensureDesktop((source.image || process.getuid?.() !== 0) && !source.menus, 'PERMISSION')
+  if (linux) ensureDesktop(source.image || process.getuid?.() !== 0, 'PERMISSION')
   const root = await mkdtemp(join(linux && !source.image ? '/tmp' : tmpdir(), 'any2mcp-desktop-'))
   const driver = join(root, 'Session.swift')
   try {
     if (!linux) await writeFile(driver, bridge, { mode: 0o600, flag: 'wx' })
     const menuArgs = source.menus === undefined ? [] : [JSON.stringify(source.menus)]
     const job = linux
-      ? linuxDriver(bridge.toString('utf8'), source.file, root, source.image)
+      ? linuxDriver(bridge.toString('utf8'), source.file, root, source.image, source.menus)
       : {
           command: '/usr/bin/swift',
           args: [driver, source.file, root, ...menuArgs],
@@ -306,6 +318,14 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         ensureDesktop(parsed.success, 'RESPONSE')
         const { view } = parsed.data
         ensureDesktop((source.menus !== undefined) === (view.menus !== undefined), 'RESPONSE')
+        if (source.menus) {
+          const roots = view.menus!
+          ensureDesktop(
+            source.menus.every((root) => roots.includes(root)) &&
+              new Set(roots.map((root) => root.normalize('NFC'))).size === roots.length,
+            'RESPONSE',
+          )
+        }
         for (const c of view.controls) {
           ensureDesktop(
             linux ? atspi[c.kind].includes(c.role) : roles[c.kind] === c.role,
