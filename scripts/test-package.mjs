@@ -44,10 +44,11 @@ try {
     pack.file,
   )
   const installed = join(temp, 'node_modules', 'any2mcp')
-  assert.deepEqual(
-    await readFile(join(installed, 'runtime/macos/Session.swift')),
-    await readFile(join(root, 'runtime/macos/Session.swift')),
-  )
+  for (const file of ['macos/Session.swift', 'linux/Session.py', 'linux/Inspect.py'])
+    assert.deepEqual(
+      await readFile(join(installed, 'runtime', file)),
+      await readFile(join(root, 'runtime', file)),
+    )
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
   assert.equal(metadata.private, true)
   assert.equal(metadata.scripts, undefined)
@@ -57,6 +58,48 @@ try {
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
+  const image = process.env.ANY2MCP_ATSPI_IMAGE
+  if (process.env.ANY2MCP_ATSPI_TEST === '1' && image) {
+    const target = '/usr/bin/mousepad'
+    const scope = ['--linux-image', image]
+    const metadata = request('analyze', target, ...scope)
+    assert.deepEqual(metadata.verified, [])
+    const view = request('live-desktop', target, ...scope, '--confirm-open', '--out', 'view')
+    const choice = view.identity.candidates.find((c) => c.control.kind === 'multiline')
+    assert.equal(view.identity.executableDigest, metadata.executableDigest)
+    const report = request(
+      'live-desktop',
+      target,
+      ...scope,
+      '--confirm-open',
+      '--confirm-edit',
+      '--confirm-trials',
+      '--approve-visible',
+      view.identity.approval,
+      '--allow-tool',
+      choice.name,
+      '--out',
+      'editor-linux',
+    )
+    assert.deepEqual(report.actions, ['desktop_read', choice.name])
+    const { mcpServers } = JSON.parse(await readFile(join(temp, 'editor-linux/mcp.json'), 'utf8'))
+    const [config] = Object.values(mcpServers)
+    assert.ok(config.args.includes(image))
+    const client = new Client({ name: 'installed-atspi', version: pkg.version })
+    try {
+      await client.connect(new StdioClientTransport(config))
+      const value = '第三份稿件\nNova 17'
+      const reply = await client.callTool({ name: choice.name, arguments: { value } })
+      assert.equal(reply.structuredContent.applied, true)
+      const final = await client.callTool({ name: 'desktop_read', arguments: {} })
+      assert.equal(
+        final.structuredContent.controls.find((c) => c.tool === choice.name).value,
+        value,
+      )
+    } finally {
+      await client.close()
+    }
+  }
   const native = []
   if (process.env.ANY2MCP_NATIVE_OFFICE_APP) {
     const app = process.env.ANY2MCP_NATIVE_OFFICE_APP
@@ -1243,6 +1286,7 @@ try {
         verifiedTools: kit.total,
         readChecks: result.summary.passed,
         installed: true,
+        ...(image && process.env.ANY2MCP_ATSPI_TEST === '1' ? { atspi: true } : {}),
         native,
         liveTeaching: true,
         recordedRestore: true,

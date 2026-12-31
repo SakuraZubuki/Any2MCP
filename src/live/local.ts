@@ -67,16 +67,40 @@ export const desktopSelection = z
   .min(1)
   .max(64)
   .refine((a) => !a.includes('desktop_read') && new Set(a).size === a.length)
-export const desktopSource = z.strictObject({
-  type: z.literal('desktop'),
-  file: absolute,
-  digest,
-  controls: z.array(z.string().trim().min(1).max(120)).max(64),
-  approval: digest.optional(),
-  selected: desktopSelection.optional(),
-  menus: desktopMenus.optional(),
-  trials: z.boolean(),
+export const linuxImage = z.string().regex(/^sha256:[a-f0-9]{64}$/)
+export const linuxRegistration = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(240)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  launcher: z.string().regex(/^\/usr\/share\/applications\/[\w.+-]{1,180}\.desktop$/),
+  launcherDigest: digest,
+  executableDigest: digest,
 })
+export const desktopSource = z
+  .strictObject({
+    type: z.literal('desktop'),
+    file: absolute,
+    digest,
+    linux: linuxRegistration.optional(),
+    image: linuxImage.optional(),
+    controls: z.array(z.string().trim().min(1).max(120)).max(64),
+    approval: digest.optional(),
+    selected: desktopSelection.optional(),
+    menus: desktopMenus.optional(),
+    trials: z.boolean(),
+  })
+  .refine(
+    (s) =>
+      (!s.linux && !s.image) ||
+      (!!s.linux &&
+        s.menus === undefined &&
+        s.controls.length === 0 &&
+        (s.approval
+          ? s.selected && s.trials && s.selected.length <= 16
+          : !s.selected && !s.trials)),
+  )
 export type DesktopSource = z.infer<typeof desktopSource>
 export const nativeSource = z.strictObject({ type: z.literal('native'), file: absolute, digest })
 export type NativeSource = z.infer<typeof nativeSource>

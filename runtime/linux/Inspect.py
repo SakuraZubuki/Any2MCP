@@ -1,0 +1,89 @@
+"""Identify an installed Linux desktop program without launching its Exec line."""
+
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import unicodedata
+
+
+def desktop_entry(text, path):
+    # Deliberately support only a direct, argument-free launch. Ignore
+    # translations and secondary actions. Never substitute field codes.
+    fields = {}
+    primary = found = False
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            primary = line == "[Desktop Entry]"
+            if primary and found:
+                return
+            found |= primary
+            continue
+        if primary:
+            key, sep, value = line.partition("=")
+            key = key.strip()
+            if not sep or not key or key in fields:
+                return
+            fields[key] = value.strip()
+    name = fields.get("Name", "")
+    command = fields.get("Exec", "").split()
+    if (0 < len(name.encode("utf-16-le")) <= 480 and "\0" not in text
+            and not any(unicodedata.category(c) in ("Cc", "Cf") for c in name)
+            and fields.get("Type") == "Application" and "Path" not in fields
+            and all(fields.get(k, "false") == "false" for k in ["Terminal", "Hidden"])
+            and command and command[0] in (path, os.path.basename(path))
+            and (len(command) == 1 or len(command) == 2 and re.fullmatch("%[fFuU]", command[1]))):
+        return name
+
+
+def snapshot(path, executable=False):
+    if os.path.realpath(path) != path:
+        raise ValueError()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(fd)
+        limit = 160 * 1024 * 1024 if executable else 256 * 1024
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o6022
+                or not 0 < info.st_size <= limit or (executable and not info.st_mode & 1)):
+            raise ValueError()
+        data = handle.read(info.st_size + 1)
+        if len(data) != info.st_size or os.fstat(fd).st_ctime_ns != info.st_ctime_ns:
+            raise ValueError()
+        if executable and (len(data) < 52 or not data.startswith(b"\x7fELF")):
+            raise ValueError()
+        return data
+
+
+def inspect(path):
+    if not re.fullmatch("/usr/bin/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}", path):
+        return {"error": "EXECUTABLE"}
+    try:
+        executable_digest = hashlib.sha256(snapshot(path, True)).hexdigest()
+    except (OSError, ValueError):
+        return {"error": "EXECUTABLE"}
+    directory = "/usr/share/applications"
+    entries = sorted(item for item in os.listdir(directory)
+                     if re.fullmatch(r"[\w.+-]{1,180}\.desktop", item, re.ASCII))
+    if len(entries) > 2048:
+        return {"error": "LIMIT"}
+    for filename in entries:
+        launcher = os.path.join(directory, filename)
+        try:
+            data = snapshot(launcher)
+            name = desktop_entry(data.decode("utf-8"), path)
+        except (OSError, ValueError):
+            continue
+        if name:
+            return {"name": name, "launcher": launcher,
+                    "launcherDigest": hashlib.sha256(data).hexdigest(),
+                    "executableDigest": executable_digest}
+    return {"error": "REGISTRATION"}
+
+
+if __name__ == "__main__":
+    print(json.dumps(inspect(sys.argv[1]), ensure_ascii=True))

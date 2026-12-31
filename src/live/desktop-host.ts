@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { inspectLinux, linuxDriver } from './linux.js'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm, realpath, readdir, lstat, readlink, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -17,6 +19,7 @@ import {
 import { parseJson } from '../strict-json.js'
 
 type Options = {
+  linuxImage?: string
   confirmEdit?: boolean
   allowControl?: string[]
   allowTool?: string[]
@@ -100,11 +103,19 @@ export async function getDesktopSource(target: string, options: Options) {
     'TRIAL_SCOPE',
   )
   ensureDesktop(!whole || /^[a-f0-9]{64}$/.test(options.approveVisible!), 'APPROVAL')
-  const file = await realpath(resolve(target))
+  const linux = options.linuxImage !== undefined || process.platform === 'linux'
+  if (linux) {
+    ensureDesktop(!menus.length && !options.menus && !labels.length, 'SCOPE')
+    ensureDesktop(
+      !whole || (options.confirmTrials && selected.length && selected.length <= 16),
+      'TRIAL_SCOPE',
+    )
+  }
+  const file = linux ? target : await realpath(resolve(target))
   return desktopSource.parse({
     type: 'desktop',
     file,
-    digest: await fingerprint(file),
+    ...(linux ? await inspectLinux(file, options.linuxImage) : { digest: await fingerprint(file) }),
     controls: labels.slice().sort(),
     ...(whole ? { approval: options.approveVisible } : {}),
     ...(selected.length ? { selected } : {}),
@@ -114,6 +125,14 @@ export async function getDesktopSource(target: string, options: Options) {
 }
 
 export async function verifyApp(source: DesktopSource) {
+  if (source.linux) {
+    const current = await inspectLinux(source.file, source.image)
+    ensureDesktop(
+      current.digest === source.digest && isDeepStrictEqual(current.linux, source.linux),
+      'CHANGED',
+    )
+    return
+  }
   ensureDesktop((await fingerprint(source.file)) === source.digest, 'CHANGED')
 }
 const roles = {
@@ -125,6 +144,15 @@ const roles = {
   range: 'AXSlider',
   menu: 'AXMenuItem',
 } as const
+const atspi: Record<keyof typeof roles, string[]> = {
+  text: ['ENTRY', 'TEXT'],
+  multiline: ['TEXT', 'ENTRY'],
+  press: ['PUSH_BUTTON', 'TOGGLE_BUTTON'],
+  check: ['CHECK_BOX'],
+  radio: ['RADIO_BUTTON'],
+  range: ['SLIDER'],
+  menu: [],
+}
 export const control = z
   .strictObject({
     label: desktopLabel,
@@ -139,7 +167,7 @@ export const control = z
     max: z.number().optional(),
   })
   .refine((c) => {
-    if (roles[c.kind] !== c.role) return false
+    if (roles[c.kind] !== c.role && !atspi[c.kind].includes(c.role)) return false
     if (c.kind === 'range')
       return (
         c.min !== undefined &&
@@ -169,29 +197,57 @@ const response = z.strictObject({
   }),
 })
 export type DesktopView = z.infer<typeof response>['view']
-const file = fileURLToPath(new URL('../../runtime/macos/Session.swift', import.meta.url))
-export async function script() {
-  return regular(file, 128 * 1024)
+export async function script(linux = false) {
+  const file = linux ? '../../runtime/linux/Session.py' : '../../runtime/macos/Session.swift'
+  return regular(fileURLToPath(new URL(file, import.meta.url)), 128 * 1024)
 }
 
 export async function startApp(source: DesktopSource, bridge: Buffer) {
   await verifyApp(source)
-  const root = await mkdtemp(join(tmpdir(), 'any2mcp-ax-'))
-  const swift = join(root, 'Session.swift')
+  const linux = !!source.linux
+  if (linux)
+    ensureDesktop((source.image || process.getuid?.() !== 0) && !source.menus, 'PERMISSION')
+  const root = await mkdtemp(join(linux && !source.image ? '/tmp' : tmpdir(), 'any2mcp-desktop-'))
+  const driver = join(root, 'Session.swift')
   try {
-    await writeFile(swift, bridge, { mode: 0o600, flag: 'wx' })
+    if (!linux) await writeFile(driver, bridge, { mode: 0o600, flag: 'wx' })
     const menuArgs = source.menus === undefined ? [] : [JSON.stringify(source.menus)]
-    const processChild = spawn('/usr/bin/swift', [swift, source.file, root, ...menuArgs], {
+    const job = linux
+      ? linuxDriver(bridge.toString('utf8'), source.file, root, source.image)
+      : {
+          command: '/usr/bin/swift',
+          args: [driver, source.file, root, ...menuArgs],
+          env: {
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+            HOME: process.env.HOME,
+            LANG: 'en_US.UTF-8',
+            TMPDIR: tmpdir(),
+          },
+        }
+    const processChild = spawn(job.command, job.args, {
       cwd: root,
-      env: {
-        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-        HOME: process.env.HOME,
-        LANG: 'en_US.UTF-8',
-        TMPDIR: tmpdir(),
-      },
+      detached: linux,
+      env: job.env,
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const lines = createInterface({ input: processChild.stdout })[Symbol.asyncIterator]()
+    // The D-Bus activated AT-SPI registry can inherit the launcher's stdout.
+    // Consume its one known startup message, never arbitrary non-JSON noise.
+    let startup = true
+    const nextReply = async () => {
+      const line = await lines.next()
+      const first = startup
+      startup = false
+      if (
+        linux &&
+        first &&
+        !line.done &&
+        line.value ===
+          'SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry'
+      )
+        return lines.next()
+      return line
+    }
     let exited = false,
       invalid = false,
       pending = false
@@ -210,9 +266,19 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
     let stopped: Promise<void> | undefined
     async function stop() {
       processChild.stdin.end()
-      const timer = setTimeout(() => {
-        if (!exited) processChild.kill('SIGTERM')
-      }, 18000)
+      const timer = setTimeout(
+        () => {
+          if (exited) return
+          if (linux && processChild.pid) {
+            try {
+              process.kill(-processChild.pid, 'SIGKILL')
+            } catch {
+              /* already exited */
+            }
+          } else processChild.kill('SIGTERM')
+        },
+        linux ? 5000 : 18000,
+      )
       await finished
       clearTimeout(timer)
       await rm(root, { recursive: true, force: true, maxRetries: 3 })
@@ -225,7 +291,7 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
       try {
         if (input) processChild.stdin.write(JSON.stringify(input) + '\n')
         const line = await Promise.race([
-          lines.next(),
+          nextReply(),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error('DESKTOP_TIMEOUT')), input ? 7000 : 25000)
           }),
@@ -241,6 +307,10 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         const { view } = parsed.data
         ensureDesktop((source.menus !== undefined) === (view.menus !== undefined), 'RESPONSE')
         for (const c of view.controls) {
+          ensureDesktop(
+            linux ? atspi[c.kind].includes(c.role) : roles[c.kind] === c.role,
+            'RESPONSE',
+          )
           if (c.kind === 'menu')
             ensureDesktop(
               c.groups?.length &&

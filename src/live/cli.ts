@@ -7,6 +7,7 @@ import { call } from '../client.js'
 import { desktopState, runAgent } from './agent.js'
 import { connected, type Window } from './combine.js'
 import { createLive, reviewNative, serveLive, type Grant } from './index.js'
+import { analyzeLinux } from './linux.js'
 import { analyzeApplication } from './application.js'
 import { hash } from './local.js'
 import { record, localPort } from './agent-model.js'
@@ -126,9 +127,12 @@ export function liveCommands(program: Command) {
       .command(name)
       .option('--confirm-open', 'allow opening and inspecting the approved application session')
       .option('--confirm-edit', 'allow the approved editing actions during this session')
+  const imageHelp =
+    'authorize a trusted, installed Linux desktop image by full sha256 ID (no pull or host mounts)'
   base('analyze <app>')
+    .option('--linux-image <id>', imageHelp)
     .description(
-      'Inspect macOS app declarations offline. With --out, test a supported native interface and generate a verified MCP server.',
+      'Inspect a macOS application or Linux desktop executable offline. Use --out to verify supported native macOS interfaces.',
     )
     .option('--out <folder>', 'new native MCP service directory')
     .option('--expect <digest>', 'require the sourceDigest from an earlier offline inspection')
@@ -149,6 +153,14 @@ export function liveCommands(program: Command) {
           o.only.length)
       )
         throw Error('LIVE_NATIVE_OUT')
+      if (
+        o.linuxImage !== undefined ||
+        (process.platform === 'linux' && !target.endsWith('.app'))
+      ) {
+        if (o.out) throw Error('DESKTOP_USE_LIVE_DESKTOP')
+        console.log(JSON.stringify(await analyzeLinux(target, o.linuxImage), null, 2))
+        return
+      }
       const result = o.out
         ? await createLive('native', target, o)
         : await analyzeApplication(target)
@@ -177,7 +189,11 @@ export function liveCommands(program: Command) {
       'url-or-html',
       'Generate tools by trying visible controls in fresh offline copies of an approved local web app.',
     ],
-    ['desktop', 'app', 'Generate tools for visible controls in an approved macOS application.'],
+    [
+      'desktop',
+      'app',
+      'Generate tools from an approved macOS .app or Linux /usr/bin application in a fresh desktop session.',
+    ],
   ] as const) {
     const cmd = base('live-' + family + ' <' + argument + '>')
       .description(description)
@@ -190,6 +206,7 @@ export function liveCommands(program: Command) {
       )
     if (family === 'desktop')
       cmd
+        .option('--linux-image <id>', imageHelp)
         .option(
           '--allow-control <label>',
           'approve one visible control for editing with --confirm-edit (repeatable)',
@@ -242,12 +259,14 @@ export function liveCommands(program: Command) {
     })
   }
   base('live-serve <bundle>')
+    .option('--linux-image <id>', imageHelp)
     .description('Start one verified application session over MCP stdio.')
     .option('--read-only', 'allow reading and verified document navigation without editing tools')
     .option('--confirm-store', 'allow access to the service’s stored local application data')
     .requiredOption('--pin <digest>')
     .action(async (dir, o) => serveLive(dir, o.pin, o))
   base('live-agent <bundle>')
+    .option('--linux-image <id>', imageHelp)
     .description('Let a local language model discover and call live MCP tools for a goal.')
     .option('--read-only', 'connect to stored applications without editing tools')
     .option('--confirm-store', 'allow access to stored local app data in the selected services')

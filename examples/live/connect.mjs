@@ -1,24 +1,37 @@
 import { createInterface } from 'node:readline'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import {
+  accessSync,
+  closeSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 const collect = (value, values) => [...values, value]
 const command = new Command()
   .name('npm run connect --')
-  .argument('<app-or-entry>', 'macOS 应用或本机 HTML 入口')
+  .argument('<app-or-entry>', 'macOS .app、Linux /usr/bin 下的 ELF 程序或本机 HTML 入口')
   .option('--installed', '使用当前目录安装的 Any2MCP')
-  .option('--window', '跳过静态接口检查，使用 macOS 窗口接入')
-  .option('--menus', '使用窗口接入并列出顶层菜单名称，不展开菜单')
-  .option('--menu <名称>', '使用窗口接入并读取指定顶层菜单的项目，可重复', collect, [])
+  .option('--window', '使用窗口接入，macOS 跳过静态接口检查，Linux 默认启用')
+  .option('--linux-image <id>', '在本机可信镜像中启动 /usr/bin 下的应用，需完整 sha256 镜像 ID')
+  .option('--menus', '使用 macOS 窗口接入并列出顶层菜单名称，不展开菜单')
+  .option('--menu <名称>', '使用 macOS 窗口接入并读取指定顶层菜单的项目，可重复', collect, [])
   .option('--headless', '在后台操作网页')
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
   .allowExcessArguments(false)
   .parse()
-const { installed, headless, page, asset, window, menus, menu } = command.opts()
+const { installed, headless, page, asset, window, menus, menu, linuxImage } = command.opts()
 const windowOnly = window || menus || menu.length > 0
+const linuxPath = /^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/
 const local = (path) => fileURLToPath(new URL(path, import.meta.url))
 const terminal = createInterface({ input: process.stdin, output: process.stdout })
 const lines = terminal[Symbol.asyncIterator]()
@@ -81,7 +94,21 @@ async function chooseInterface(target) {
   ]
 }
 
-async function chooseControls({ approval, candidates, menus: roots }) {
+function checkLinuxProgram(input, target) {
+  if (!linuxPath.test(input) || !linuxPath.test(target) || !statSync(target).isFile())
+    throw Error('请提供 /usr/bin 下单个 Linux 程序的绝对路径，不要附带参数。')
+  accessSync(target, constants.X_OK)
+  const fd = openSync(target, 'r')
+  try {
+    const magic = Buffer.alloc(4)
+    readSync(fd, magic)
+    if (magic.readUInt32BE() !== 0x7f454c46) throw Error('仅支持可执行的 ELF 文件，不接受脚本。')
+  } finally {
+    closeSync(fd)
+  }
+}
+
+async function chooseControls({ approval, candidates, menus: roots }, linux) {
   if (roots) {
     console.log('可用顶层菜单', pretty(roots))
     if (roots.length && !menu.length) console.log('可用 --menu <名称> 重新预览指定菜单的项目。')
@@ -91,6 +118,7 @@ async function chooseControls({ approval, candidates, menus: roots }) {
     console.log(i + 1, pretty(title || control.label), control.kind),
   )
   console.log('所选控件将在每次连接时允许实际操作，可能产生外部影响。')
+  if (linux) console.log('试验按输入的编号顺序执行。前一个动作可能改变后续控件的状态。')
   const selection = await prompt('输入允许 AI 使用的控件编号，多个用空格隔开。直接回车仅供读取。')
   if (!selection) return []
   const chosen = [...new Set(selection.split(/[\s,，]+/))].map((n) => {
@@ -101,8 +129,12 @@ async function chooseControls({ approval, candidates, menus: roots }) {
   if (!approval) throw Error('缺少窗口预览摘要。只读预览已保留。')
   const scope = ['--confirm-edit', '--approve-visible', approval]
   for (const item of chosen) scope.push('--allow-tool', item.name)
-  if (chosen.some(({ control }) => control.kind === 'menu')) {
-    console.log('所选菜单项需要试验。将在应用内真实执行两轮所选动作，并重新启动应用两次。')
+  if (linux || chosen.some(({ control }) => control.kind === 'menu')) {
+    console.log(
+      linux
+        ? 'Linux 可写工具需要试验。将按以下顺序真实执行两轮全部所选动作。'
+        : '所选菜单项需要试验。将在应用内真实执行两轮所选动作，并重新启动应用两次。',
+    )
     console.log(
       '请仅在获准试用且无外部影响的应用中继续。所选动作',
       pretty(chosen.map((c) => c.title || c.control.label)),
@@ -114,22 +146,44 @@ async function chooseControls({ approval, candidates, menus: roots }) {
 }
 
 async function run() {
-  const target = realpathSync(command.args[0])
-  const desktop = target.endsWith('.app')
+  const input = command.args[0]
+  const container = linuxImage !== undefined
+  if (container) {
+    if (!/^sha256:[a-f0-9]{64}$/.test(linuxImage))
+      throw Error('--linux-image 需要 sha256: 后接 64 位小写十六进制的完整镜像 ID。')
+    if (!linuxPath.test(input) || /\.(app|html)$/i.test(input))
+      throw Error('--linux-image 仅适用于镜像内 /usr/bin 下的 Linux 程序。')
+  }
+  // The container's executable path has no relationship to the host filesystem.
+  const target = container ? input : realpathSync(input)
+  const imageGrant = container ? ['--linux-image', linuxImage] : []
+  const mac = !container && target.endsWith('.app') && statSync(target).isDirectory()
+  const linux = container || (process.platform === 'linux' && !mac && !target.endsWith('.html'))
+  const desktop = mac || linux
   if (!desktop && !target.endsWith('.html')) throw Error('请选择 .app 或本机 HTML 入口。')
   if (desktop && (page.length || asset.length || headless))
     throw Error('附页、网页资源和后台模式仅适用于 HTML。')
-  if (!desktop && windowOnly) throw Error('--window、--menus 和 --menu 只适用于 macOS 应用。')
-  const mode = desktop && !windowOnly ? await chooseInterface(target) : 'window'
+  if (!mac && (menus || menu.length)) throw Error('--menus 和 --menu 只适用于 macOS 应用。')
+  if (!desktop && window) throw Error('--window 仅适用于桌面应用。')
+  if (linux && !container) checkLinuxProgram(input, target)
+  const mode = mac && !windowOnly ? await chooseInterface(target) : 'window'
   if (!mode) return
   const native = Array.isArray(mode)
   if (!native) {
-    console.log('将启动并读取', pretty(target))
-    console.log(
-      desktop
-        ? '只选可信应用。启动可能联网、恢复数据或更改偏好。没有系统沙箱。请先退出应用。'
-        : '请使用可信、允许执行和查看的非敏感离线网页。打开时可能执行页面脚本。',
-    )
+    if (container) {
+      console.log('请核对要授权的本机镜像', linuxImage)
+      console.log('镜像内应用', pretty(target))
+      console.log('仅使用已安装的可信镜像。容器断网运行，不挂载宿主目录，不拉取镜像。')
+    } else console.log('将启动并读取', pretty(target))
+    if (linux) {
+      console.log('将在新的 Xvfb 虚拟显示和独立 D-Bus 会话中启动程序，不读取宿主桌面。')
+      if (!container)
+        console.log(
+          '仅使用可信程序和非敏感测试数据。临时目录不提供安全沙箱，程序仍可能访问文件或联网。',
+        )
+    } else if (mac)
+      console.log('只选可信应用。启动可能联网、恢复数据或更改偏好。没有系统沙箱。请先退出应用。')
+    else console.log('请使用可信、允许执行和查看的非敏感离线网页。打开时可能执行页面脚本。')
     if (page.length) console.log('允许访问的附页', pretty(page))
     if (asset.length) console.log('允许载入的资源', pretty(asset))
     if (menu.length) console.log('允许读取项目的菜单', pretty(menu))
@@ -146,6 +200,7 @@ async function run() {
       '--confirm-open',
       '--out',
       dir,
+      ...imageGrant,
       ...(desktop || headless ? [] : ['--visible']),
       ...page.map((path) => '--page=' + path),
       ...asset.map((path) => '--asset=' + path),
@@ -158,7 +213,7 @@ async function run() {
   if (!native) {
     const preview = report
     console.log('预览报告', join(dir, 'report.json'))
-    const scope = desktop ? await chooseControls(preview.identity) : []
+    const scope = desktop ? await chooseControls(preview.identity, linux) : []
     if (!scope) return
     if (!desktop) {
       console.log('可选的探索会在多个临时副本里填写、点击并发布验证过的工具。')
@@ -206,6 +261,7 @@ async function run() {
       '--pin',
       report.pin,
       '--confirm-open',
+      ...imageGrant,
       ...(report.edit ? ['--confirm-edit'] : []),
       ...(report.store ? ['--confirm-store'] : []),
       ...(page.length ? ['--max-steps', '24'] : []),

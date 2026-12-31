@@ -244,7 +244,7 @@ export async function openDesktop(
   expected?: Record<string, unknown>,
   scope?: string[],
 ): Promise<LiveApp> {
-  const bridge = await script()
+  const bridge = await script(!!source.linux)
   const bridgeDigest = hash(bridge)
   if (expected) check(expected.bridgeDigest === bridgeDigest, 'CHANGED')
   let host = await startApp(source, bridge)
@@ -312,6 +312,9 @@ export async function openDesktop(
     const identity = {
       bundle,
       bridgeDigest,
+      ...(source.linux
+        ? { backend: 'atspi', ...source.linux, ...(source.image ? { image: source.image } : {}) }
+        : {}),
       initial,
       approval,
       candidates,

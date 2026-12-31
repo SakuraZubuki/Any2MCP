@@ -81,6 +81,7 @@ try {
       .requiredOption('--out <folder>')
       .requiredOption('--endpoint <origin>')
       .option('--confirm-open')
+      .option('--linux-image <id>', '本次允许使用的完整本机 Linux 镜像 ID')
       .option('--confirm-edit')
       .option('--confirm-store')
       .option('--read-only')
@@ -107,6 +108,7 @@ try {
       '--out',
       options.out,
       ...(options.confirmOpen ? ['--confirm-open'] : []),
+      ...(options.linuxImage !== undefined ? ['--linux-image', options.linuxImage] : []),
       ...(options.confirmEdit ? ['--confirm-edit'] : []),
       ...(options.confirmStore ? ['--confirm-store'] : []),
       ...(options.readOnly ? ['--read-only'] : []),

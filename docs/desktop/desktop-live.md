@@ -1,8 +1,25 @@
-# 从 macOS 应用窗口生成 MCP Server
+# 从应用窗口生成 MCP Server
 
-把一个本地 `.app` 交给 `live-desktop`，它从新窗口的辅助功能树找出能操作的控件。客户端连接生成的服务后，AI 可以读取窗口、按键、填写、勾选、调节滑块，连续观察结果并自行选择下一步。同一套[生成器](../../src/live/desktop.ts)也能服务于从未给它写过适配器的软件。
+`live-desktop` 从新窗口的辅助功能树识别控件，生成可通过 stdio 连接的 MCP 服务。AI 可以读取窗口、选择已授权工具并根据回读继续操作。只使用可信应用和非敏感测试数据，窗口文字、控件值与参数都可能出现在模型输入和记录中。
 
-## 先选一个可以测试的应用
+## Linux 虚拟桌面
+
+在仓库根目录执行 `npm ci --ignore-scripts` 和 `npm run build`。以下示例在本机 Docker 中运行真实 GTK 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
+
+```sh
+docker build -t any2mcp-gtk:0.38 - < examples/desktop-live/Dockerfile
+IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.38)
+node dist/cli.js analyze /usr/bin/mousepad --linux-image "$IMG"
+npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
+```
+
+1. `analyze` 只检查系统登记与程序摘要。支持 `/usr/bin` 下直接安装、由系统所有的 ELF 应用。只接受能直接启动的[桌面入口](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)，不执行登记文件中的命令行。
+2. `connect` 输入 `OPEN` 打开新实例，查看只读预览。核对 `Document` 后输入它的编号，再用 `TRIAL` 同意实际试写。按提示回车只生成服务。导入输出的 `mcp.json` 后，客户端可使用 `desktop_set_document` 填写空白文档，再用 `desktop_read` 核对。断开后文档丢弃。
+3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
+
+[非交互命令](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。Linux 暂不支持菜单、现有窗口或保存文档。参见[验证方式](../validation.md#桌面软件)。
+
+## macOS 测试窗口
 
 使用已登录图形桌面的 Mac、已有辅助功能访问权限的终端、Swift 命令行工具、Node.js 20.19+ 和 npm。示例程序以 macOS 14 为最低部署目标。下列命令从仓库根目录运行，输出目录每次需换成新的。
 
@@ -49,7 +66,7 @@ npm run ask:local -- .any2mcp/ledger --pin "$pin" --confirm-open --confirm-edit 
 
 `session.json` 保留每次工具调用和回读，`desktop.json` 是任务结束时独立读取的窗口内容。桌面服务不需要截屏。工具的 `dispatched` 表示操作已经派发，`applied` 表示观察到了目标值或按键引起的可见变化。例如，按下乘号可能暂时没有可见变化。此时要检查后续读数，不能据此重复按键。操作中断后请先核对应用，程序无法撤销已经产生的影响。
 
-## 同名控件和应用菜单
+### 同名控件和应用菜单
 
 默认不读取菜单。`npm run connect -- /path/to/MyApp.app --menus` 只列出可用顶层菜单名。改用 `--menu Review` 才读取该分支，最多指定六个顶层菜单。菜单内容可能暴露文件名或用户数据，请只选择允许模型查看的分支。
 
@@ -62,7 +79,7 @@ npm run connect -- .any2mcp/review/ReviewDesk.app --menu Review
 
 使用 CLI 时，预览和生成应带同样的 `--menu`。生成时传 `--confirm-open --confirm-edit --approve-visible <identity.approval>`，再为每个选项传 `--allow-tool <候选名称>`。选择菜单项还需 `--confirm-trials`，只认窗口内容改变，不认菜单高亮。
 
-## 用真实软件和网页做一次跨应用任务
+### 用真实软件和网页做一次跨应用任务
 
 [科学计算器和报价应用](desktop-sources.md)来自两个独立项目。前者直接编译原版 Swift，后者使用内存偏好以避免保留报价。准备 Chrome 和[本机模型与 llama-server](live.md)，先按[共用网页样本说明](../web/explore-sources.md#准备共用网页样本)获取或复核 MDN 的 IndexedDB 笔记，再下载并审阅固定版本的桌面应用源码。首次获取需要网络。使用默认路径时按以下步骤操作。
 
@@ -88,7 +105,7 @@ npm run desktop:local -- --mode cross --visible --out .any2mcp/second \
 
 完成前面的面板构建后，`npm run desktop:local -- --mode all --visible --out .any2mcp/five` 依次执行五项验收。`cross` 连接两款应用，`scientific` 单独操作计算器，`price` 只允许报价应用的价格预设和销量滑块，`title` 和 `trip` 分别允许中文标题与英文账单测试面板的全部初始候选。运行结果见 `checks.json`。默认演示中只有报价和两个面板启用两轮试用。
 
-## 生成和失效规则
+### 生成和失效规则
 
 - 默认只读。`--allow-control` 只接受唯一标签。同名项可用带分组的预览逐项授权。完整名称仍重名、缺失或身份改变时停止操作。`--only` 可进一步过滤发布给模型的工具。未展开菜单时，`--approve-visible` 可代替逐个标签，传入审阅过的 `identity.approval`，授权预览里的整组初始候选。该值绑定应用路径与内容、桥接代码、应用标识、初始界面和控件清单。新出现的控件不会自动获得权限。
 - 默认根据系统声明的可写属性和按键动作生成工具。可选 `--confirm-trials` 会实际执行最多 16 个获准控件，按 `--allow-tool` 指定顺序或默认控件树顺序连续操作，在第二个新实例重复，再核对启动状态。只在可以反复试用且无外部影响的应用使用。任一轮证据不一致就停止。`identity.trials` 记录样本、前后状态摘要和新出现的标签，只发布有可见结果的动作。该选项不能和 `--only` 同用。试用证明这一组状态变化可重复，不能保证任意顺序、任意参数都有效。

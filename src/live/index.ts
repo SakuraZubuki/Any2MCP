@@ -23,6 +23,7 @@ import { getSource, readCode, hash, jsonFile, source, mounted, type Source } fro
 import type { LiveApp } from './types.js'
 
 export type Grant = {
+  linuxImage?: string
   confirmOpen?: boolean
   confirmEdit?: boolean
   confirmStore?: boolean
@@ -106,7 +107,13 @@ function describe(app: LiveApp) {
     inputSchema: z.toJSONSchema(z.strictObject(t.inputSchema), { io: 'input' }),
   }))
 }
-function transport(directory: string, pin: string, edit: boolean, storeId?: string) {
+function transport(
+  directory: string,
+  pin: string,
+  edit: boolean,
+  storeId?: string,
+  image?: string,
+) {
   return {
     command: process.execPath,
     args: [
@@ -117,6 +124,7 @@ function transport(directory: string, pin: string, edit: boolean, storeId?: stri
       pin,
       '--confirm-open',
       ...(edit ? ['--confirm-edit'] : []),
+      ...(image ? ['--linux-image', image] : []),
       ...(storeId ? ['--confirm-store'] : []),
       ...(storeId && !edit ? ['--read-only'] : []),
     ],
@@ -128,6 +136,8 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   const parsed = manifest.safeParse(await jsonFile(join(directory, 'live.json')))
   if (!parsed.success || seal(parsed.data) !== pin) throw new Error('LIVE_PIN')
   const m = parsed.data
+  if (m.source.type === 'desktop' && m.source.image !== grant.linuxImage)
+    throw Error('DESKTOP_IMAGE_GRANT')
   if (grant.readOnly && !m.storeId) throw new Error('LIVE_STORE_TARGET')
   authorize(grant, m.edit && !grant.readOnly)
   if (m.storeId && !grant.confirmStore) throw new Error('LIVE_CONFIRM_STORE')
@@ -156,6 +166,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (o.linuxImage !== undefined && family !== 'desktop') throw Error('DESKTOP_IMAGE')
   if (
     o.confirmStore &&
     (!o.confirmEdit ||
@@ -220,7 +231,7 @@ async function publishLive(family: string, dest: string, m: Manifest, o: Grant) 
         ['any2mcp_' +
         family +
         (m.explore || s.type === 'desktop' || s.type === 'native' ? '_' + pin.slice(0, 8) : '')]:
-          transport(dest, pin, m.edit, m.storeId),
+          transport(dest, pin, m.edit, m.storeId, s.type === 'desktop' ? s.image : undefined),
       },
     })
     if (m.storeId)
@@ -258,7 +269,7 @@ async function publishLive(family: string, dest: string, m: Manifest, o: Grant) 
 
 // A prior manifest is evidence only. Do not launch a path or transport read from it.
 // Accept previous engines for review, never for execution under a different engine version.
-const priorNative = manifest.safeExtend({ engine: z.enum(['0.35.0', '0.36.0', VERSION]) })
+const priorNative = manifest.safeExtend({ engine: z.enum(['0.35.0', '0.36.0', '0.37.0', VERSION]) })
 export async function reviewNative(
   directory: string,
   target: string,
@@ -351,7 +362,17 @@ export async function withLive<T>(
   const m = await loadLive(directory, pin, grant)
   const client = new Client({ name: 'any2mcp-live-client', version: VERSION })
   try {
-    await client.connect(new StdioClientTransport(transport(directory, pin, m.edit, m.storeId)))
+    await client.connect(
+      new StdioClientTransport(
+        transport(
+          directory,
+          pin,
+          m.edit,
+          m.storeId,
+          m.source.type === 'desktop' ? m.source.image : undefined,
+        ),
+      ),
+    )
     return await run(client, m)
   } finally {
     await client.close()

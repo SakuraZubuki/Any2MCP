@@ -1,6 +1,6 @@
 # Any2MCP 本地安装包
 
-Any2MCP 从用户授权的网页示范、接口文档和本机程序生成有明确权限范围的 MCP 工具。安装包是私有 CLI，包含编译后的运行时和 macOS 示例助手。npm 依赖、本机程序、浏览器和用户学习出的工具清单均需另行准备。源码仓库包含完整实验、测试和示例。
+Any2MCP 从用户授权的网页示范、接口文档和本机程序生成有明确权限范围的 MCP 工具。安装包是私有 CLI，包含编译后的运行时、macOS 和 Linux 界面桥。npm 依赖、本机程序、浏览器和用户学习出的工具清单均需另行准备。源码仓库包含完整实验、测试和示例。
 
 ## 构建和安装
 
@@ -49,6 +49,18 @@ npm install --ignore-scripts --no-audit --no-fund /path/to/any2mcp-version-diges
 把 `desk/mcp.json` 的条目加入 MCP 客户端，让 AI 调用 `desktop_read`，根据界面填写金额和晚数，再点击计算并回读结果。同一连接共用一个新应用实例，关闭时请求它退出。启动本身可能恢复数据、写入偏好或联网。临时目录不能隔离应用的系统权限。只在接受全部影响的测试环境使用。`--confirm-trials` 会重复实际操作两轮，只适用于可随时丢弃的测试数据和无外部影响的动作。
 
 同名控件请按预览的 `title` 区分，生成时传入 `--approve-visible` 加 `identity.approval` 和各自的 `--allow-tool 工具名`。默认不读取菜单。加 `--menus` 查看菜单名，改用 `--menu Review` 才会读取 Review 分支。生成时保留相同菜单范围，菜单项还必须逐项授权并启用 `--confirm-trials`。所选动作将按顺序执行两轮。这里只适合无外部影响的测试环境。
+
+## 从 Linux 窗口生成工具
+
+本机 Linux 使用普通用户、Xvfb、D-Bus、Python 3 和系统 AT-SPI2 绑定。只接入可信的、系统登记的 `/usr/bin` 程序。也可在 Mac 上使用本机 Docker 中已安装的可信 Linux 镜像。镜像构建见源码的 `examples/desktop-live/Dockerfile`。镜像模式下，以下每条命令都需追加 `--linux-image "$IMAGE"`，变量值为完整的本地镜像 ID。
+
+```sh
+CLI=./node_modules/.bin/any2mcp
+"$CLI" analyze /usr/bin/mousepad
+"$CLI" live-desktop /usr/bin/mousepad --confirm-open --out linux-view
+```
+
+审阅 `linux-view/report.json`。若只需操作空白文档，请在第二条命令中把输出目录换成 `linux-editor`，再追加 `--confirm-edit --confirm-trials --approve-visible 预览摘要 --allow-tool desktop_set_document`。预览摘要取自 `identity.approval`。会在新实例中执行两轮试验。仅支持临时会话，断开即丢弃文档。直接启动本机程序可能联网或接触文件。镜像模式禁止联网且不挂载宿主目录。
 
 ## 让 AI 操作一个真实软件窗口
 

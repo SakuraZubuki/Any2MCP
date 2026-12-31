@@ -34,6 +34,7 @@ node dist/cli.js analyze /Applications/LibreOffice.app \
 | 目标 | 入口与边界 |
 | --- | --- |
 | [原生应用接口](docs/desktop/desktop.md) | `analyze` 支持检查 macOS 应用包。已实测 LibreOfficeDev、VS Code 和 Qoder CN IDE。`review-native` 可在软件升级后复验。 |
+| [Linux 窗口](docs/desktop/desktop-live.md#linux-虚拟桌面) | 用虚拟桌面试用已安装的应用。可在 Mac 上通过本地 Docker 镜像接入。已实测两款编辑器和两款计算器，部分按键未通过验证。 |
 | [其他 macOS 窗口](docs/desktop/desktop-live.md) | `npm run connect -- /path/to/MyApp.app --window` 从可访问性树识别控件。需要图形会话、辅助功能权限和可供测试的窗口。 |
 | [持续操作 VS Code](docs/desktop/live-code.md) | `live-code` 编辑独立文档，可选区、替换和撤销。 |
 | [本机网页](docs/web/explore.md) | `npm run connect -- /path/to/index.html` 在 Chrome 中试用经授权的本地副本。 |
