@@ -101,6 +101,7 @@ function transport(directory: string, pin: string, edit: boolean, storeId?: stri
       '--confirm-open',
       ...(edit ? ['--confirm-edit'] : []),
       ...(image ? ['--linux-image', image] : []),
+      ...(s?.type === 'chain' && s.withImage ? ['--with-linux-image', s.withImage] : []),
       ...(s?.type === 'chain' ? ['--confirm-share'] : []),
       ...(storeId ? ['--confirm-store'] : []),
       ...(storeId && !edit ? ['--read-only'] : []),
@@ -307,6 +308,7 @@ const priorNative = manifest.safeExtend({
     '0.44.0',
     '0.45.0',
     '0.46.0',
+    '0.47.0',
     VERSION,
   ]),
 })
@@ -403,6 +405,7 @@ const priorEditor = manifest.safeExtend({
     '0.44.0',
     '0.45.0',
     '0.46.0',
+    '0.47.0',
     VERSION,
   ]),
 })

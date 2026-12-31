@@ -82,7 +82,12 @@ export function validateTaskExamples(lesson: DesktopTask) {
   return relation
 }
 
-function compile(controls: Controls, plan: Plan, relation: Relation | undefined) {
+function compile(
+  controls: Controls,
+  plan: Plan,
+  relation: Relation | undefined,
+  argumentPattern?: RegExp,
+) {
   const names = controls.map((c) => c.name)
   const digits = Object.keys(plan.digits).sort().join('')
   const inputSchema: Record<string, z.ZodString> = {}
@@ -102,6 +107,7 @@ function compile(controls: Controls, plan: Plan, relation: Relation | undefined)
       }
       if (control.kind === 'text') field = field.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
     }
+    if (argumentPattern) field = field.regex(argumentPattern)
     inputSchema[key] = limits.length
       ? field.describe('Decimal string within ' + [...new Set(limits)].join(' and '))
       : field
@@ -230,7 +236,7 @@ async function calibrate(
         b.finish,
       )
   const plan = trace?.plan ?? found!.winner.plan
-  const { inputSchema, prepare } = compile(controls, plan, relation)
+  const { inputSchema, prepare } = compile(controls, plan, relation, operation?.argumentPattern)
   // Only the single winning plan sees held-out inputs. A failed challenge
   // must never choose another plan or switch to weaker verification.
   const tests = [...lesson.training, ...lesson.heldOut].map(({ input, output }, i) => {

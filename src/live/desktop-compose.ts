@@ -4,7 +4,8 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { VERSION } from '../version.js'
 import { call } from '../client.js'
-import { chainDesktop, inputSha256 } from './desktop-chain.js'
+import { chainDesktop } from './desktop-chain.js'
+import { inputSha256, mergeFields, targetFields } from './desktop-params.js'
 import { readDesktopExample, type DesktopExample } from './desktop-example.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { openDesktop } from './desktop.js'
@@ -28,11 +29,19 @@ function plannedName(first: string, second: string) {
   const name = 'desktop_task_' + short(first) + '_then_' + short(second)
   return name.length <= 63 ? name : name.slice(0, 50) + '_' + hash(name).slice(0, 12)
 }
-function witness(e: DesktopExample) {
+function argumentsFor(e: DesktopExample, target: ChainSource['plan']['target']) {
+  if (!target) {
+    check(!e.target, 'COMPOSE_EXAMPLES')
+    return e.input
+  }
+  check(e.target?.field === target.field, 'COMPOSE_EXAMPLES')
+  return mergeFields(e.input, target, e.target.args)
+}
+function witness(e: DesktopExample, target: ChainSource['plan']['target']) {
   return {
     digest: e.digest,
     traceSha256: e.traceSha256,
-    inputSha256: inputSha256(e.input),
+    inputSha256: inputSha256(argumentsFor(e, target)),
     handoffSha256: hash(e.handoff),
     outputSha256: hash(e.output),
   }
@@ -54,7 +63,12 @@ async function dependencies(s: ChainSource) {
       demo.digest !== held.digest,
     'COMPOSE_EXAMPLES',
   )
-  async function select(ref: ChainSource['first'], name: string, mode: 'task' | 'text') {
+  async function select(
+    ref: ChainSource['first'],
+    name: string,
+    mode: 'task' | 'text',
+    image?: string,
+  ) {
     check((await realpath(ref.directory)) === ref.directory, 'COMPOSE_SOURCE')
     const m = await pinnedLive(ref.directory, ref.pin)
     const a = m.actions.filter((t) => t.mutates && t.name === name)
@@ -67,11 +81,36 @@ async function dependencies(s: ChainSource) {
         desktopMode(source) === mode,
       'COMPOSE_SOURCE',
     )
-    check(source.image === s.image, 'IMAGE_GRANT')
-    return { m, source, action: a[0]! }
+    check(source.image === image, 'IMAGE_GRANT')
+    const schema = a[0]!.inputSchema
+    const properties = schema.properties
+    check(
+      schema.type === 'object' &&
+        properties &&
+        typeof properties === 'object' &&
+        !Array.isArray(properties) &&
+        schema.additionalProperties === false &&
+        Array.isArray(schema.required) &&
+        same(Object.keys(properties).sort(), [...schema.required].sort()),
+      'COMPOSE_SOURCE',
+    )
+    return { m, source, schema, properties }
   }
-  const first = await select(s.first, plan.first, plan.mode)
-  const second = await select(s.second, plan.second, 'text')
+  const first = await select(s.first, plan.first, plan.mode, s.image)
+  const second = await select(
+    s.second,
+    plan.second,
+    plan.target ? 'task' : 'text',
+    s.withImage ?? s.image,
+  )
+  if (plan.target) {
+    const expected = targetFields(
+      Object.keys(first.properties),
+      Object.keys(second.properties),
+      plan.target.field,
+    )
+    check(same(expected, plan.target), 'COMPOSE_SOURCE')
+  }
   return { first, second }
 }
 function evidence(s: ChainSource) {
@@ -79,7 +118,11 @@ function evidence(s: ChainSource) {
     approval: hash(JSON.stringify({ engine: VERSION, source: s })),
     plan: s.plan,
     pins: [s.first.pin, s.second.pin],
-    binding: { from: 'first.text', to: 'second.value', verification: 'window+resource' },
+    binding: {
+      from: 'first.text',
+      to: 'second.' + (s.plan.target?.field ?? 'value'),
+      verification: 'window+resource',
+    },
     demo: s.demo,
     check: s.check,
   }
@@ -87,19 +130,29 @@ function evidence(s: ChainSource) {
 export async function prepareComposition(directory: string, o: ComposeOptions) {
   const [demo, held] = await Promise.all([readDesktopExample(o.demo), readDesktopExample(o.check)])
   const { first, second, mode } = demo
+  const target =
+    demo.target &&
+    targetFields(
+      Object.keys(demo.input),
+      [demo.target.field, ...Object.keys(demo.target.args)],
+      demo.target.field,
+    )
   const source = chainSource.parse({
     type: 'chain',
     image: o.linuxImage,
+    withImage: o.withLinuxImage,
     first: { directory: await realpath(directory), pin: o.pin },
     second: { directory: await realpath(o.with), pin: o.withPin },
-    plan: { name: plannedName(first, second), first, second, mode },
-    demo: witness(demo),
-    check: witness(held),
+    plan: { name: plannedName(first, second), first, second, mode, ...(target ? { target } : {}) },
+    demo: witness(demo, target),
+    check: witness(held, target),
   })
   const apps = await dependencies(source)
   const validator = new AjvJsonSchemaValidator()
-  const schema = apps.first.action.inputSchema
-  const validate = validator.getValidator(schema as Parameters<typeof validator.getValidator>[0])
+  const validate = (schema: typeof apps.first.schema) =>
+    validator.getValidator(schema as Parameters<typeof validator.getValidator>[0])
+  const left = validate(apps.first.schema)
+  const right = validate(apps.second.schema)
   for (const e of [demo, held]) {
     check(
       e.pin === o.pin &&
@@ -107,20 +160,30 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
         e.first === first &&
         e.second === second &&
         e.mode === mode &&
-        validate(e.input).valid,
+        left(e.input).valid &&
+        right({ ...e.target?.args, [target?.field ?? 'value']: e.handoff }).valid,
       'COMPOSE_EXAMPLES',
     )
   }
+  const properties = target
+    ? mergeFields(
+        apps.first.properties,
+        target,
+        Object.fromEntries(
+          Object.entries(apps.second.properties).filter(([k]) => k !== target.field),
+        ),
+      )
+    : apps.first.properties
   const preview = {
     ...evidence(source),
     applications: [apps.first.source.file, apps.second.source.file],
-    inputSchema: schema,
+    inputSchema: { ...apps.first.schema, properties, required: Object.keys(properties) },
   }
   // Run the sealed tool over stdio before exposing its directory. A forged
   // recording cannot establish an expected result simply by agreeing with itself.
   async function verify(client: Client) {
     for (const e of [demo, held]) {
-      const result = await call(client, source.plan.name, e.input)
+      const result = await call(client, source.plan.name, argumentsFor(e, target))
       const view = await call(client, 'desktop_read', {})
       const { applied, ...returned } = result
       const { contents } = await client.readResource({ uri: textResource })

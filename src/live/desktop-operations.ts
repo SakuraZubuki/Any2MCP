@@ -12,6 +12,7 @@ type Input = Record<string, string>
 export type Operation = {
   lesson: Discovery
   description: string
+  argumentPattern?: RegExp
   reference: (input: Input) => string | undefined
 }
 
@@ -29,6 +30,9 @@ const binary = [
   ],
 ] as const
 const channels = ['red', 'green', 'blue']
+// The MCP inputs are decimal strings. Encode the actual byte range so that
+// callers can reject invalid channels before dispatching a preceding task.
+const byte = /^(?:0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/
 function rgb(input: Input) {
   if (!channels.every((c) => /^(0|[1-9][0-9]{0,2})$/.test(input[c]!) && Number(input[c]) <= 255))
     return
@@ -110,6 +114,7 @@ export function operationTests(group: Group, candidates: Candidate[]): Operation
         },
         description:
           'Convert red, green and blue byte values (decimal strings 0 to 255) to a hexadecimal color.',
+        argumentPattern: byte,
         reference: rgb,
       },
     ]

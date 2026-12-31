@@ -7,8 +7,10 @@ import { textInput } from './desktop-text.js'
 import { textResource } from './desktop-text-search.js'
 import { desktopSelection, hash, taskOutput, type ChainSource } from './local.js'
 import type { LiveApp } from './types.js'
+import { inputSha256, mergeFields, splitFields, targetFields } from './desktop-params.js'
 
-type Plan = { name: string; first: string; second: string; mode: 'task' | 'text' }
+export { inputSha256 } from './desktop-params.js'
+type Plan = ChainSource['plan']
 type Pair = { first: LiveApp; second: LiveApp }
 const observation = z.object({
   title: z.string(),
@@ -109,15 +111,6 @@ async function dispose(pair: Pair) {
   )
 }
 
-export function inputSha256(input: Record<string, unknown>) {
-  return hash(
-    JSON.stringify(
-      Object.keys(input)
-        .sort()
-        .map((k) => [k, input[k]]),
-    ),
-  )
-}
 export async function chainDesktop(
   raw: Plan,
   connect: () => Promise<Pair>,
@@ -128,6 +121,7 @@ export async function chainDesktop(
     first: raw.first,
     second: raw.second,
     mode: raw.mode,
+    ...(raw.target ? { target: structuredClone(raw.target) } : {}),
   })
   check(
     identifier.safeParse(plan.name).success &&
@@ -141,7 +135,15 @@ export async function chainDesktop(
     try {
       check(apps.first !== apps.second, 'CHAIN_SCOPE')
       const first = bind(apps.first, plan.first, plan.mode)
-      const second = bind(apps.second, plan.second, 'text')
+      const second = bind(apps.second, plan.second, plan.target ? 'task' : 'text')
+      if (plan.target) {
+        const mapping = targetFields(
+          Object.keys(first.tool.inputSchema),
+          Object.keys(second.tool.inputSchema),
+          plan.target.field,
+        )
+        check(same(mapping, plan.target), 'CHAIN_FIELDS')
+      }
       return {
         first,
         second,
@@ -156,7 +158,15 @@ export async function chainDesktop(
 
   let active = open()
   const { first, second, contracts } = await active
-  const inputSchema = { ...first.tool.inputSchema }
+  const inputSchema = plan.target
+    ? mergeFields(
+        first.tool.inputSchema,
+        plan.target,
+        Object.fromEntries(
+          Object.entries(second.tool.inputSchema).filter(([key]) => key !== plan.target!.field),
+        ),
+      )
+    : { ...first.tool.inputSchema }
   const input = z.strictObject(inputSchema)
   let last:
     | {
@@ -223,17 +233,18 @@ export async function chainDesktop(
       check(!closing, 'SESSION')
       const inputHash = inputSha256(args)
       const expected = examples.find((e) => e.inputSha256 === inputHash)
-      const initial = await first.run(args)
+      const parts = splitFields(args, plan.target)
+      const initial = await first.run(parts.first)
       const handoffSha256 = hash(initial.text)
-      // Never send a different result to the editor for a previously reviewed input.
+      // Never send a different result to the receiving application for a previously reviewed input.
       check(!expected || expected.handoffSha256 === handoffSha256, 'COMPOSE_REPLAY')
-      const handoff = textInput.safeParse({ value: initial.text })
-      check(handoff.success, 'CHAIN_HANDOFF')
+      const handoff = { ...parts.other, [plan.target?.field ?? 'value']: initial.text }
+      check(z.strictObject(second.tool.inputSchema).safeParse(handoff).success, 'CHAIN_HANDOFF')
       // Each application may have been idle for the entire other operation.
       // Check the destination before writing and the producer before returning.
       await second.blank()
       check(!closing, 'SESSION')
-      const final = await second.run(handoff.data)
+      const final = await second.run(handoff)
       check((await first.verify()).stamp === initial.stamp, 'CHAIN_READBACK')
       check(!closing, 'SESSION')
       const proof = traceSha256(initial.output, final.output)
@@ -276,14 +287,21 @@ export async function chainDesktop(
         name: plan.name,
         description:
           first.tool.description +
-          ' Pass the verified result directly to the second editor. ' +
+          (plan.target
+            ? ' Pass the verified result to ' +
+              plan.target.field +
+              ' of the second task. Supply its other arguments as ' +
+              JSON.stringify(plan.target.parameters) +
+              '. '
+            : ' Pass the verified result directly to the second editor. ') +
           second.tool.description,
         mutates: true,
         inputSchema,
         run: async (args) => {
           const parsed = input.safeParse(args)
           check(
-            parsed.success && (plan.mode === 'task' || textInput.safeParse(parsed.data).success),
+            parsed.success &&
+              (plan.mode === 'task' || textInput.safeParse({ value: parsed.data.value }).success),
             'CHAIN_INPUT',
           )
           return run(parsed.data)

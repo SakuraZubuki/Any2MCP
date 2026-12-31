@@ -113,34 +113,38 @@ export async function connected<T>(
   }
   if (other === undefined && withPin === undefined) {
     if (o.pipeText !== undefined || o.pipeResult) throw Error('LIVE_PIPE_SCOPE')
+    const single = { ...grant, confirmShare, withLinuxImage: o.withLinuxImage }
     if (confirmShare) {
       // Sharing with no second selection only makes sense for a pinned two-app tool.
       if (
         confirmShare !== true ||
         !digest.safeParse(pin).success ||
-        (await loadLive(bundle, pin, { ...grant, confirmShare })).source.type !== 'chain'
+        (await loadLive(bundle, pin, single)).source.type !== 'chain'
       )
         throw Error('LIVE_CONFIRM_SHARE')
     }
-    return withLive(bundle, pin, { ...grant, confirmShare }, (client, m) =>
-      run(client, liveWindow(client, m)),
-    )
+    return withLive(bundle, pin, single, (client, m) => run(client, liveWindow(client, m)))
   }
   if (!other || !withPin || confirmShare !== true) throw new Error('LIVE_CONFIRM_SHARE')
   // Verify both revisions and both permission sets before opening any window.
   const left = await realpath(bundle)
   const right = await realpath(other)
   const a = await loadLive(left, pin, grant)
-  const b = await loadLive(right, withPin, grant)
+  const otherGrant = { ...grant, linuxImage: o.withLinuxImage ?? o.linuxImage }
+  const b = await loadLive(right, withPin, otherGrant)
   if (
-    (o.pipeText !== undefined &&
-      (desktopMode(a.source) !== 'text' || desktopMode(b.source) !== 'text')) ||
-    (o.pipeResult && (desktopMode(a.source) !== 'task' || desktopMode(b.source) !== 'text'))
+    o.withLinuxImage !== undefined &&
+    (a.source.type !== 'desktop' || b.source.type !== 'desktop')
+  )
+    throw Error('DESKTOP_IMAGE_GRANT')
+  if (
+    (o.pipeText !== undefined || o.pipeResult) &&
+    (desktopMode(a.source) !== (o.pipeResult ? 'task' : 'text') || !desktopMode(b.source))
   )
     throw Error('LIVE_PIPE_SCOPE')
   if (left === right || pin === withPin) throw new Error('LIVE_DUPLICATE_APPLICATION')
   return withLive(left, pin, grant, (first) =>
-    withLive(right, withPin, grant, async (second) =>
+    withLive(right, withPin, otherGrant, async (second) =>
       run(await combine(first, second, a, b), liveWindow(first, a), liveWindow(second, b)),
     ),
   )

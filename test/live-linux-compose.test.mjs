@@ -9,19 +9,25 @@ import { composeDesktop, createLive, withLive } from '../dist/live/index.js'
 import { hash } from '../dist/live/local.js'
 import { simulate } from './live-model-peer.mjs'
 
-const linuxImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
-const skip = process.env.ANY2MCP_ATSPI_TEST !== '1' || !linuxImage
-const open = { linuxImage, confirmOpen: true }
-const grant = { ...open, confirmEdit: true, confirmShare: true }
+const formsImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
+const calculatorImage = process.env.ANY2MCP_ATSPI_IMAGE
+const skip = process.env.ANY2MCP_ATSPI_TEST !== '1' || !formsImage
+const confirmations = { confirmOpen: true, confirmEdit: true, confirmShare: true }
 const uri = 'live://session/export/txt'
-const first = 'first_desktop_rgb_to_hex'
-const second = 'second_desktop_uppercase'
 const rgb = (red, green, blue) => ({ red, green, blue })
 
-async function service(root, app, kind, titles) {
+async function temporary(t) {
+  const root = await mkdtemp(join(tmpdir(), 'any2mcp-linux-compose-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+async function service(root, linuxImage, app, kind, titles) {
+  assert.match(linuxImage, /^sha256:[a-f0-9]{64}$/)
   const target = '/usr/bin/' + app
   const options = {
-    ...open,
+    linuxImage,
+    confirmOpen: true,
     discoverOperations: true,
     menu: kind === 'editor' ? ['Edit'] : undefined,
   }
@@ -52,6 +58,26 @@ async function service(root, app, kind, titles) {
   return { dir, pin: report.pin }
 }
 
+const colorService = (root) =>
+  service(root, formsImage, 'gcolor3', 'rgb', ['Red:', 'Green:', 'Blue:'])
+
+async function checkOutput(client, name, input, handoff, text) {
+  const result = await call(client, name, input)
+  assert.equal(result.applied, true)
+  for (const view of [result, await call(client, 'desktop_read', {})]) {
+    assert.equal(view.handoffSha256, hash(handoff))
+    assert.equal(view.verification, 'chain')
+    assert.match(view.traceSha256, /^[0-9a-f]{64}$/)
+    assert.equal(view.text, text)
+    assert.deepEqual(view.document, { uri, sha256: hash(text), bytes: Buffer.byteLength(text) })
+  }
+  const { contents } = await client.readResource({ uri })
+  assert.equal(contents.length, 1)
+  assert.equal(contents[0].uri, uri)
+  assert.equal(contents[0].mimeType, 'text/plain')
+  assert.equal(contents[0].blob, Buffer.from(text).toString('base64'))
+}
+
 async function changed(file, change, check) {
   const before = await readFile(file, 'utf8')
   const data = JSON.parse(before)
@@ -68,18 +94,24 @@ test(
   'AT-SPI2 composes a verified Gcolor3 to Pluma handoff into a standalone MCP operation',
   { skip, timeout: 600000 },
   async (t) => {
-    assert.match(linuxImage, /^sha256:[a-f0-9]{64}$/)
-    const root = await mkdtemp(join(tmpdir(), 'any2mcp-linux-compose-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
-    const color = await service(root, 'gcolor3', 'rgb', ['Red:', 'Green:', 'Blue:'])
-    const editor = await service(root, 'pluma', 'editor', [
+    const root = await temporary(t)
+    const first = 'first_desktop_rgb_to_hex'
+    const second = 'second_desktop_uppercase'
+    const grant = { ...confirmations, linuxImage: formsImage }
+    const color = await colorService(root)
+    const editor = await service(root, formsImage, 'pluma', 'editor', [
       'Document',
       'Edit › Select All',
       'Edit › Change Case › All Upper Case',
       'Edit › Change Case › All Lower Case',
       'Edit › Change Case › Invert Case',
     ])
-    const sources = { pin: color.pin, with: editor.dir, withPin: editor.pin, linuxImage }
+    const sources = {
+      pin: color.pin,
+      with: editor.dir,
+      withPin: editor.pin,
+      linuxImage: formsImage,
+    }
     const demo = join(root, 'demo'),
       check = join(root, 'check')
     const samples = [
@@ -219,27 +251,126 @@ test(
       for (const [input, hex] of [
         [rgb('16', '144', '230'), '#1090e6'],
         [rgb('221', '112', '68'), '#dd7044'],
-      ]) {
-        const result = await call(client, name, input)
-        assert.equal(result.applied, true)
-        const text = hex.toUpperCase()
-        for (const view of [result, await read()]) {
-          assert.equal(view.handoffSha256, hash(hex))
-          assert.equal(view.verification, 'chain')
-          assert.match(view.traceSha256, /^[0-9a-f]{64}$/)
-          assert.equal(view.text, text)
-          assert.deepEqual(view.document, {
-            uri,
-            sha256: hash(text),
-            bytes: Buffer.byteLength(text),
-          })
-        }
-        const { contents } = await client.readResource({ uri })
-        assert.equal(contents.length, 1)
-        assert.equal(contents[0].uri, uri)
-        assert.equal(contents[0].mimeType, 'text/plain')
-        assert.equal(contents[0].blob, Buffer.from(text).toString('base64'))
+      ])
+        await checkOutput(client, name, input, hex, hex.toUpperCase())
+    })
+  },
+)
+
+test(
+  'AT-SPI2 binds Galculator to only the red input of Gcolor3 in a second approved image',
+  { skip: skip || !calculatorImage || calculatorImage === formsImage, timeout: 720000 },
+  async (t) => {
+    const root = await temporary(t)
+    const images = { linuxImage: calculatorImage, withLinuxImage: formsImage }
+    const grant = { ...images, ...confirmations }
+    const calculator = await service(root, calculatorImage, 'galculator', 'keypad', [
+      ...'0123456789+-*/=',
+    ])
+    const color = await colorService(root)
+    const sources = { ...images, pin: calculator.pin, with: color.dir, withPin: color.pin }
+    const demo = join(root, 'demo'),
+      check = join(root, 'check')
+    const first = 'first_desktop_add',
+      second = 'second_desktop_rgb_to_hex'
+    const samples = [
+      [demo, { left: '28', right: '47' }, '75', '92', '203', '#4b5ccb'],
+      [check, { left: '44', right: '93' }, '137', '237', '51', '#89ed33'],
+    ]
+    await t.test('vary both operands and both independent color channels', async (recording) => {
+      const decisions = samples.map(([, input, , green, blue]) => ({
+        first,
+        second,
+        input,
+        secondInput: rgb('$result', green, blue),
+      }))
+      const { port, requests } = await simulate(recording, [], decisions, [])
+      for (const [out, input, red, green, blue, hex] of samples) {
+        const session = await operate(calculator.dir, {
+          ...sources,
+          ...confirmations,
+          out,
+          pipeResult: true,
+          maxSteps: '2',
+          model: 'test',
+          endpoint: 'http://127.0.0.1:' + port,
+          goal: `Add ${input.left} and ${input.right}. Use the result as red with green ${green} and blue ${blue} to get hex.`,
+        })
+        assert.equal(session.binding.target.field, 'red')
+        assert.equal(session.binding.handoffSha256, hash(red))
+        assert.deepEqual(
+          session.steps.map((s) => [s.tool, s.input]),
+          [
+            [first, input],
+            [second, rgb(red, green, blue)],
+          ],
+        )
+        assert.equal(session.answer, hex)
+        assert.equal(await readFile(join(out, 'desktop.txt'), 'utf8'), red)
+        assert.equal(await readFile(join(out, 'other-desktop.txt'), 'utf8'), hex)
       }
+      assert.equal(requests.length, 2)
+    })
+
+    const options = { ...sources, demo, check }
+    const preview = await composeDesktop(calculator.dir, options)
+    const { name } = preview.plan
+    assert.equal(preview.plan.first, 'desktop_add')
+    assert.equal(preview.plan.second, 'desktop_rgb_to_hex')
+    await assert.rejects(composeDesktop(calculator.dir, { ...options, withLinuxImage: undefined }))
+    await changed(
+      join(check, 'session.json'),
+      (s) => (s.binding.target.field = 'green'),
+      () => assert.rejects(composeDesktop(calculator.dir, options)),
+    )
+    const out = join(root, 'combined')
+    const report = await composeDesktop(calculator.dir, {
+      ...options,
+      ...confirmations,
+      approvePlan: preview.approval,
+      confirmTrials: true,
+      out,
+    })
+    for (const missing of [
+      { linuxImage: undefined },
+      { withLinuxImage: undefined },
+      { confirmShare: false },
+      { linuxImage: formsImage, withLinuxImage: calculatorImage },
+    ])
+      await assert.rejects(withLive(out, report.pin, { ...grant, ...missing }, async () => {}))
+
+    await withLive(out, report.pin, grant, async (client) => {
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((tool) => tool.name).sort(), ['desktop_read', name].sort())
+      const schema = tools.find((tool) => tool.name === name).inputSchema
+      const keys = ['left', 'right', 'then_blue', 'then_green']
+      assert.deepEqual(Object.keys(schema.properties).sort(), keys)
+      assert.deepEqual(schema.required.slice().sort(), keys)
+      assert.equal(schema.additionalProperties, false)
+      for (const key of keys) assert.equal(schema.properties[key].type, 'string')
+      const next = { left: '32', right: '77', then_green: '18', then_blue: '147' }
+      for (const override of [
+        { red: '10' },
+        { then_red: '10' },
+        { then_blue: 147 },
+        { then_blue: '256' },
+        { then_green: undefined },
+      ])
+        await assert.rejects(call(client, name, { ...next, ...override }))
+      assert.equal((await call(client, 'desktop_read', {})).text, '')
+      await checkOutput(client, name, next, '109', '#6d1293')
+      await checkOutput(
+        client,
+        name,
+        {
+          left: '121',
+          right: '102',
+          then_green: '164',
+          then_blue: '9',
+        },
+        '223',
+        '#dfa409',
+      )
     })
   },
 )

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readDesktopExample } from '../dist/live/desktop-example.js'
+import { inputSha256 } from '../dist/live/desktop-params.js'
 
 const hash = (s) => createHash('sha256').update(s).digest('hex')
 const failure = { message: 'DESKTOP_EXAMPLE' }
@@ -77,6 +78,17 @@ function sample(task = true) {
   }
 }
 
+function taskTarget(field, args, firstTask = true) {
+  const s = sample(firstTask)
+  const input = { ...args, [field]: s.final.text }
+  const b = capture('second', 'task_render', input, s.answer, 'result')
+  s.initial.second_desktop_read = b.initial
+  s.steps[1] = b.step
+  s.other = b.final
+  s.binding.target = { field, argsSha256: inputSha256(args) }
+  return s
+}
+
 async function directory(t) {
   const root = await mkdtemp(join(tmpdir(), 'any2mcp-example-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -138,6 +150,66 @@ test('an applied text operation may leave already normalized text unchanged', as
   s.binding.inputSha256 = hash(JSON.stringify(first.input))
   await save(dir, s)
   await assert.rejects(readDesktopExample(dir), failure)
+})
+
+test('a task target keeps its unbound arguments separate from the first input and commits the exact destination', async (t) => {
+  const dir = await directory(t)
+  async function read(field, args, firstTask = true) {
+    const s = taskTarget(field, args, firstTask)
+    await save(dir, s)
+    const example = await readDesktopExample(dir)
+    assert.equal(example.mode, firstTask ? 'task' : 'text')
+    assert.equal(example.second, 'desktop_task_render')
+    assert.deepEqual(example.input, s.steps[0].input)
+    assert.deepEqual(example.target, { field, args })
+    assert.equal(example.handoff, s.final.text)
+    return example
+  }
+  const only = await read('value', {})
+  assert.notEqual((await read('body', {})).digest, only.digest)
+  await read('body', { value: 'other', first: '北' }, false)
+  const a = await read('body', { first: 'east' })
+  const b = await read('body', { first: 'west' })
+  assert.equal(a.traceSha256, b.traceSha256)
+  assert.notEqual(a.digest, b.digest)
+  // Both calls have identical arguments. Only the declared handoff changes.
+  const left = await read('left', { right: a.handoff })
+  const right = await read('right', { left: a.handoff })
+  assert.equal(left.traceSha256, right.traceSha256)
+  assert.notEqual(left.digest, right.digest)
+  const changed = taskTarget('value', {})
+  changed.steps[1].output.states[1] = hash('new second operation state')
+  await save(dir, changed)
+  assert.notEqual((await readDesktopExample(dir)).traceSha256, only.traceSha256)
+})
+
+test('task bindings cannot substitute fields, omit evidence, inject placeholders or attach to editors', async (t) => {
+  const dir = await directory(t)
+  async function reject(s) {
+    await save(dir, s)
+    await assert.rejects(readDesktopExample(dir), failure)
+  }
+  const editor = sample()
+  editor.binding.target = { field: 'value', argsSha256: inputSha256({}) }
+  await reject(editor)
+  await reject(taskTarget('body', { value: '$result' }))
+  await reject(taskTarget('body', { one: '1', two: '2', three: '3' }))
+  for (const mutate of [
+    (s) => delete s.binding.target,
+    (s) => (s.binding.target.field = 'missing'),
+    (s) => (s.binding.target.field = 'value'),
+    (s) => (s.binding.target.argsSha256 = inputSha256(s.steps[1].input)),
+    (s) => (s.steps[1].input.body = 'café'),
+    (s) => (s.steps[1].input.value = 'different'),
+    (s) => delete s.steps[1].output.verification,
+    (s) => (s.steps[1].output.states = [hash('single')]),
+    (s) => (s.steps[1].output.changed = true),
+    (s) => (s.steps[1].output.document.sha256 = s.other.document.sha256 = hash('other')),
+  ]) {
+    const s = taskTarget('body', { value: 'café\n蓝' })
+    mutate(s)
+    await reject(s)
+  }
 })
 
 test('reject extra actions, unavailable tools, missing evidence, partial handoffs and inconsistent readbacks', async (t) => {

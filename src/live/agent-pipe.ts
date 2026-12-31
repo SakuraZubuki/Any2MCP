@@ -4,6 +4,7 @@ import { call } from '../client.js'
 import type { WorkflowPeer } from '../workflows/index.js'
 import { desktopState } from './agent.js'
 import { completion, record, type ObjectValue } from './agent-model.js'
+import { inputSha256 } from './desktop-params.js'
 import { textInput } from './desktop-text.js'
 import { hash, taskString } from './local.js'
 
@@ -12,6 +13,7 @@ type Options = {
   goal: string
   model: string
   port: number
+  targetTask?: boolean
   onEvent?: (event: unknown) => void
 } & ({ value: string; pipeResult?: false } | { pipeResult: true; value?: never })
 
@@ -26,6 +28,7 @@ export async function pipeEditors(
   const catalog = new Map(tools.map((t) => [t.name, t]))
   if (nextCursor !== undefined || catalog.size !== tools.length) throw Error('LIVE_PIPE_VIEW')
   const initial: Record<string, ObjectValue> = {}
+  const task = (which: Editor) => (which === 'first' ? options.pipeResult : options.targetTask)
   async function choices(which: Editor) {
     const prefix = which + '_desktop_'
     const view = await call(peer, prefix + 'read', {})
@@ -34,8 +37,7 @@ export async function pipeEditors(
       view.text !== '' ||
       view.document !== undefined ||
       !Array.isArray(view.controls) ||
-      view.controls[0]?.kind !==
-        (options.pipeResult && which === 'first' ? 'result' : 'multiline') ||
+      view.controls[0]?.kind !== (task(which) ? 'result' : 'multiline') ||
       view.controls[0]?.value !== ''
     )
       throw Error('LIVE_PIPE_VIEW')
@@ -60,13 +62,15 @@ export async function pipeEditors(
   })
   // A learned desktop task exposes a single required set of scalar
   // inputs, even when several operations share the same keypad.
-  let inputShape: ObjectValue | undefined
-  if (options.pipeResult) {
-    for (const action of first) {
+  function taskShape(actions: typeof first) {
+    let inputShape
+    for (const action of actions) {
       const schema = catalog.get(action.name)!.inputSchema
       const fields = Object.entries(schema?.properties ?? {})
       const keys = fields.map(([name]) => name).sort()
       if (
+        schema?.type !== 'object' ||
+        !record(schema.properties) ||
         !keys.length ||
         keys.length > 3 ||
         !fields.every(([, value]) => record(value) && value.type === 'string') ||
@@ -83,35 +87,49 @@ export async function pipeEditors(
       if (inputShape && !same(shape, inputShape)) throw Error('LIVE_PIPE_VIEW')
       inputShape = shape
     }
+    return inputShape!
   }
+  const inputShape = options.pipeResult ? taskShape(first) : undefined
+  const secondShape = options.targetTask ? taskShape(second) : undefined
+  const properties = {
+    first: field(first),
+    second: field(second),
+    ...(inputShape ? { input: inputShape } : {}),
+    ...(secondShape ? { secondInput: secondShape } : {}),
+  }
+  const prompt = secondShape
+    ? 'Choose one tool per application, in order. Return JSON with first, second, ' +
+      (inputShape
+        ? 'input and secondInput. Set input to the first task arguments as strings: ' +
+          inputShape.required.join(', ') +
+          '. '
+        : 'and secondInput. The client supplies the first editor text. ') +
+      'Set secondInput to an object with these exact keys: ' +
+      secondShape.required.join(', ') +
+      '. Use the literal string "$result" for exactly ONE field of secondInput. The client fills it with the first result. Do not calculate that result. Use strings from the goal for all other fields. Choose stop if unclear. Available tools: '
+    : options.pipeResult
+      ? 'Choose exactly one task from the first application and the single requested text transformation from the second. Provide the first task arguments as strings in input. The client passes the entire observed result directly to the second operation. Do not calculate it or provide editor text. Choose stop if either choice is unclear. Return first, second and input as JSON. Available tools: '
+      : 'Select exactly one operation for each editor in order. The client supplies the original text and passes the entire first result to the second. Choose stop if either operation is missing or unclear. Return only the two tool names as JSON. Available tools: '
   const plan = await completion(
     options.port,
     options.model,
     [
       {
         role: 'system',
-        content:
-          (options.pipeResult
-            ? 'Choose exactly one task from the first application and the single requested text transformation from the second. Provide the first task arguments as strings in input. The client passes the entire observed result directly to the second operation. Do not calculate it or provide editor text. Choose stop if either choice is unclear. Return first, second and input as JSON. Available tools: '
-            : 'Select exactly one operation for each editor in order. The client supplies the original text and passes the entire first result to the second. Choose stop if either operation is missing or unclear. Return only the two tool names as JSON. Available tools: ') +
-          JSON.stringify({ first, second }),
+        content: prompt + JSON.stringify({ first, second }),
       },
       { role: 'user', content: options.goal },
     ],
     {
       type: 'object',
-      properties: {
-        first: field(first),
-        second: field(second),
-        ...(inputShape ? { input: inputShape } : {}),
-      },
-      required: inputShape ? ['first', 'second', 'input'] : ['first', 'second'],
+      properties,
+      required: Object.keys(properties),
       additionalProperties: false,
     },
   )
   if (
     !record(plan) ||
-    Object.keys(plan).length !== (options.pipeResult ? 3 : 2) ||
+    !same(Object.keys(plan).sort(), Object.keys(properties).sort()) ||
     typeof plan.first !== 'string' ||
     typeof plan.second !== 'string' ||
     !first.some((a) => a.name === plan.first) ||
@@ -119,26 +137,42 @@ export async function pipeEditors(
   )
     throw Error('LIVE_PIPE_PLAN')
 
-  let args: ObjectValue
-  if (options.pipeResult) {
-    const schema = catalog.get(plan.first)!.inputSchema
+  // During planning only the bound field may bypass its domain. Check all
+  // other fields before either write, then recheck the complete bound input.
+  function validateTask(name: string, args: unknown, error: string, marker?: string) {
+    const schema = catalog.get(name)!.inputSchema
+    if (
+      !record(args) ||
+      !same(Object.keys(args).sort(), Object.keys(schema.properties!).sort()) ||
+      !Object.values(args).every((value) => taskString.safeParse(value).success)
+    )
+      throw Error(error)
     const validator = new AjvJsonSchemaValidator()
     const validate = validator.getValidator({
       ...schema,
+      ...(marker ? { properties: { ...schema.properties, [marker]: { const: '$result' } } } : {}),
       additionalProperties: false,
     } as Parameters<typeof validator.getValidator>[0])
-    if (
-      !record(plan.input) ||
-      !Object.values(plan.input).every((value) => taskString.safeParse(value).success) ||
-      !validate(plan.input).valid
-    )
-      throw Error('LIVE_PIPE_PLAN')
-    args = plan.input
-  } else args = { value: options.value }
+    if (!validate(args).valid) throw Error(error)
+    return args as Record<string, string>
+  }
+  const args = options.pipeResult
+    ? validateTask(plan.first, plan.input, 'LIVE_PIPE_PLAN')
+    : { value: options.value }
+  let target: { field: string; argsSha256: string } | undefined
+  let remaining: Record<string, string> = {}
+  if (secondShape) {
+    if (!record(plan.secondInput)) throw Error('LIVE_PIPE_PLAN')
+    const markers = Object.entries(plan.secondInput).filter(([, v]) => v === '$result')
+    if (markers.length !== 1) throw Error('LIVE_PIPE_PLAN')
+    const [field] = markers[0]!
+    const checked = validateTask(plan.second, plan.secondInput, 'LIVE_PIPE_PLAN', field)
+    remaining = Object.fromEntries(Object.entries(checked).filter(([key]) => key !== field))
+    target = { field, argsSha256: inputSha256(remaining) }
+  }
   const steps: { tool: string; input: ObjectValue; output: ObjectValue }[] = []
   async function apply(which: Editor, tool: string, input: ObjectValue) {
-    if ((which === 'second' || !options.pipeResult) && !textInput.safeParse(input).success)
-      throw Error('LIVE_PIPE_INPUT')
+    if (!task(which) && !textInput.safeParse(input).success) throw Error('LIVE_PIPE_INPUT')
     options.onEvent?.({ type: 'call', tool, input })
     const output = await call(peer, tool, input)
     const verified = await readBack(which)
@@ -157,7 +191,10 @@ export async function pipeEditors(
     return { ...verified, text: verified.text }
   }
   const final = await apply('first', plan.first, args)
-  const other = await apply('second', plan.second, { value: final.text })
+  const secondArgs = target
+    ? validateTask(plan.second, { ...remaining, [target.field]: final.text }, 'LIVE_PIPE_INPUT')
+    : { value: final.text }
+  const other = await apply('second', plan.second, secondArgs)
   return {
     initial,
     steps,
@@ -167,6 +204,7 @@ export async function pipeEditors(
     binding: {
       inputSha256: hash(options.pipeResult ? JSON.stringify(args) : options.value),
       handoffSha256: hash(final.text),
+      ...(target ? { target } : {}),
     },
   }
 }

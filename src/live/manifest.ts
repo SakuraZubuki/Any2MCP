@@ -8,6 +8,7 @@ import type { LiveApp } from './types.js'
 
 export type Grant = {
   linuxImage?: string
+  withLinuxImage?: string
   confirmOpen?: boolean
   confirmEdit?: boolean
   confirmStore?: boolean
@@ -70,6 +71,8 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   const m = await pinnedLive(directory, pin)
   if (m.source.type === 'chain' && grant.confirmShare !== true) throw Error('LIVE_CONFIRM_SHARE')
   if (desktop(m.source) && m.source.image !== grant.linuxImage) throw Error('DESKTOP_IMAGE_GRANT')
+  if ((m.source.type === 'chain' ? m.source.withImage : undefined) !== grant.withLinuxImage)
+    throw Error('DESKTOP_IMAGE_GRANT')
   if (grant.readOnly && !m.storeId) throw new Error('LIVE_STORE_TARGET')
   authorize(grant, m.edit && !grant.readOnly)
   if (m.storeId && !grant.confirmStore) throw new Error('LIVE_CONFIRM_STORE')

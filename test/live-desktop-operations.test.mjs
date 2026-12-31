@@ -198,6 +198,11 @@ test('color conversion independently checks bytes even if two fresh windows woul
   ]
   const app = await learnOperations(b, b.tests)
   const transform = app.tools[1]
+  for (const field of Object.values(transform.inputSchema)) {
+    for (let n = 0; n < 300; n++) assert.equal(field.safeParse(String(n)).success, n <= 255)
+    for (const value of ['-1', '1.5', '00', '099', ' 17', '256', '1700'])
+      assert.equal(field.safeParse(value).success, false)
+  }
   const args = { red: '35', green: '57', blue: '96' }
   assert.equal((await transform.run(args)).text, '#233960')
   const n = b.logs.length

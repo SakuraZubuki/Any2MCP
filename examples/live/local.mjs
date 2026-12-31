@@ -87,6 +87,7 @@ try {
       .option('--read-only')
       .option('--pipe-text <text>')
       .option('--pipe-result')
+      .option('--with-linux-image <id>')
       .option('--with <bundle>')
       .option('--with-pin <digest>')
       .option('--confirm-share')
@@ -116,6 +117,9 @@ try {
       ...(options.readOnly ? ['--read-only'] : []),
       ...(options.pipeText !== undefined ? ['--pipe-text', options.pipeText] : []),
       ...(options.pipeResult ? ['--pipe-result'] : []),
+      ...(options.withLinuxImage !== undefined
+        ? ['--with-linux-image', options.withLinuxImage]
+        : []),
       ...(options.with ? ['--with', options.with] : []),
       ...(options.withPin ? ['--with-pin', options.withPin] : []),
       ...(options.confirmShare ? ['--confirm-share'] : []),

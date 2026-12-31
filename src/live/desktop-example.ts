@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { digest } from '../generate/project.js'
 import { identifier } from '../primitives.js'
 import { parseJson } from '../strict-json.js'
+import { inputSha256 } from './desktop-params.js'
 import { hash, regular, taskOutput, taskString } from './local.js'
 
 export type DesktopExample = {
@@ -14,6 +15,7 @@ export type DesktopExample = {
   first: string
   second: string
   input: Record<string, string>
+  target?: { field: string; args: Record<string, string> }
   handoff: string
   output: string
   digest: string
@@ -71,7 +73,11 @@ const session = z.strictObject({
   final: result,
   other: result,
   answer: z.string(),
-  binding: z.strictObject({ inputSha256: digest, handoffSha256: digest }),
+  binding: z.strictObject({
+    inputSha256: digest,
+    handoffSha256: digest,
+    target: z.strictObject({ field: identifier, argsSha256: digest }).optional(),
+  }),
 })
 
 function check(ok: unknown): asserts ok {
@@ -103,7 +109,7 @@ function operation(
   const { applied, states, changed, verification, ...observed } = output
   check(same(observed, { ...final, controls }))
   if (task) {
-    check(prefix === 'first_' && verification && changed === undefined)
+    check(verification && changed === undefined)
     check(Object.keys(input).length >= 1 && Object.keys(input).length <= 3)
   } else {
     check(Object.keys(input).length === 1 && input.value !== undefined)
@@ -158,13 +164,33 @@ export async function readDesktopExample(dir: string): Promise<DesktopExample> {
     const input = a.input
     const handoff = final.text
     const output = other.text
-    check(b.input.value === handoff && s.answer === output)
+    check(s.answer === output)
     // pipeEditors commits the original argument order for tasks, raw text for editors.
     check(s.binding.inputSha256 === hash(mode === 'task' ? JSON.stringify(input) : input.value!))
     check(s.binding.handoffSha256 === hash(handoff))
+    let target: DesktopExample['target']
+    if (other.controls[0].kind === 'result') {
+      // Equal values in two fields cannot tell us which one received the result.
+      const binding = s.binding.target
+      check(binding && Object.hasOwn(b.input, binding.field))
+      const { [binding.field]: received, ...args } = b.input
+      check(received === handoff && !Object.values(args).includes('$result'))
+      check(inputSha256(args) === binding.argsSha256)
+      target = { field: binding.field, args }
+    } else check(!s.binding.target && b.input.value === handoff)
     await exported('desktop', final)
     await exported('other-desktop', other)
-    const data = { pin, withPin, mode, first, second, input, handoff, output }
+    const data = {
+      pin,
+      withPin,
+      mode,
+      first,
+      second,
+      input,
+      handoff,
+      output,
+      ...(target && { target }),
+    }
     const proof = traceSha256(a.output, b.output)
     return { ...data, traceSha256: proof, digest: hash(JSON.stringify({ data, proof })) }
   } catch {

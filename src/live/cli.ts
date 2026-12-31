@@ -177,8 +177,11 @@ export async function operate(bundle: string, o: RunOptions) {
       if (piping) {
         if (!second) throw Error('LIVE_PIPE_SCOPE')
         const source = o.pipeResult ? { pipeResult: true as const } : { value: o.pipeText! }
-        const response = await pipeEditors(peer, { ...options, port, ...source }, (which) =>
-          which === 'first' ? readBack(stage, first) : readBack(stage, second, first.kind),
+        const response = await pipeEditors(
+          peer,
+          { ...options, port, ...source, targetTask: second.taskResult },
+          (which) =>
+            which === 'first' ? readBack(stage, first) : readBack(stage, second, first.kind),
         )
         return { ...info, withPin: o.withPin, ...response }
       }
@@ -386,12 +389,15 @@ export function liveCommands(program: Command) {
       console.log(JSON.stringify(await createLive(family, target, o), null, 2))
     })
   }
+  const otherImageHelp =
+    'authorize the second desktop service when it uses a different installed Linux image'
   base('compose-desktop <bundle>')
+    .option('--with-linux-image <id>', otherImageHelp)
     .description(
       'Build one reusable MCP tool from two verified desktop handoffs. Preview without launching applications.',
     )
     .requiredOption('--pin <digest>')
-    .requiredOption('--with <bundle>', 'second service, a verified editor')
+    .requiredOption('--with <bundle>', 'second service, a verified task or editor')
     .requiredOption('--with-pin <digest>')
     .requiredOption('--demo <folder>', 'live-agent --pipe-result or --pipe-text output')
     .requiredOption(
@@ -407,6 +413,7 @@ export function liveCommands(program: Command) {
       console.log(JSON.stringify(await composeDesktop(bundle, o), null, 2))
     })
   base('live-serve <bundle>')
+    .option('--with-linux-image <id>', otherImageHelp)
     .option(
       '--confirm-share',
       'allow a composed service to pass the verified result between its two applications',
@@ -418,6 +425,7 @@ export function liveCommands(program: Command) {
     .requiredOption('--pin <digest>')
     .action(async (dir, o) => serveLive(dir, o.pin, o))
   base('live-agent <bundle>')
+    .option('--with-linux-image <id>', otherImageHelp)
     .option('--linux-image <id>', imageHelp)
     .description('Let a local language model discover and call live MCP tools for a goal.')
     .option('--read-only', 'connect to stored applications without editing tools')
@@ -429,11 +437,11 @@ export function liveCommands(program: Command) {
     .requiredOption('--out <folder>', 'new folder for the transcript and application result')
     .option(
       '--pipe-result',
-      'plan exactly one learned desktop task followed by one learned text operation. Bind the checked result directly to the editor',
+      'plan one learned desktop task and bind the checked result to an input of the second task or editor',
     )
     .option(
       '--pipe-text <text>',
-      'choose one operation per learned editor and pass the verified text verbatim',
+      'apply one learned editor operation and pass the checked text to a second editor or task',
     )
     .option('--with <bundle>', 'also connect a second live app in the same model conversation')
     .option('--with-pin <digest>', 'review pin of the second bundle')

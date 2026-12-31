@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { z } from 'zod'
 import { chainDesktop, inputSha256 } from '../dist/live/desktop-chain.js'
+import { targetFields, mergeFields, splitFields } from '../dist/live/desktop-params.js'
 import { hash, taskString } from '../dist/live/local.js'
 
 const task = {
@@ -113,6 +114,55 @@ const bothClosed = ({ first, second }) => {
   assert.equal(first.state.closes, 1)
   assert.equal(second.state.closes, 1)
 }
+
+test('a task can receive a verified field while keeping other arguments independent', async () => {
+  const target = targetFields(['count', 'label'], ['count', 'label'], 'label')
+  const connect = async () => ({
+    first: window(task.first, 'task', ({ count, label }) => label + count),
+    second: window(task.second, 'task', ({ count, label }) => label.repeat(Number(count))),
+  })
+  const pair = await connect()
+  const app = await chainDesktop({ ...task, target }, async () => pair)
+  const run = app.tools[1]
+  assert.deepEqual(Object.keys(run.inputSchema).sort(), ['count', 'label', 'then_count'])
+  const args = { count: '2', label: 'A', then_count: '3' }
+  for (const invalid of [sample, { ...args, then_label: 'inject' }, { ...args, then_count: '0' }])
+    await assert.rejects(run.run(invalid), /CHAIN_INPUT/)
+  assert.deepEqual(pair.first.state.calls, [])
+  assert.equal((await run.run(args)).text, 'A2A2A2')
+  assert.deepEqual(pair.first.state.calls, [{ count: '2', label: 'A' }])
+  assert.deepEqual(pair.second.state.calls, [{ count: '3', label: 'A2' }])
+  await app.close()
+  bothClosed(pair)
+  const oversized = await connect()
+  const bad = await chainDesktop({ ...task, target }, async () => oversized)
+  await assert.rejects(bad.tools[1].run({ ...args, label: 'A'.repeat(32) }), /CHAIN_HANDOFF/)
+  assert.deepEqual(oversized.second.state.calls, [])
+  bothClosed(oversized)
+  for (const parameters of [{}, { count: 'count' }, { count: 'then_count', label: 'then_label' }])
+    await assert.rejects(
+      chainDesktop({ ...task, target: { ...target, parameters } }, connect),
+      /CHAIN_FIELDS/,
+    )
+})
+
+test('argument aliases are deterministic and reversible with long or overlapping names', () => {
+  const long = 's'.repeat(63)
+  const first = { then_count: 'A', count: 'B', label: 'C' }
+  const other = { count: 'D', [long]: 'E' }
+  const target = targetFields(Object.keys(first), [long, 'count', 'label'], 'label')
+  assert.deepEqual(
+    target,
+    targetFields(Object.keys(first).reverse(), ['count', 'label', long], 'label'),
+  )
+  const merged = mergeFields(first, target, other)
+  assert.equal(Object.keys(merged).length, 5)
+  assert.ok(Object.keys(merged).every((k) => k.length <= 63))
+  assert.deepEqual(splitFields(merged, target), { first, other })
+  assert.throws(() => splitFields(first, target), /CHAIN_FIELDS/)
+  assert.throws(() => mergeFields(first, target, { ...other, label: 'override' }), /CHAIN_FIELDS/)
+  assert.throws(() => targetFields(['count'], ['label'], 'count'), /CHAIN_FIELDS/)
+})
 
 test('only the checked UTF-8 handoff reaches the editor, only its result leaves the chain', async () => {
   const { connect, pairs } = setup()

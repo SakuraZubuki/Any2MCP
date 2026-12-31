@@ -96,13 +96,15 @@ Bay 3'
 
 预期 `desktop.txt` 依次是 Sky、Moss、Bay 3 三行，`other-desktop.txt` 还要多一行 Bay 3。
 
-若要把计算器结果交给编辑器，把 `A` 和 `PIN_A` 换成[已验证的 Galculator 服务](#无需示范的操作发现)和对应指纹，换新输出目录。将上面的 `--pipe-text` 及其原文换成 `--pipe-result`，将目标改为“先用第一个软件计算 26 乘以 13，再把计算器返回的数字原样传入第二个编辑器，让它重复最后一行”。两个文件应分别为一行和两行 `338`。
+按第一个窗口选择模式。编辑器用 `--pipe-text '原文'`，桌面任务用 `--pipe-result`。在 `--goal` 写明两步操作。例如把 `A` 换成 Galculator 后，可以先算 `26 × 13`，再让 Mousepad 复制末行，得到两行 `338`。更换服务时同步更新指纹和输出目录。
 
-两种模式互斥。模型一次选定每个软件各一个操作，使用 `--pipe-result` 时还要提供首个任务的参数。客户端核对窗口、工具结果和导出文件后，直接把原文交给编辑器。交接内容不会发回模型。输入编辑器的文本限 1 至 512 个 UTF-16 码元。本地记录含明文，`session.json` 的 `binding` 保存输入和交接内容摘要。不指定模式时模型可自由选择步骤和传值，可能额外编辑。参见[复验命令](../validation.md#桌面软件)。
+第二步也可以是带参数的任务。例如把 `B` 换成 Gcolor3，指定“把 28 和 47 相加，结果作为红色分量，绿色取 92，蓝色取 203，转换成十六进制颜色”。用[两个镜像](../validation.md#桌面软件)时，录制、组合和手动启动服务都要加 `--linux-image "$IMG" --with-linux-image "$FORMS"`，顺序与应用一致。生成的 `mcp.json` 已包含这两项。
+
+模型一次选定两个操作和一个接收字段。客户端先校验其余参数，再将窗口、操作结果和导出文件一致的全文填入该字段。第二步输入不合规时停止。编辑器只接受 1 至 512 个 UTF-16 码元。交接原文不会发回模型，本地记录含明文。未指定模式时模型可以自由追加步骤。
 
 ### 把两次传值合成一个工具
 
-把上面的 Geany 和 Mousepad 示例再运行一次。保持工具不变，换成三行新文字，用 `--out .any2mcp/lines-check` 保存结果。两次输入、交接全文和最终结果都要不同。也可以用两次 `--pipe-result` 示范。检查两份 `session.json` 中的实际步骤和两个窗口的导出文件，确认允许重放这些样例。
+把上面的 Geany 和 Mousepad 示例再运行一次。保持两个操作和接收字段不变，换成三行新文字，用 `--out .any2mcp/lines-check` 保存结果。两次输入、交接全文和最终结果都要不同。也可以用两次 `--pipe-result` 示范。检查两份 `session.json` 中的实际步骤和两个窗口的导出文件，确认允许重放这些样例。
 
 ```sh
 compose_desktop_example() {
@@ -112,16 +114,18 @@ compose_desktop_example() {
 compose_desktop_example
 ```
 
-预览只读本地文件。核对两个程序、操作、输入字段和 `first.text` 到 `second.value` 的传值方式。把 `approval` 赋给 `PLAN`，再执行以下命令。发布前会用真实 MCP 客户端分别重放两组输入，核对中间状态、操作结果、独立回读和导出文本。
+预览只读本地文件。核对两个程序、操作、输入字段和 `binding` 中的传值方向。把 `approval` 赋给 `PLAN`，再执行以下命令。发布前会用真实 MCP 客户端分别重放两组输入，核对中间状态、操作结果、独立回读和导出文本。
 
 ```sh
 compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials \
   --out .any2mcp/line-service
 ```
 
-连接 `.any2mcp/line-service/mcp.json`。唯一的写工具沿用第一步的输入字段，例如传入 `{"value":"North\nStone\n湾 7"}`，应读到 Stone、North、湾 7、湾 7 四行。用 `desktop_read` 重查两侧，或在同一连接取回 `live://session/export/txt`。手动启动组合服务或使用 `live-agent` 时仍须加 `--confirm-share`。
+连接 `.any2mcp/line-service/mcp.json`。这个例子的写工具只需第一步的输入，例如传入 `{"value":"North\nStone\n湾 7"}`，应读到 Stone、North、湾 7、湾 7 四行。用 `desktop_read` 重查两侧，或在同一连接取回 `live://session/export/txt`。手动启动组合服务或使用 `live-agent` 时仍须加 `--confirm-share`。
 
-保留两个原服务目录和相同的引擎版本。组合服务保存操作和证据摘要，不复制示范原文，也不需要模型或原会话目录。两个镜像服务须使用同一镜像。仅支持两个经验证的操作，第二个必须是编辑器变换。源服务变化时需要重新生成。详见[集成测试](../../test/live-linux-compose.test.mjs)。
+对于 Galculator 和 Gcolor3，核对 `first.text` 传给 `second.red`。调用 `desktop_task_add_then_rgb_to_hex` 时传入 `{"left":"32","right":"77","then_green":"18","then_blue":"147"}`，预期得到 `#6d1293`。客户端将计算器显示的 `109` 填入红色分量，调用方不能覆盖。其余字段通常加 `then_` 前缀，重名或超长时以预览的 `plan.target.parameters` 为准。
+
+只支持两个经验证的操作和一次全文传值。保留两个原服务目录和相同版本的引擎。组合服务保存操作和证据摘要，运行时无需模型或原会话目录。源服务变化后需要重新生成。
 
 ### 复验新版编辑器
 

@@ -195,6 +195,7 @@ const witness = z.strictObject({
 export const chainSource = z.strictObject({
   type: z.literal('chain'),
   image: linuxImage.optional(),
+  withImage: linuxImage.optional(),
   first: dependency,
   second: dependency,
   plan: z.strictObject({
@@ -202,6 +203,12 @@ export const chainSource = z.strictObject({
     mode: z.enum(['text', 'task']),
     first: identifier,
     second: identifier,
+    target: z
+      .strictObject({
+        field: identifier,
+        parameters: z.record(identifier, identifier).refine((p) => Object.keys(p).length <= 2),
+      })
+      .optional(),
   }),
   demo: witness,
   check: witness,

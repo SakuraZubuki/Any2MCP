@@ -375,8 +375,22 @@ const multiply = {
   second: 'second_desktop_duplicate_last_line',
   input: { left: '26', right: '13' },
 }
-async function resultPipe(t, { plan = multiply, text = '338', schema = {}, observed = {} } = {}) {
-  const tool = (name, required) => ({
+const firstText = 'first_desktop_trim'
+const secondTask = 'second_desktop_stamp'
+async function resultPipe(
+  t,
+  {
+    plan = multiply,
+    text = '338',
+    schema = {},
+    observed = {},
+    sourceText,
+    target,
+    extraTarget,
+    targetKind = 'result',
+  } = {},
+) {
+  const tool = (name, required, overrides = {}) => ({
     name,
     description: name,
     annotations: { readOnlyHint: false },
@@ -385,42 +399,52 @@ async function resultPipe(t, { plan = multiply, text = '338', schema = {}, obser
       properties: Object.fromEntries(required.map((key) => [key, { type: 'string' }])),
       required,
       additionalProperties: false,
-      ...(name === multiply.first ? schema : {}),
+      ...overrides,
     },
   })
   const result = (text) => ({ applied: true, text, document: { sha256: hash(text) } })
-  const output = { first: result(text), second: result(text + '\n' + text) }
+  const output = { first: result(text), second: result(target ? 'Stamped' : text + '\n' + text) }
+  const source =
+    sourceText === undefined
+      ? tool(multiply.first, ['left', 'right'], schema)
+      : tool(firstText, ['value'])
+  const targets = target ? [tool(secondTask, [], target)] : [tool(multiply.second, ['value'])]
+  if (extraTarget) targets.push(tool('second_desktop_alternate', [], extraTarget))
   const sim = await simulate(
     t,
     [
       {
-        title: 'Calculator',
+        title: 'First',
         text: '',
         controls: [
-          { kind: 'result', label: 'Display', value: '' },
-          { kind: 'operation', label: 'Multiply', tool: multiply.first },
+          sourceText === undefined ? { kind: 'result', label: 'Display', value: '' } : field,
+          { kind: 'operation', label: source.name, tool: source.name },
         ],
       },
       {
-        title: 'Editor',
+        title: 'Second',
         text: '',
-        controls: [field, { kind: 'operation', label: 'Duplicate', tool: multiply.second }],
+        controls: [
+          target ? { kind: targetKind, label: 'Display', value: '' } : field,
+          ...targets.map(({ name }) => ({ kind: 'operation', label: name, tool: name })),
+        ],
       },
       output.first,
       output.second,
     ],
     [plan],
-    [tool(multiply.first, ['left', 'right']), tool(multiply.second, ['value'])],
+    [source, ...targets],
   )
   const reads = []
   const run = () =>
     pipeEditors(
       sim.peer,
       {
-        goal: 'Multiply 26 by 13 and duplicate the result line',
+        goal: target ? 'Stamp the first result' : 'Multiply 26 by 13 and duplicate the result line',
         model: 'test',
         port: sim.port,
-        pipeResult: true,
+        ...(sourceText === undefined ? { pipeResult: true } : { value: sourceText }),
+        targetTask: !!target,
       },
       async (which) => {
         reads.push([which, sim.calls.length])
@@ -505,6 +529,148 @@ test('result handoff stops on stale readback or a result outside the editor inpu
   const large = await resultPipe(t, { text: '🟩'.repeat(257) })
   await assert.rejects(large.run(), /LIVE_PIPE_INPUT/)
   assert.equal(large.calls.length, 3)
+})
+
+const stamp = {
+  required: ['text', 'scale', 'label'],
+  properties: {
+    text: { type: 'string', pattern: '^[0-9]{1,3}$' },
+    scale: { type: 'string', pattern: '^[1-9]$' },
+    label: { type: 'string', maxLength: 4 },
+  },
+}
+const stamped = {
+  ...multiply,
+  second: secondTask,
+  secondInput: { scale: '3', text: '$result', label: '蓝' },
+}
+test('a task can bind one result field without revealing the observed value to the planner', async (t) => {
+  const sim = await resultPipe(t, { target: stamp, extraTarget: stamp, plan: stamped })
+  const session = await sim.run()
+  assert.equal(sim.requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(sim.requests), /338|Stamped/)
+  const schema = sim.requests[0].response_format.json_schema.schema
+  assert.deepEqual(schema.required, ['first', 'second', 'input', 'secondInput'])
+  assert.deepEqual(schema.properties.secondInput.required, ['label', 'scale', 'text'])
+  assert.equal(schema.properties.secondInput.additionalProperties, false)
+  assert.deepEqual(sim.reads, [
+    ['first', 3],
+    ['second', 4],
+  ])
+  assert.deepEqual(sim.calls.slice(2), [
+    { tool: multiply.first, input: multiply.input },
+    { tool: secondTask, input: { scale: '3', text: '338', label: '蓝' } },
+  ])
+  assert.deepEqual(session.binding, {
+    inputSha256: hash(JSON.stringify(multiply.input)),
+    handoffSha256: hash('338'),
+    target: {
+      field: 'text',
+      argsSha256: hash(
+        JSON.stringify([
+          ['label', '蓝'],
+          ['scale', '3'],
+        ]),
+      ),
+    },
+  })
+  assert.equal(session.answer, 'Stamped')
+})
+
+test('an editor result binds verbatim to a sole task field or to the second of two fields', async (t) => {
+  const sourceText = '   北岸 🟩\t27   '
+  const text = sourceText.trim()
+  for (const extra of [{}, { batch: 'Q7' }]) {
+    const required = [...Object.keys(extra), 'caption']
+    const plan = {
+      first: firstText,
+      second: secondTask,
+      secondInput: { ...extra, caption: '$result' },
+    }
+    const properties = Object.fromEntries(required.map((k) => [k, { type: 'string' }]))
+    const sim = await resultPipe(t, { sourceText, text, target: { properties, required }, plan })
+    const session = await sim.run()
+    assert.equal(sim.requests.length, 1)
+    assert.doesNotMatch(JSON.stringify(sim.requests), /北岸|🟩/)
+    assert.deepEqual(sim.requests[0].response_format.json_schema.schema.required, [
+      'first',
+      'second',
+      'secondInput',
+    ])
+    assert.deepEqual(sim.calls.slice(2), [
+      { tool: firstText, input: { value: sourceText } },
+      { tool: secondTask, input: { ...extra, caption: text } },
+    ])
+    assert.deepEqual(session.binding, {
+      inputSha256: hash(sourceText),
+      handoffSha256: hash(text),
+      target: { field: 'caption', argsSha256: hash(JSON.stringify(Object.entries(extra))) },
+    })
+  }
+})
+
+test('invalid markers, unknown parameters and invalid unbound domains stop before the first write', async (t) => {
+  const { secondInput: args } = stamped
+  for (const secondInput of [
+    undefined,
+    null,
+    ['$result'],
+    { ...args, text: '338' },
+    { ...args, text: '$result+' },
+    { ...args, scale: '$result' },
+    { ...args, unexpected: 'another' },
+    { scale: '3', text: '$result' },
+    { ...args, scale: 3 },
+    { ...args, scale: '03' },
+    { ...args, label: '12345' },
+    { ...args, label: '' },
+  ]) {
+    const sim = await resultPipe(t, { target: stamp, plan: { ...stamped, secondInput } })
+    await assert.rejects(sim.run(), /LIVE_PIPE_PLAN/)
+    assert.equal(sim.calls.length, 2)
+    assert.deepEqual(sim.reads, [])
+  }
+  const old = await resultPipe(t, { plan: { ...multiply, secondInput: args } })
+  await assert.rejects(old.run(), /LIVE_PIPE_PLAN/)
+  assert.equal(old.calls.length, 2)
+})
+
+test('the receiving task must offer a common required string shape and a result view', async (t) => {
+  for (const change of [
+    { targetKind: 'multiline' },
+    { target: { properties: {}, required: [] } },
+    { target: { ...stamp, required: ['scale', 'text'] } },
+    { target: { ...stamp, properties: { ...stamp.properties, label: { type: 'number' } } } },
+    {
+      target: {
+        properties: { ...stamp.properties, x: { type: 'string' } },
+        required: [...stamp.required, 'x'],
+      },
+    },
+    { extraTarget: { properties: { label: { type: 'string' } }, required: ['label'] } },
+  ]) {
+    const sim = await resultPipe(t, { target: stamp, plan: stamped, ...change })
+    await assert.rejects(sim.run(), /LIVE_PIPE_VIEW/)
+    assert.equal(sim.requests.length, 0)
+    assert.equal(sim.calls.length, 2)
+  }
+})
+
+test('an invalid or stale observed value stops after the first write and before the task', async (t) => {
+  const unbounded = { ...stamp, properties: { ...stamp.properties, text: { type: 'string' } } }
+  for (const change of [
+    { text: '1200' },
+    { text: '1A' },
+    { text: '🟩'.repeat(257), target: unbounded },
+    { text: '', target: unbounded },
+    { observed: { first: { text: '337' } } },
+  ]) {
+    const sim = await resultPipe(t, { target: stamp, plan: stamped, ...change })
+    await assert.rejects(sim.run(), change.observed ? /LIVE_READBACK/ : /LIVE_PIPE_INPUT/)
+    assert.equal(sim.calls.length, 3)
+    assert.deepEqual(sim.reads, [['first', 3]])
+    assert.equal(sim.requests.length, 1)
+  }
 })
 
 test('explicit handoff checks both grants and both steps before opening a service', async () => {
