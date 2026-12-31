@@ -6,17 +6,7 @@
 
 在仓库根目录安装依赖后执行 `npm run dataset-examples`。也可先运行 `npm run build`，再运行 `node examples/dataset-examples/demo.mjs`。
 
-[演示程序](../../examples/dataset-examples/demo.mjs)把同一份[中文报价表](../../examples/dataset-examples/catalog.csv)按不同列顺序写成六种格式。每个文件都使用以下[三组示例](../../examples/dataset-examples/samples.json)，与[网页查表示例](../web/table-examples.md)相同。
-
-```json
-[
-  { "input": { "key": "A10" }, "output": { "price": "42", "zone": "West" } },
-  { "input": { "key": "B20" }, "output": { "price": "63", "zone": "North" } },
-  { "input": { "key": "C30" }, "output": { "price": "35", "zone": "South" } }
-]
-```
-
-前两组确定唯一映射，最后一组独立复验。表中列号从 1 开始，输出顺序由第一组的字段顺序确定。
+[演示程序](../../examples/dataset-examples/demo.mjs)把同一份[中文报价表](../../examples/dataset-examples/catalog.csv)按不同列顺序写成六种格式。六种格式共用[三组示例](../../examples/dataset-examples/samples.json)，内容见[网页查表](../web/table-examples.md#比较两条新记录)。前两组确定唯一映射，最后一组独立复验。表中列号从 1 开始，输出顺序由第一组的字段顺序确定。
 
 | 格式 | `key` 货号 | `price` 单价 | `zone` 仓区 |
 | --- | --- | --- | --- |
@@ -81,3 +71,39 @@ node dist/cli.js call quote '{"key":"E50"}' --tools "$tools" \
 | `DATASET_NOT_APPROVED`、`DATASET_CHANGED` | 授权文件、格式和快照版本 |
 
 构建后运行 `node --test test/dataset-examples.test.mjs` 检查示例推断、实际授权、数据变化以及旧版指纹兼容性。
+
+## 跨文件查找
+
+每个候选步骤用一列的键查出同一行的另一列。[专项测试](../../test/dataset-relations.test.mjs)使用以下三份合成文件。位置从 1 计数，和示例中的 `keyColumn` 与 `selected` 一致。
+
+| 读取的文件 | 键列 → 结果列 | 输入 | 传给下一步或最终返回的值 |
+| --- | --- | --- | --- |
+| [展品 CSV](../../examples/dataset/works.csv) | 1 → 3 | `001` | `H-10` |
+| [展厅 TSV](../../examples/dataset/halls.tsv) | 1 → 2 | `H-10` | `东馆` |
+| [票价 JSON](../../examples/dataset/visits.json) | 1 → 3 | `东馆` | `12` |
+
+上表演示内部查找步骤如何串联。完整路线发现还需要单独提供训练和复验示例。构造关系时，候选键、数据行和中间值留在进程内存中。用户通过已生成且授权的 MCP 工具读取选定字段。键迭代器和候选查询函数都不向 MCP 客户端开放。
+
+### 授权和快照
+
+内部函数 `datasetRelations(file, digest)` 接收上层从 `--allow-dataset` 授权中解析出的本地路径与内容摘要。调用方负责确认文件和格式已获授权。函数重新读取一次快照，核对 SHA-256 摘要，再从同一份字节解码。缺少或格式错误的摘要报 `DATASET_NOT_APPROVED`，内容摘要不符报 `DATASET_CHANGED`。
+
+沿用 [CSV、TSV 和 JSON](dataset.md)、[单表 XLSX](xlsx.md)、[单表 ODS](ods.md) 和 [SQLite 快照](sqlite.md) 的读取器。原有的常规文件、尺寸、结构、敏感表头和格式限制继续生效。只批准已人工审阅的非敏感文件。
+
+每次发现基于一个固定快照。此后文件发生变化，现有内存索引仍代表初始快照。重新发现需要重新核对来源。正式工具调用会再次打开授权文件，校验摘要及表格结构，避免使用已变更的内容。
+
+### 如何保留竞争解释
+
+- 和示例学习一样，逐列检查全部记录。合规的键必须非空、全列唯一、长度不超过 256 个 UTF-16 码元，没有首尾空白、控制字符或格式控制符。键按 Unicode NFC 规范化，保留前导零并区分大小写。表头名不会让某个合规键获得优先权。
+- 每个合规键列都能指向其他每一列。键列自身不作为该步骤的结果。部分记录上相同甚至整列相同的输出各自保留，键列也遵守同样规则。例如两个可用键列配合两个等值结果列会形成四种解释。缺少唯一键时，该文件产生零条候选关系。
+- 每次 `keys()` 返回一个新的规范化键迭代器。`read(key)` 精确查找当前快照，返回原单元格字符串，保留空白。空字符串是合法结果，缺少记录或键不合规时返回 `undefined`。公开的列位置不足以证明业务关系，仍需训练示例唯一匹配并通过独立复验。
+- 每个键列只建一次索引，所有结果列共享对应索引，索引引用原始行。每份文件最多 2,048 行、64 列，最多产生 64 × 63 = 4,032 个有方向的列对。每个列对序列化后只含 `position.key` 与 `position.column`，不复制整张数据表。
+
+### 运行专项测试
+
+```sh
+npm run build
+node --test test/dataset-relations.test.mjs
+```
+
+测试会核对六种格式与现有示例学习器的列号和查询结果，另检查跨文件传递、非 ASCII 键、空单元格、重复列、权限失效和最大尺寸表格。缺少支持 SQLite 反序列化的 Python 环境时，SQLite 测试会明确跳过。

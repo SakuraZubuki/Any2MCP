@@ -16,17 +16,7 @@ node dist/cli.js call available_units '{"inventory":"65","held":"12"}' --allow-w
 
 [WABT](https://github.com/WebAssembly/wabt) 仅用于把演示和测试的 WAT 编译为二进制。已有符合下述条件的 `.wasm` 文件时，可直接学习。模块应来自可信来源，并经使用者审阅。`--confirm-wasm` 只允许学习时测试候选。调用或启动服务时要单独提供 `--allow-wasm`。该授权以整个模块的内容为单位，可用 `--only` 限定工具名。
 
-[示范文件](../../examples/wasm/examples.json)使用以下格式。
-
-```json
-{
-  "training": [
-    { "input": { "inventory": "20", "held": "6" }, "expected": "14" },
-    { "input": { "inventory": "127", "held": "83" }, "expected": "44" }
-  ],
-  "heldOut": [{ "input": { "inventory": "74", "held": "15" }, "expected": "59" }]
-}
-```
+[库存示范文件](../../examples/wasm/examples.json)和 [AppKit 示例](../desktop/native.md#接入另一个测试界面)共用一组数据。`training` 的两条记录用于区分候选函数及参数顺序，`heldOut` 单独检验结果。
 
 该模块包含三个二元函数和一个一元函数。两个字段各可排在第一位，因此有六个候选。训练数据选中 `available(inventory, held)`，留出的输入得到 `59`。调用时使用库存 65、已预留 12，MCP 返回 `{"result":"53"}`。
 

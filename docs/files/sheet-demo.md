@@ -2,11 +2,11 @@
 
 输入 `{"exam":"EX-35"}`，只读 MCP 工具 `exam_plan` 返回 `{"rooms":"8","spare":"17","proctors":"18"}`。这场考试有 199 名考生，每间教室有 27 个座位。需要 8 间教室，空余 17 个座位。每室安排两名监考员，另加两名巡视员，共 18 人。
 
-[示例](../../examples/sheet/demo.mjs)把一份考试登记 CSV 和两种布局、两套公式的 XLSX 模板串联起来。考试记录、工作簿和预期答案均为合成数据，示例只计算人数，不会分配具体人员、预订教室或修改实际排班表。
+[默认示例](../../examples/sheet/demo.mjs)从 CSV 查询考试登记信息。[网页登记表](#网页登记表)改从本机网页查询，并换用两份列顺序不同的工作簿。两版共用业务示范和验收答案。全部数据均为合成数据，示例只计算人数，不会分配人员、预订教室或修改排班表。
 
 ## 本机复现
 
-需要项目依赖和本机可用的 [LibreOffice Calc](calc.md)。计算会多次启动无头进程。请在仓库根目录指定一个还不存在的新目录。
+两版都需要 Node.js 20.19+、npm 和 macOS 上可用的 `sandbox-exec` 与 [LibreOffice Calc](calc.md)。计算会多次启动无头进程。请在仓库根目录运行，输出目录须尚未创建。
 
 ```sh
 npm ci --ignore-scripts
@@ -48,7 +48,7 @@ node "$repo/examples/sheet/demo.mjs" --installed --out ./exam-installed
 
 [项目](../../examples/sheet/project.json)列出三个候选工具。每个来源的 `from` 限定可用输入，减少无关的表格复算。项目允许两种数字列都传到考场表，也允许考场表的两个结果都进入监考表。项目没有指定哪个数字字段要传给哪个参数。
 
-从[登记表](../../examples/sheet/exams.csv)查到的第一个值是考生数，第二个是每室容量。`generate` 用两场考试的最终答案推断传递关系，并用第三场独立验收。可在 `generated.json` 检查执行顺序和参数。
+从[登记表](../../examples/sheet/exams.csv)查到的第一个值是考生数，第二个是每室容量。两版都用 `generate` 根据 EX-31 和 EX-32 的最终答案推断传递关系，用 EX-33 独立验收。可在 `generated.json` 检查执行顺序和参数。CSV 版的结果如下。
 
 | 工具       | 推断出的输入                                                 |
 | ---------- | ------------------------------------------------------------ |
@@ -58,7 +58,7 @@ node "$repo/examples/sheet/demo.mjs" --installed --out ./exam-installed
 
 ## 第三步，验证发布配置与文件变化
 
-将输出目录中的 `bundle/mcp.json` 导入本机 stdio 客户端，保留目录及运行环境。它只公开 `exam_plan`，权限仅含指定 CSV、两份原模板和对应工具。实际调用以下三组新输入，脚本会将结果写入 `checks.json`。
+两版都通过真实 stdio MCP 客户端调用唯一公开的 `exam_plan`，将三场新考试的验收结果写入各自的 `checks.json`。保留输出目录和运行环境，即可将 `bundle/mcp.json` 导入本机客户端。CSV 版只授权指定 CSV、两份原模板和对应工具。网页版还需按下文重启登记页。
 
 | 考试号 | 考生数 | 每室座位 | 考场数 | 空座数 | 监考和巡视总人数 |
 | ------ | -----: | -------: | -----: | -----: | ---------------: |
@@ -66,9 +66,9 @@ node "$repo/examples/sheet/demo.mjs" --installed --out ./exam-installed
 | EX-35  |    199 |       27 |      8 |     17 |               18 |
 | EX-36  |    290 |       28 |     11 |     18 |               24 |
 
-监考模板的四条原始数据分别为 1、5、9、12 间考场。脚本临时把巡视阈值由 `>3` 改为 `>2`，两份文件的 16 个公式缓存值逐一比对后完全一致，但 EX-34 会从 7 人变成 8 人。已连接的服务必须拒绝调用。脚本在 `finally` 中恢复原文件，再用新的 stdio 进程核对 EX-36，并检查 `refresh.json` 的状态为 `healthy`。
+两版都会把巡视阈值从 `>3` 临时改成 `>2`。EX-34 正好需要 3 间考场，按新规则会从 7 人变成 8 人。已连接的服务必须拒绝调用。脚本恢复原文件后，用新的 stdio 进程核对 EX-36。CSV 版的监考模板只含 1、5、9、12 间考场的记录，改动前后 16 个公式缓存值完全一致。该版还会检查 `refresh.json` 的状态为 `healthy`。
 
-单独试用考场表时必须同时指定文件和已学习的工具名。示例也检查缺少任一授权、文件错配、输入含多余前导零、未知考试号、多余字段和直接调用内部工具都会失败。
+单独试用考场表时必须同时指定文件和已学习的工具名。CSV 版还会检查缺少任一授权、文件错配、输入含多余前导零、未知考试号、多余字段和直接调用内部工具都会失败。
 
 ```sh
 d=.any2mcp/exam-test
@@ -79,3 +79,39 @@ node dist/cli.js call seating '{"capacity":"20","students":"108"}' \
 ```
 
 最后一条命令应返回 `{"rooms":"6","spare":"12"}`。
+
+## 网页登记表
+
+[网页示例](../../examples/sheet/web.mjs)可单独运行。除上述本机环境外，还需 Chrome 和装有 openpyxl、XlsxWriter 的 Python 3。脚本不会安装这些软件。先在仓库根目录安装项目依赖并构建，已完成的步骤可跳过。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+python3 -c 'import openpyxl, xlsxwriter'
+node examples/sheet/web.mjs --out .any2mcp/web-exams
+```
+
+验证独立安装包时，保留仓库依赖，在已安装 `node_modules/any2mcp` 的测试目录中运行。
+
+```sh
+repo=/absolute/path/to/Any2MCP
+node "$repo/examples/sheet/web.mjs" --installed --out ./web-exams
+```
+
+脚本在 `127.0.0.1` 启动[静态登记页](../../examples/sheet/web-exams.html)。`learn-table` 用[三组查询](../../examples/sheet/web-table.json)中的前两组训练，第三组独立验收。它按第三列考试号查找，只返回第四列已报名人数和第二列单室座位。校区、候补人数和楼栋表都不传出。
+
+[Python 脚本](../../examples/sheet/web-office.py)只生成合成工作簿。复用原示范时须重新学习列映射，Calc 仍在隔离的临时表中复算。
+
+- openpyxl 生成的 `rooms.xlsx` 没有缓存答案。A 列考生数取 `exams.registered`，B 列容量取 `exams.seats`，顺序与 CSV 版相反。C、D 列仍是考场数和空座数。
+- XlsxWriter 生成的 `staff.xlsx` 接收 `seating.rooms`。现行监考总人数从 E 列移至 D 列。
+
+发布配置只授权登记页来源、两份指定工作簿和对应工具，不授予 Python 或 CSV 访问权限。缺少网页授权时不能读取页面。除上述验收外，脚本还会单独把表头“已报名”改成“待审核”，确认服务拒绝返回排班结果，再恢复原表头。
+
+验收结束后登记页会关闭。复用配置前，先从 `launch.json` 取回原端口，在仓库根目录重启页面。以下命令使用源码版的输出目录。
+
+```sh
+port=$(node -p "require('./.any2mcp/web-exams/launch.json').port")
+node examples/sheet/web-app.mjs "$port"
+```
+
+保持服务运行，将 `.any2mcp/web-exams/bundle/mcp.json` 加载到本机 stdio 客户端，调用 `exam_plan`。结束后按 Ctrl+C 停止页面服务。

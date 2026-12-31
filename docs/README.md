@@ -19,9 +19,9 @@
 - 更换来源　[复用同一份示范](workflows/adapt.md) · [三种文件](workflows/adapt-desk.md) · [本机网页](workflows/adapt-web.md) · [排练室报价](workflows/adapt-demo.md)
 - 教学入口　[中文工作台](workflows/teacher-ui.md) · [录制真实调用](workflows/teacher.md) · [通过 MCP 教学](workflows/studio.md) · [输入与答案示范](workflows/lesson.md)
 - 工作流　[手动编排](workflows/workflows.md) · [按目标推荐](workflows/suggest.md) · [文本操作合成](workflows/synthesis.md) · [跨工具推断](workflows/generate.md) · [合并查询](workflows/branches.md)
-- 自动发现　[线性查找](workflows/discover.md) · [多输入和分支](workflows/graph-discovery.md) · [候选工具目录](workflows/discover-pool.md) · [用新输入消歧](workflows/challenge.md)
-- 协作范围　[限制参数来源](workflows/generate-bindings.md) · [跨软件传值策略](workflows/flow-policy.md) · [多智能体分工](workflows/teams.md) · [多任务共用工具](workflows/portfolio.md)
-- 实例　[跨软件比价](workflows/quotes.md) · [票价差异消歧](workflows/observe-graph.md) · [货单运费](workflows/warehouse.md) · [周转箱调度](workflows/dispatch-graph.md) · [展牌参数核验](workflows/scoped-graph.md)
+- 自动发现　[线性查找](workflows/discover.md) · [多输入和分支](workflows/graph-discovery.md) · [用新输入消歧](workflows/challenge.md)
+- 协作范围　[限制参数来源](workflows/generate-bindings.md) · [跨软件传值与展牌实验](workflows/flow-policy.md) · [多智能体分工](workflows/teams.md) · [多任务共用工具](workflows/portfolio.md)
+- 实例　[跨软件比价](workflows/quotes.md) · [票价差异消歧](workflows/observe-graph.md) · [货单运费](workflows/warehouse.md) · [周转箱调度](workflows/dispatch-graph.md)
 
 ## 接入程序和已有 MCP 服务
 
@@ -33,9 +33,9 @@
 
 ## 处理办公文件与图片
 
-- LibreOffice　[文本与表格](files/office.md) · [Calc 固定运算](files/calc.md) · [学习 XLSX 公式](files/sheet.md) · [模板教学窗口](files/sheet-desk.md) · [静态读取公式](files/sheet-read.md)
-- 模板应用　[考务排班](files/sheet-demo.md) · [网页登记到排班](files/sheet-web.md) · [工具库试算](files/sheet-library.md)
-- 文件查表　[支持的格式](files/dataset.md) · [用示例选列](files/dataset-examples.md) · [查找可连接的列](files/dataset-relations.md)
+- LibreOffice　[文本与表格](files/office.md) · [Calc 固定运算](files/calc.md) · [学习 XLSX 公式](files/sheet.md) · [模板教学窗口](files/sheet-desk.md)
+- 模板应用　[CSV 和网页考务排班](files/sheet-demo.md) · [工具库试算](files/sheet-library.md)
+- 文件查表　[支持的格式](files/dataset.md) · [用示例选列与跨文件查找](files/dataset-examples.md)
 - 单表查询　[XLSX](files/xlsx.md) · [ODS](files/ods.md) · [SQLite 快照](files/sqlite.md)
 - PNG 图片　[从示范学习](files/raster.md) · [尺寸教学窗口](files/image-desk.md) · [数字标签查档](files/raster-demo.md) · [本机读取器](files/raster-engine.md)
 

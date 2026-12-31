@@ -2,7 +2,7 @@
 
 `discover` 接收获准的候选来源和端到端示范。假如业务人员知道订单号、库位、余量和装车口，可以直接给这四项。系统尝试找出该往哪里查、读取哪些字段、哪些结果需要一起计算。一个已学会的 MCP 操作也可以作为候选。
 
-v0.20 增加了[字段传递规则和分支观察](flow-policy.md)。`preview-discovery` 可在试算前审阅来源，`--flow-policy` 可替代对所有候选传值的概括授权。遇到多个解释时，`observationQuestion` 可指出最值得补充的两条训练记录。[剧场改签](observe-graph.md)和[美术馆展牌](scoped-graph.md)分别演示这两种用法。
+[字段传递规则和分支观察](flow-policy.md)可以缩小试算范围。`preview-discovery` 可在试算前审阅来源，`--flow-policy` 可替代对所有候选传值的概括授权。遇到多个解释时，`observationQuestion` 可指出最值得补充的两条训练记录。[剧场改签](observe-graph.md)和[美术馆展牌](flow-policy.md#美术馆实测)分别演示这两种用法。
 
 ## 三种用法
 
@@ -39,7 +39,7 @@ node dist/cli.js discover examples/branches/compare.json \
 - `version` 固定为 `1`。`name` 决定公开工具名。`input`、`link_1` 到 `link_4` 等内部名称不可用。
 - `examples` 共 4 至 12 行。每行由 `input` 和 `output` 两个对象构成。字段名保持一致，每行 1 至 4 个输入和 1 至 8 个输出，值都是字符串。输入元组按 NFC 去重，各字段在训练区都需有变化。输入元组不同允许某个分支重复查同一个键。
 - 示例中有多个输入或多个输出时自动选用图搜索。单输入单输出默认使用[线性发现](discover.md)，设置 `"topology":"graph"` 可切换。图搜索不接受 `via` 顺序标记。
-- `sources` 列出 1 至 16 个来源声明，具体类型和权限见[来源说明](discover.md)。`dataset` 未指定 `snapshot` 时覆盖所有逐一批准的快照。静态表和 OpenAPI 列表只接受获准的本机 HTTP 来源。目录工具使用 `{"kind":"catalog","name":"difference"}` 这样的声明，并逐项授权 `--only`，同时批准所需的程序、操作或文件。详见[多参数目录](discover-pool.md)。
+- `sources` 列出 1 至 16 个来源声明，具体类型和权限见[来源说明](discover.md)。`dataset` 未指定 `snapshot` 时覆盖所有逐一批准的快照。静态表和 OpenAPI 列表只接受获准的本机 HTTP 来源。目录工具使用 `{"kind":"catalog","name":"difference"}` 这样的声明，并逐项授权 `--only`，同时批准所需的程序、操作或文件。详见[多参数目录](#多参数目录)。
 - 必须使用 `--confirm-samples` 确认用示范做真实试算。`--flow-policy 文件` 只允许列出的传递，`--confirm-handoffs` 单独使用时允许所有获批来源之间传递候选值。数据可能交给最终未入选的操作。只使用非敏感样本和可信的只读程序。自动发现不接受写操作。
 - `maxSteps` 默认 4，取值 1 至 4。`maxUsesPerTool` 控制一张图内同一目录工具最多可以调用几次，默认 1，最大 4。重复使用时报告用 `call1`、`call2` 等标识调用。查询同一数据表时可以有不同的键和列组合。`maxCalls` 仅约束发现过程中的目录调用，含消歧和来源检查，默认 128，最大 512。重新学习、工作流推断和部署验收另行计数。
 
@@ -59,3 +59,29 @@ node dist/cli.js discover examples/branches/compare.json \
 4. 最后一行留给部署验收。失败时不会另选方案。通过后才发布 `mcp.json`、业务清单与 `report.json`，运行时权限限于被选中的来源。
 
 报告中的 `discovery.graph.steps` 记录来源声明序号（从 1 起计）、参数连接、需要的字段及适用的身份信息。`graph.outputs` 指向答案。`edges` 是候选读取或运算的数量，`selectionCalls` 为选解时实际调用目录工具的次数，`calls` 含后续来源复验或消歧，`mergedOrders` 记录合并的等价顺序。报告不附带示范向量。`--keep-examples` 会另存含原始值及派生查询示范的 `evidence/project.json`，可供 [refresh](../maintenance/refresh.md) 使用，须留在受控本机目录。
+
+## 多参数目录
+
+[withPool](../../src/discover/sources.ts) 为一次路线搜索开启受限的本机 MCP stdio 会话。它向回调提供两组候选。
+
+- `edges` 只包含已批准的数据文件、本机表格和 OpenAPI 数组关系。
+- `tools` 包含明确选定的目录工具。每个工具保留所有输入和输出，`id` 为来源在请求中的位置，从 1 开始。举例来说，来源依次是查书工具、票务文件、书名格式化工具时，两个工具的编号是 1 和 3，文件的每条关系编号都是 2。
+
+旧的 `withEdges` 仍要求目录工具恰有一个必填输入，并按输出列给出关系。多参数目录支持 1 至 4 个必填字符串输入和 1 至 8 个必填字符串输出。可选字段、其他标量、嵌套对象和数组均不参与搜索。
+
+初次列出工具时检查工具名、只读标记、提供方和清单指纹。每次实际调用前及回调成功结束后重新核对完整目录。分页、工具变动、执行错误或返回值不符合声明时，搜索失败。程序不会据此认定另一条路线胜出。
+
+`accepts(args)` 在本机检查字段、字符串长度、枚举和提供方已有的取值约束。例如 WebAssembly 的整数参数必须符合有符号 32 位整数的十进制表示。通过校验仍可能遇到业务错误，如查找的书号不存在。直接调用 `run(args)` 也会复核参数。
+
+### 调用预算与复现
+
+一次搜索中的目录工具共用 `maxCalls`。一次实际 MCP 工具调用占一个名额，返回多列也只计一次。参数按声明顺序形成缓存键，调换对象属性的书写顺序仍复用结果。交换两个字段的值会产生新的组合。缓存按工具隔离，仅留在本次会话内，调用者获得结果副本。验证目录和内存查表不计入工具调用数。
+
+在项目根目录运行以下专项测试。
+
+```sh
+npm run build
+node --test --test-concurrency=1 test/discover-pool.test.mjs test/discover.test.mjs
+```
+
+[专项用例](../../test/discover-pool.test.mjs) 通过真实 MCP 调用 [WebAssembly 库存运算](../../examples/wasm/stock.wat)和[本机图书馆服务](../../examples/rpc/service.mjs)。后者从一次查书结果得到书名和馆号，再把书名和样式传给格式化工具。模拟目录另行覆盖并发预算、四输入八输出边界和结构漂移。

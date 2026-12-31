@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const directory = join(root, 'docs')
@@ -13,6 +14,7 @@ const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scr
 const linked = []
 const commands = new Set()
 const examples = new Set()
+const samples = []
 let checked = 0
 
 function localFile(path, context) {
@@ -30,6 +32,19 @@ for (const file of [
 ]) {
   const raw = readFileSync(file, 'utf8')
   const context = relative(root, file)
+  // A complete JSON example should be usable as written. Flag copies for
+  // review even if formatting differs, but allow intentional standalone examples.
+  for (const [, code] of raw.matchAll(/^```json[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {
+    let sample
+    try {
+      sample = JSON.parse(code)
+    } catch (error) {
+      throw new Error(context + ' contains an invalid JSON example', { cause: error })
+    }
+    const copy = samples.find((s) => s.context !== context && isDeepStrictEqual(s.sample, sample))
+    if (copy) console.warn('Repeated JSON example in ' + copy.context + ' and ' + context)
+    samples.push({ sample, context })
+  }
   const text = raw.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '')
   assert.doesNotMatch(text, /^```/m, context + ' contains an unmatched code fence')
   for (const [, name] of raw.matchAll(/\bnpm run ([a-zA-Z0-9:_-]+)/g)) {
@@ -67,6 +82,8 @@ assert.deepEqual(linked.sort(), files, 'List each guide in docs/README.md once')
 console.log(
   checked +
     ' local links, ' +
+    samples.length +
+    ' JSON examples, ' +
     commands.size +
     ' npm commands and ' +
     examples.size +
