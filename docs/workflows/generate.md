@@ -14,11 +14,7 @@
 
 如果原始来源和先后关系都尚未整理，已有几条业务输入和答案，可先试 [`discover`](discover.md)。它直接在已批准的来源间寻找连接。[多字段任务](graph-discovery.md)可以推断两个工具如何汇合，或一次读取如何提供多个参数。这里的 `generate --discover` 用于已有能力目录。
 
-若掌握各软件的先后关系和交接值，用 [`learn`](lesson.md) 从同一组示范自动派生各阶段样例。若各步示范另有来源，项目的 `sources` 也接受下列写法。每项都要有 `name`、`kind`、`examples`，可以附加 `from` 约束可读取的上游字段。
-
-- `dataset` 搭配[文件查询样例](../files/dataset-examples.md)。`snapshot` 可指定已用 `--allow-dataset` 批准的内容摘要。
-- `filter`、`vim`、`editor` 各用字符串的 `input` 和 `output`。`filter` 可用 `profile` 选择已授予的配置摘要。两个编辑器接受 `maxSteps` 为 1 或 2。命令行分别授权 `--allow-filter`、`--allow-vim` 或 `--allow-editor`。
-- `spec-examples` 使用 `origin`、`document`、`candidates` 和[列表查询示例](../api/spec-examples.md)，需批准来源和每个操作，并传 `--confirm-read`。普通项目的 `spec` 仍按文档编译。`learn` 的路线语法用 `spec` 表示示范选取，编译后对应 `spec-examples`。
+若掌握各软件的先后关系和交接值，用 [`learn`](lesson.md) 从同一组示范自动派生各阶段样例。若各步已有独立示范，按[任务文件](#任务文件)中的来源表填写 `sources`。
 
 ## 不指定工具名时怎样搜索
 
@@ -111,14 +107,22 @@ input.reserved ────────────────────► d
 
 显式列表模式下，`sources` 接受 1 至 8 个候选。各项都要给出 `kind` 与 `name`，可选择 `from` 限制该项接收的数据字段。示例 `"from":["input.reserved","lookup.quantity"]` 允许使用这两列，仍须推断各自对应哪个参数。空数组只允许无参数或已声明枚举常量。省略时，搜索可以尝试所有输入及中间字段。样例和中间结果必须能安全地发给每个获准候选。
 
-| kind | 附加字段 | 启动时确认 |
+`filter`、`editor` 和 `vim` 的 `examples` 中，每组 `input` 和 `output` 都是完整的文本字符串。
+
+| kind | 附加字段 | 运行 `generate` 时的授权 |
 | --- | --- | --- |
-| `catalog` | 从 `--tools` 清单目录按名称选择任一受支持的只读操作，包括已经学习的桌面编辑器、表格、命令行及接口工具 | 按提供方传入独立的 `--allow-*`，即使只是用于搜索也需要授权 |
+| `catalog` | 无。按 `name` 从 `--tools` 目录选取已有只读操作 | 按提供方传入 `--allow-*`，仅用于搜索也要授权 |
+| `dataset` | [文件查询示范](../files/dataset-examples.md) `examples`。批准多个文件时用 `snapshot` 指定内容摘要 | `--allow-dataset 文件` |
+| `filter` | [文本示范](../tools/filter.md) `examples`。批准多个配置时用 `profile` 指定配置摘要 | `--allow-filter 配置文件` |
+| `editor` | [VS Code 文本示范](../desktop/editor.md) `examples`，可设 `maxSteps` 为 1 或 2 | `--allow-editor` |
+| `vim` | [Vim 文本示范](../desktop/vim.md) `examples`，可设 `maxSteps` 为 1 或 2 | `--allow-vim` |
+| `python` | 源码摘要 `snapshot`、候选函数名列表 `candidates`、[函数示范](../tools/python.md) `examples` | `--allow-python 模块`、`--allow-function 工具名`，每个候选加 `--allow-python-candidate 工具名.函数名` |
 | `table` | `url` 与 `examples` 形式的[静态网页查询示范](../web/table-examples.md)。从三组以上示范推断表和输出字段 | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `json` | `url` 与内嵌的 [JSON 查询示例对象](../api/json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `wizard` | `url` 与 `examples`，含 2 至 6 组训练和 1 至 3 组[多步页面复验示例](../web/wizard.md) | 精确的 `--allow-origin` 和 `--confirm-wizard` |
 | `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](../web/widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |
 | `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](../api/spec.md)，名称须匹配编译结果。按键读取列表时显式给出 [`lookupKey`](../api/spec.md#数组按键查询) | 精确的 `--allow-origin` |
+| `spec-examples` | `origin`、`document`、`candidates` 和[列表查询示范](../api/spec-examples.md) `examples`。`learn` 路线中的 `spec` 编译为此类型 | `--allow-origin`、`--confirm-read`，每个候选加 `--allow-operation 操作名` |
 | `rpc` | `url`、`operation`、`document` 形式的 [OpenRPC JSON 对象](../api/rpc.md)，见[馆藏示例](../../examples/rpc/project.mjs) | `--allow-origin` 与每个 `--allow-rpc 工具名`，须预先核实服务只读 |
 | `graphql` | `url`、`operation` 根查询名与 `sdl` 文本，名称为 `graphql_` 加根查询名。[查询边界](../api/graphql.md) | 精确的 `--allow-origin`，须已确认解析器没有副作用 |
 

@@ -12,11 +12,9 @@
 | [调度](dispatch-graph.md) | 订单、库位 → 余量、装车口 | 订单读一次，需求量与网页库存汇合，线路单独交给 CSV |
 | [图书标签](../../examples/branches/books.mjs) | 书号、样式 → 显示标题、馆名 | 已批准的三个 OpenRPC 工具中，哪个先执行，两个字段分别交给谁 |
 
-仓库根目录先运行 `npm ci --ignore-scripts` 与 `npm run build`。接下来任选命令，输出目录必须是新目录。
+备料和调度的启动步骤见表中链接。运行图书实验或下方最小例子前，在仓库根目录执行 `npm ci --ignore-scripts` 和 `npm run build`。每次使用新的输出目录。
 
 ```sh
-node examples/branches/window.mjs --out .any2mcp/materials
-node examples/dispatch-graph/demo.mjs --out .any2mcp/dispatch --live
 node examples/branches/books.mjs --out .any2mcp/books
 ```
 
@@ -81,7 +79,7 @@ node dist/cli.js discover examples/branches/compare.json \
 
 ```sh
 npm run build
-node --test --test-concurrency=1 test/discover-pool.test.mjs test/discover.test.mjs
+node --test --test-concurrency=1 test/discover-pool.test.mjs test/discover.test.mjs test/discover-graph.test.mjs
 ```
 
 [专项用例](../../test/discover-pool.test.mjs) 通过真实 MCP 调用 [WebAssembly 库存运算](../../examples/wasm/stock.wat)和[本机图书馆服务](../../examples/rpc/service.mjs)。后者从一次查书结果得到书名和馆号，再把书名和样式传给格式化工具。模拟目录另行覆盖并发预算、四输入八输出边界和结构漂移。

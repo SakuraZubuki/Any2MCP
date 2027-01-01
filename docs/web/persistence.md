@@ -37,7 +37,7 @@ node dist/cli.js live-explore .any2mcp/persistence/pages/index.html \
 
 > 上次保存的集合通知是什么？
 
-最后一轮可以只用 `.any2mcp/notebook/read-only.mcp.json`。该配置发布 `web_read` 和视口截图，已验证文档切换时也发布 `web_open_document`，读到的数据也可能敏感。要限定助手只能读取，请只提供这一份配置。直接给第三方客户端完整配置会开放已发布的所有编辑工具。
+最后一轮可以只用 `.any2mcp/notebook/read-only.mcp.json`。该配置发布 `web_read` 和视口截图，通过相应验证后还可能发布 `web_open_document` 和 [`web_search_documents`](documents.md#按原文片段搜索)。读到的数据也可能敏感。要限定助手只能读取，请只提供这一份配置。直接给第三方客户端完整配置会开放已发布的所有编辑工具。
 
 ### 用本机模型继续
 

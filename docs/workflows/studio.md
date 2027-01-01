@@ -30,11 +30,10 @@ npm run studio -- --out .any2mcp/workshop
 
 ## 用自己的候选目录
 
-先按[安装说明](../installation.md)装好 CLI，用 `learn-kit` 或各来源的学习命令准备清单。只为已确认可信、只读、可接收全部示例和中间值的操作授权。以下配置演示仅批准一个已验证的文本操作。
+先安装 CLI，按[命令行工具示例](../installation.md#只开放一个命令行工具)准备 `.any2mcp/kit` 并核对 `sort_unique`。已有这份清单时可直接复用。只为已确认可信、只读、可接收全部示例和中间值的操作授权。以下配置演示仅批准一个已验证的文本操作。
 
 ```sh
 CLI=./node_modules/.bin/any2mcp
-"$CLI" learn-kit --out .any2mcp/kit
 "$CLI" studio-config --tools .any2mcp/kit --workspace .any2mcp/tasks \
   --only sort_unique --allow-pack sort --confirm-samples
 ```

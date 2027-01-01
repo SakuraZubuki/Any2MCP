@@ -51,10 +51,10 @@ node dist/cli.js live-explore /path/to/notes/index.html \
 
 ## 用两款笔记应用复验
 
-先检查 [QuickNotes](persistence.md#quicknotes-重连验证) 和 [Scribble](#scribble-文档切换验证) 的固定版本、许可与存储方式。已有原件时在对应获取命令末尾加 `--verify` 即可离线复核。以下两组实验共用原件，分别生成服务和测试记录。每次选择新的输出目录。
+先检查 [QuickNotes](persistence.md#quicknotes-重连验证) 和 [Scribble](#scribble-文档切换验证) 的固定版本、许可与存储方式。按 [QuickNotes 示例](persistence.md#用-quicknotes-试用笔记工具)获取页面，再用下方命令复核并获取 Scribble。已有 Scribble 时，在第二行末尾加 `--verify`。两组实验共用原件，服务和测试记录分别写入新目录。
 
 ```sh
-node examples/persistence/fetch.mjs --out .any2mcp/persistence/pages
+node examples/persistence/fetch.mjs --out .any2mcp/persistence/pages --verify
 node examples/documents/fetch.mjs --out .any2mcp/documents/scribble
 ```
 

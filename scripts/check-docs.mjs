@@ -17,6 +17,7 @@ const commands = new Set()
 const examples = new Set()
 const samples = []
 const shellSources = new Map()
+const outputCommands = new Map()
 let shellExamples = 0
 let checked = 0
 
@@ -59,6 +60,17 @@ for (const file of [
       if (first && first !== context)
         console.warn('Repeated shell example in ' + first + ' and ' + context)
       else shellSources.set(key, context)
+      // A second copy inside a different recipe can fail when --out
+      // needs a fresh directory. Report it once for human review.
+      if (!first) {
+        for (const line of key.replace(/[ \t]*\\\n[ \t]*/g, ' ').split('\n')) {
+          if (!/\s--out\s/.test(line)) continue
+          const previous = outputCommands.get(line)
+          if (previous && previous !== context)
+            console.warn('Repeated --out command in ' + previous + ' and ' + context + ': ' + line)
+          else outputCommands.set(line, context)
+        }
+      }
       shellExamples++
     }
   }
