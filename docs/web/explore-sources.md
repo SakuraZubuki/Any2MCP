@@ -13,13 +13,15 @@
 
 ## 准备共用网页样本
 
-六组实验共用仓库根目录下的 `.any2mcp/explore/pages`。首次获取需要联网和本机 `curl`，如需代理可设置 `HTTPS_PROXY`。**已有该目录时跳过下载，直接离线复核。**
+本页和[跨页导航](navigation.md)、[弹窗](dialogs.md)、[列表](collections.md)的专用样本沿用同一套[获取与校验规则](../../examples/walkthrough/sources.mjs)。首次用本机 `curl` 从固定 HTTPS 地址下载，校验全部 SHA-256 后才写入新目录。`--verify` 只核对本地文件。两步都不运行网页代码。
+
+六组实验共用 `.any2mcp/explore/pages`。专用样本的路径和命令见各自指南。已有对应目录时跳过下载，直接离线复核。
 
 ```sh
 node examples/explore/fetch.mjs --out .any2mcp/explore/pages
 ```
 
-脚本只访问 `raw.githubusercontent.com` 的固定 HTTPS 地址。全部八个文件的 SHA-256 匹配后才写入新目录，两份许可保存在 `LICENSE` 和 `mdn/LICENSE`。以下命令只核对本地文件。下载和复核均不运行网页代码。
+本页的八个文件来自 `raw.githubusercontent.com`，两份许可保存在 `LICENSE` 和 `mdn/LICENSE`。
 
 ```sh
 node examples/explore/fetch.mjs --out .any2mcp/explore/pages --verify

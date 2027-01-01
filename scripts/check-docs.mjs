@@ -113,6 +113,18 @@ for (const file of [
     checked++
   }
 }
+// A child directory created first also blocks creating a fresh parent later.
+for (const [path, context] of outputPaths) {
+  const parts = path.split('/')
+  while (parts.length > 2) {
+    parts.pop()
+    const parent = parts.join('/')
+    assert.ok(
+      !outputPaths.has(parent),
+      path + ' in ' + context + ' is inside output ' + parent + ' in ' + outputPaths.get(parent),
+    )
+  }
+}
 assert.deepEqual(linked.sort(), files, 'List each guide in docs/README.md once')
 console.log(
   checked +

@@ -26,14 +26,10 @@ node dist/cli.js live-web http://127.0.0.1:8787/ --confirm-open --confirm-edit -
 
 ## 我想在本机直接跑通
 
-本次完整复验使用 macOS、Node.js 20.20.2、稳定版 VS Code、Chrome、llama.cpp 的 llama-server 和 [Qwen3-4B 官方量化模型](https://huggingface.co/Qwen/Qwen3-4B-GGUF)。只试网页可以省略 VS Code，单独试编辑器可以省略 Chrome 和网页资源。
+在 macOS 上安装 Node.js 20.19+，从仓库根目录运行 `npm ci --ignore-scripts`。按任务选择依赖。
 
-```sh
-npm ci --ignore-scripts
-npm run benchmark:web
-```
-
-第二条命令首次运行会下载并核对 [TodoMVC](https://demo.playwright.dev/todomvc/) 的 HTML、JS 与 CSS，文件仅缓存在 `.any2mcp/todomvc`。检查本机开发依赖和软件后，可以选择以下两种模型启动方式。
+- 只编辑文档时安装稳定版 VS Code，给下方任一命令加 `--mode edit`。可跳过网页准备。
+- 涉及网页时安装 Chrome，按[网页样本说明](live-agent.md#2-选择应用并检查工具)运行 `npm run benchmark:web` 准备 TodoMVC 缓存。只用网页时加 `--mode web`，跨应用任务还需 VS Code。
 
 **使用已有模型服务**　按[本机模型说明](live-agent.md)启动兼容的 llama-server，再执行下列命令。默认模型别名是 `local-operator`，可用 `--model` 更改。
 

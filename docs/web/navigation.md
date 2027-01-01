@@ -20,10 +20,10 @@ npm ci --ignore-scripts
 npm run build
 node dist/cli.js live-explore examples/navigation/desk/index.html \
   --page edit.html --page review.html --asset style.css --asset app.js \
-  --confirm-open --confirm-edit --visible --out .any2mcp/navigation
+  --confirm-open --confirm-edit --visible --out .any2mcp/navigation/desk-tools
 ```
 
-读一下 `.any2mcp/navigation/report.json` 和 `mcp.json`，将其中的 `mcpServers` 条目加入支持 stdio 的客户端。保持原文件、构建产物和服务目录的路径不变。在同一个连接里试试下面的任务。
+读一下 `.any2mcp/navigation/desk-tools` 下的 `report.json` 和 `mcp.json`，将其中的 `mcpServers` 条目加入支持 stdio 的客户端。保持原文件、构建产物和服务目录的路径不变。在同一个连接里试试下面的任务。
 
 > 请先读工作台待办，按海风明信片的要求新建一条打样。暂存后核对费用，确认打样并回到工作台。告诉我哪些项目还没完成。
 
@@ -84,9 +84,7 @@ npm run navigation:local -- --mode all --out .any2mcp/visit-all
 
 ### 离线复核
 
-首次获取需要本机 `curl` 和网络。[获取脚本](../../examples/navigation/fetch.mjs) 只下载固定版本的 11 个文件，逐一核对 SHA-256 后写入全新目录，许可分别位于 `LICENSE` 和 `cat/LICENSE`。`--verify` 在本地复核这 11 个文件。两步均不会启动浏览器。
-
-对上方已下载的样本运行离线核验。
+按[共用校验规则](explore-sources.md#准备共用网页样本)，用[获取脚本](../../examples/navigation/fetch.mjs)离线复核已下载的11 个文件，许可位于 `LICENSE` 和 `cat/LICENSE`。
 
 ```sh
 root=.any2mcp/navigation

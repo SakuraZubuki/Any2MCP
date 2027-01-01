@@ -72,9 +72,7 @@ npm run dialogs:local -- --mode all --out .any2mcp/dialog-tests
 
 ### 获取与生成
 
-首次获取需要 `curl` 并访问固定 HTTPS 地址。[获取脚本](../../examples/dialogs/fetch.mjs) 核对两个文件的 SHA-256，保留上游原始字节，不执行页面脚本。`--verify` 在本地复核现有文件。首次获取和生成工具时分别使用新目录。
-
-对上方已下载的样本运行离线核验。
+按[共用校验规则](explore-sources.md#准备共用网页样本)，用[获取脚本](../../examples/dialogs/fetch.mjs)离线复核已下载的对话框示例和许可两个文件。
 
 ```sh
 root=.any2mcp/dialogs

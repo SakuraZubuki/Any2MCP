@@ -67,9 +67,7 @@ npm run collections:local -- --mode all --out .any2mcp/check-rows
 
 采用 MDN Web Docs 的 [Shopping list example](https://mdn.github.io/learning-area/javascript/apis/document-manipulation/shopping-list-finished.html)。[固定版本的原始 HTML](https://github.com/mdn/learning-area/blob/21973263ba859ff3477919087b488157f9d618a6/javascript/apis/document-manipulation/shopping-list-finished.html) 和[上游 CC0-1.0 许可](https://github.com/mdn/learning-area/blob/21973263ba859ff3477919087b488157f9d618a6/LICENSE) 分别保存为 `shopping-list-finished.html` 和 `LICENSE`。这是 DOM 教学示例，操作只改变当前页面的购物清单，没有订单、支付或账户功能。
 
-首次下载需要本机 `curl` 和新目录。[获取脚本](../../examples/collections/fetch.mjs) 仅使用固定 HTTPS 地址，校验两份文件的 SHA-256 后保留原始字节，不执行页面脚本。`--verify` 在离线状态下复核已保存的文件。
-
-对上方已下载的样本运行离线核验。
+按[共用校验规则](explore-sources.md#准备共用网页样本)，用[获取脚本](../../examples/collections/fetch.mjs)离线复核已下载的购物清单和许可两个文件。
 
 ```sh
 root=.any2mcp/collections

@@ -65,7 +65,7 @@ node dist/cli.js refresh "$work/tasks/find_hall.examples.json" --recorded \
 | 操作 | 附加条件 |
 | --- | --- |
 | 网页控件换位 | 同一授权的 `--allow-origin`，提供 `--confirm-widget`。只对来自新式 `show-widget` 的已中断动作重新读取页面。对照输入约束、标签、按钮、结果区并重新绑定，之后用所有样例实际执行。见[重新定位规则](../web/relocate.md) |
-| 数据快照替换 | 保留旧文件，使用两次 `--allow-dataset` 批准新旧文件。`--replace-dataset 旧摘要=新摘要` 指定两个文件内容的 SHA-256。若仅列顺序变化，可再加 `--allow-column-reorder`。仍要求格式、规范化列名集合、查询键和结果映射一致 |
+| 数据快照替换 | 保留 `--recorded`，按[快照替换规则](refresh.md#替换数据快照)核对新旧文件、摘要和列名。复验原查询键和结果映射 |
 | 本机 MCP 插件升级 | 保留两个版本的受信任单文件入口，逐个授权文件和本地方法名，传入 `--replace-peer 审核单.json`。新旧两个版本均要通过同一组方法级检查，见[审核单要求](../tools/peer-upgrade.md) |
 | 回退 | 指向之前保留的健康包和旧来源，追加 `--restore --out 恢复目录`。原来使用的真实程序和数据必须仍可用，不能同时请求来源替换 |
 
