@@ -6,7 +6,7 @@
 
 ## 运行馆藏示例
 
-在已安装依赖的仓库根目录运行 `npm run spec-examples`。[演示](../../examples/spec-examples/demo.mjs)启动[合成服务](../../examples/spec-examples/catalogue.mjs)，通过 CLI 学习工具，再用 MCP SDK 客户端调用，退出时清理临时清单。
+在已安装依赖的仓库根目录运行 `npm run build && node examples/spec-examples/demo.mjs`。[演示](../../examples/spec-examples/demo.mjs)启动[合成服务](../../examples/spec-examples/catalogue.mjs)，通过 CLI 学习工具，再用 MCP SDK 客户端调用，退出时清理临时清单。
 
 [接口文档](../../examples/spec-examples/openapi.json)包含三个结构相同的目录。只批准 `museum_inventory` 和 `reserve_inventory`。`archive_inventory` 虽然也能给出正确答案，因未获授权，全程收到零次请求。[示范文件](../../examples/spec-examples/samples.json)只写编号、希望使用的输出名和期望值。
 

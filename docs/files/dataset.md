@@ -8,7 +8,7 @@
 
 ## 先运行演示
 
-在仓库根目录安装依赖后执行 `npm run dataset`。[示例](../../examples/dataset/demo.mjs) 先查出包含逗号、引号和换行的中文导览备注，再执行[三个步骤](../../examples/dataset/visit.json)组成的工作流。
+在仓库根目录安装依赖后执行 `npm run build && node examples/dataset/demo.mjs`。[示例](../../examples/dataset/demo.mjs) 先查出包含逗号、引号和换行的中文导览备注，再执行[三个步骤](../../examples/dataset/visit.json)组成的工作流。
 
 | 读取文件 | 输入 | 选定输出 |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ node dist/cli.js call work_notes '{"key":"001"}' --tools "$tools" \
 
 ## 单表工作簿
 
-`npm run xlsx` 和 `npm run ods` 分别通过 stdio MCP 查询临时生成的展品和零件目录。两者均在 Node 内存中读取已审核的静态表。若需要计算公式，见 [XLSX 计算模板](sheet.md)。
+`node examples/xlsx/demo.mjs` 和 `node examples/ods/demo.mjs` 分别通过 stdio MCP 查询临时生成的展品和零件目录。两者均在 Node 内存中读取已审核的静态表。若需要计算公式，见 [XLSX 计算模板](sheet.md)。
 
 要保留文件并比较两种格式，在仓库根目录运行以下示例。[XLSX 写入器](../../examples/xlsx/workbook.mjs)和 [ODS 写入器](../../examples/ods/workbook.mjs)使用开发依赖 `yazl`，只创建新文件。
 

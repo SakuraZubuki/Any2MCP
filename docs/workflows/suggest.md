@@ -32,7 +32,7 @@ node dist/cli.js run .any2mcp/note.json '{"topic":"知识检索"}' \
 
 ## 从多个输出字段中选择一列
 
-在仓库根目录运行 `npm run books` 复现[馆藏查询与笔记保存](../web/table.md#试用中文馆藏目录)。[图书保存请求](../../examples/suggestions/book.json)用 `code` 查书，只把书名所在的 `find_book.column_2` 传给 `save_note.title`。
+在仓库根目录运行 `npm run build && node examples/library.mjs` 复现[馆藏查询与笔记保存](../web/table.md#试用中文馆藏目录)。[图书保存请求](../../examples/suggestions/book.json)用 `code` 查书，只把书名所在的 `find_book.column_2` 传给 `save_note.title`。
 
 ```json
 {
@@ -77,7 +77,7 @@ node dist/cli.js call count '{"text":"z\na\nz\n"}' --workflow .any2mcp/count.jso
 | 压缩讲者姓名中的多余空格 | `speaker → tr_squeeze_blanks → owner` |
 | 使用原始分组 | `track → track`，自动继承网页下拉框的枚举值 |
 
-启动 `npm run planner`，执行它打印的示范命令。将该次工具目录设为 `TOOLS`，将网页地址设为 `PLANNER`。本机需有 Pandoc 和 tr。
+启动 `node examples/planner.mjs`，执行它打印的示范命令。将该次工具目录设为 `TOOLS`，将网页地址设为 `PLANNER`。本机需有 Pandoc 和 tr。
 
 ```sh
 node dist/cli.js learn-pandoc --tools "$TOOLS"

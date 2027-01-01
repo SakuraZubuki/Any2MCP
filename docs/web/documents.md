@@ -61,15 +61,15 @@ node examples/documents/fetch.mjs --out .any2mcp/documents/scribble
 准备好[本机模型](../desktop/live.md)后，按需运行任一组。
 
 ```sh
-npm run documents:local -- --out .any2mcp/multi-notes
-npm run notebooks:local -- --out .any2mcp/search-notes
+node examples/live/local.mjs --documents --out .any2mcp/multi-notes
+node examples/live/local.mjs --notebooks --out .any2mcp/search-notes
 ```
 
 已有支持 JSON Schema 输出的本机模型服务时，改用下面的入口，按实际情况替换端口和模型别名。两组实验都可加 `--visible` 显示操作窗口，或用 `--quick 目录` 和 `--scribble 目录` 指定已有原件。双应用任务会把两个应用的可见内容一起交给模型。
 
 ```sh
-npm run documents:live -- --endpoint http://127.0.0.1:18747 --model local-operator --out .any2mcp/multi-notes
-npm run notebooks:live -- --endpoint http://127.0.0.1:18747 --model local-operator --out .any2mcp/search-notes
+node examples/documents/demo.mjs --endpoint http://127.0.0.1:18747 --model local-operator --out .any2mcp/multi-notes
+node examples/notebooks/demo.mjs --endpoint http://127.0.0.1:18747 --model local-operator --out .any2mcp/search-notes
 ```
 
 **[搜索与滚动六项验收](../../examples/notebooks/demo.mjs)** 使用 QuickNotes 的 12 篇和 Scribble 的 18 篇[合成笔记](../../examples/notebooks/samples.mjs)。依次按正文查原文、检索后改时间、按标题打开屏外记录修改时间、跨应用复制修改后的笔记。最后验证查无结果和命中两篇时均不写入，后者即使有编辑权限也要保留原文。

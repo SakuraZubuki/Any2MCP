@@ -17,7 +17,7 @@ node dist/cli.js run examples/workflows/line-review.json '{"text":"z\na\nz\n"}' 
 
 ## 用实验应用验证
 
-在仓库根目录运行 `npm run lab`，保持终端开启。在第二个终端按提示执行 `import` 和 `teach`，用实验数据提交一次。把打印的工具目录、标题服务地址、笔记服务地址分别设为 `TOOLS`、`TITLES`、`NOTES`，使用完整的本地地址和实际端口，末尾不带斜杠。
+在仓库根目录运行 `node examples/lab.mjs`，保持终端开启。在第二个终端按提示执行 `import` 和 `teach`，用实验数据提交一次。把打印的工具目录、标题服务地址、笔记服务地址分别设为 `TOOLS`、`TITLES`、`NOTES`，使用完整的本地地址和实际端口，末尾不带斜杠。
 
 ```sh
 node dist/cli.js plan examples/workflows/note.json \
@@ -87,4 +87,4 @@ node dist/cli.js config --tools .any2mcp/review --allow-pack sort --allow-pack w
 
 可多次指定 `--workflow`。工作流文件和授权的工具清单都必须是已审阅的本地文件。配置引用绝对路径，每次启动会重新读取并校验它们，不会把应用程序或环境一起复制。请将工作流放在工具清单目录之外。
 
-[日程工作流](../../examples/workflows/schedule-session.json) 展示分支与汇合。Pandoc 产生标题，wc 返回词数，tr 整理主讲人名字，末步用这两个处理后的字段与用户提供的分类提交日程。执行 `npm run showcase` 可以端到端复现。
+[日程工作流](../../examples/workflows/schedule-session.json) 展示分支与汇合。Pandoc 产生标题，wc 返回词数，tr 整理主讲人名字，末步用这两个处理后的字段与用户提供的分类提交日程。执行 `node examples/showcase.mjs` 可以端到端复现。

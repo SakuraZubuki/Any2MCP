@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { readFile, mkdtemp, rm, writeFile, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -75,4 +77,31 @@ test('runtime accepts only tools on explicitly granted origins and rejects inval
     () => createServer([tool], { allowOrigin: [origin], allowWrite: ['make_title'] }),
     /permission/,
   )
+})
+
+test('CLI starts with three entry points and still resolves extended commands directly', () => {
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
+  const help = (...args) => execFileSync(process.execPath, [cli, ...args], { encoding: 'utf8' })
+  const intro = help('--help')
+  assert.match(intro, /--help-all/)
+  assert.deepEqual([...intro.matchAll(/^  ([a-z][a-z-]*)\s/gm)].map((m) => m[1]).sort(), [
+    'analyze',
+    'app-kit',
+    'connect',
+    'help',
+  ])
+  const all = help('--help-all')
+  for (const command of [
+    'analyze',
+    'app-kit',
+    'connect',
+    'live-desktop',
+    'generate',
+    'serve',
+    'teach-flow',
+  ])
+    assert.match(all, new RegExp('^  ' + command + '\\s', 'm'))
+  assert.match(help('help', 'generate'), /Usage: any2mcp generate/)
+  assert.match(help('live-desktop', '--help'), /--linux-image/)
+  assert.match(help('app-kit', 'record', '--help'), /--pin-file/)
 })

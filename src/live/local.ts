@@ -324,7 +324,7 @@ const witness = z.strictObject({
 })
 const stateSetter = z.string().regex(/^desktop_(?:set|select)_[a-z0-9_]{1,48}$/)
 // Preserve explicit compatibility boundaries. Launches always use the current engine.
-export const priorDraftEngines = ['0.66.0', '0.67.0', '0.68.0', '0.69.0'] as const
+export const priorDraftEngines = ['0.66.0', '0.67.0', '0.68.0', '0.69.0', '0.70.0'] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const
 export const statePlan = z

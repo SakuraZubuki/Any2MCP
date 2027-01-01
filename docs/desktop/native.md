@@ -6,7 +6,7 @@
 
 ## 运行两个示例
 
-需要 macOS、本地图形会话、已安装且选中的 Xcode 或 Command Line Tools，以及可用的 Swift 编译器和 macOS SDK。安装项目依赖后，检查下表中的两个源文件，再在仓库根目录执行 `npm run native`。该命令仅针对这两个测试界面，自动完成学习、授权、MCP 调用和临时清单清理。
+需要 macOS、本地图形会话、已安装且选中的 Xcode 或 Command Line Tools，以及可用的 Swift 编译器和 macOS SDK。安装项目依赖后，检查下表中的两个源文件，再在仓库根目录执行 `npm run build && node examples/native/demo.mjs`。该命令仅针对这两个测试界面，自动完成学习、授权、MCP 调用和临时清单清理。
 
 | 界面 | 从示范解决的问题 | 新输入和实测结果 |
 | --- | --- | --- |

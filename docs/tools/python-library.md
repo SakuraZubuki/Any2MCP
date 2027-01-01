@@ -8,10 +8,11 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run python-library -- --out .any2mcp/python-library
+npm run build
+node examples/library/python.mjs --out .any2mcp/python-library
 ```
 
-已有构建产物时可运行 `node examples/library/python.mjs --out .any2mcp/python-second`。要验收安装包，请保留仓库和开发依赖，在已安装本地 `node_modules/any2mcp` 的测试目录执行以下命令。
+再次运行时请更换输出目录，例如 `node examples/library/python.mjs --out .any2mcp/python-second`。要验收安装包，请保留仓库和开发依赖，在已安装本地 `node_modules/any2mcp` 的测试目录执行以下命令。
 
 ```sh
 repo=/absolute/path/to/Any2MCP
@@ -73,5 +74,5 @@ node dist/cli.js learn-python-kit "$PLAN" \
 `--with-python` 将这 20 项加入[综合工具库](library.md#按需扩充工具库)。搜索时获准的候选可能收到试算数据，请只用非敏感样例。
 
 ```sh
-npm run library -- --out .any2mcp/combined-python --with-python
+node examples/library/demo.mjs --out .any2mcp/combined-python --with-python
 ```

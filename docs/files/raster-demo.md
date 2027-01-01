@@ -10,10 +10,11 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run raster -- --out .any2mcp/raster
+npm run build
+node examples/raster/demo.mjs --out .any2mcp/raster
 ```
 
-已构建后可以直接运行 `node examples/raster/demo.mjs --out .any2mcp/another-scan`。要验证离线安装包，请从已安装新版 `node_modules/any2mcp` 的独立测试目录执行以下命令，保留仓库依赖。
+再次运行时请更换输出目录，例如 `node examples/raster/demo.mjs --out .any2mcp/another-scan`。要验证离线安装包，请从已安装新版 `node_modules/any2mcp` 的独立测试目录执行以下命令，保留仓库依赖。
 
 ```sh
 repo=/absolute/path/to/Any2MCP

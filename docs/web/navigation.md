@@ -38,17 +38,19 @@ node dist/cli.js live-explore examples/navigation/desk/index.html \
 
 ## 本机复验
 
-先按[本机模型准备说明](../desktop/live.md)安装 `llama-server`，放好指定的 Qwen3-4B 模型。在仓库根目录运行。第一个例子不需要另行下载网页。
+先按[本机模型准备说明](../desktop/live.md)安装 `llama-server`，配置所选模型及其摘要。在仓库根目录运行。第一个例子不需要另行下载网页。
 
 ```sh
-npm run navigation:local -- --mode both --out .any2mcp/two-orders --visible
+node examples/live/local.mjs --navigation --mode both --out .any2mcp/two-orders --visible
 ```
+
+已有兼容的本机模型服务时，把 `node examples/live/local.mjs --navigation` 换成 `node examples/navigation/demo.mjs --endpoint http://127.0.0.1:18742`，按实际端口调整，保留其余参数。
 
 完整实验还用到 MDN 笔记和两套 [MDN 原版站点](#mdn-跨页导航验证)。先[准备或复核共用网页样本](explore-sources.md#准备共用网页样本)，再获取站点。已有站点目录时在下方获取命令末尾加 `--verify` 离线检查文件摘要。完整实验默认使用无头浏览器。
 
 ```sh
 node examples/navigation/fetch.mjs --out .any2mcp/navigation/pages
-npm run navigation:local -- --mode all --out .any2mcp/visit-all
+node examples/live/local.mjs --navigation --mode all --out .any2mcp/visit-all
 ```
 
 | `--mode` | 任务 | 独立检查 |

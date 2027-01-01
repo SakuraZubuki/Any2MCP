@@ -30,7 +30,7 @@ node dist/cli.js generate examples/generate/discover.json --tools .any2mcp/auto-
 
 [任务文件](../../examples/generate/discover.json)只有目标名称、样例、目录搜索模式和搜索上限。本机三个获准程序提供了 10 个候选。系统选出第二列和数值排序，导出的组合工具仅保留 `cut` 和 `sort`。输出都由真实工具计算，候选可能收到尝试中产生的多种中间值。
 
-`npm run benchmark:discover` 在临时目录组装当前可用的工具。若已安装可信的 LibreOffice，可加 `-- --with-office`，同时试验办公转换工具。本机 63 项候选参与了[单步选择](../../examples/generate/distinct.json)。[基准脚本](../../examples/benchmark-discover.mjs)核对发布权限，只公开 `distinct_records`，再与独立计算的 UTF-8 字节排序结果比较 20 组新输入。多步组合需要更多尝试，不能据此推断任意深度的搜索都能在相同预算内完成。
+`node examples/benchmark-discover.mjs` 在临时目录组装当前可用的工具。若已安装可信的 LibreOffice，可加 `--with-office`，同时试验办公转换工具。本机 63 项候选参与了[单步选择](../../examples/generate/distinct.json)。[基准脚本](../../examples/benchmark-discover.mjs)核对发布权限，只公开 `distinct_records`，再与独立计算的 UTF-8 字节排序结果比较 20 组新输入。多步组合需要更多尝试，不能据此推断任意深度的搜索都能在相同预算内完成。
 
 ## 调用之前怎样排除不可能的参数
 
@@ -45,7 +45,7 @@ node dist/cli.js generate examples/generate/discover.json --tools .any2mcp/auto-
 
 ## 来自网页、CSV 和编辑器的装箱单
 
-具备可用的系统 Vim 和浏览器时运行 `npm run dispatch`。[演示](../../examples/dispatch.mjs)先用 `learn-site` 在本机出库页识别订单号，再用 `learn-dataset` 从 CSV 推断唯一键，用 `learn-vim` 从独立示例学到文本排序和去重。最后只给出订单号与期望的装箱单，允许在这三种能力中搜索。
+具备可用的系统 Vim 和浏览器时运行 `node examples/dispatch.mjs`。[演示](../../examples/dispatch.mjs)先用 `learn-site` 在本机出库页识别订单号，再用 `learn-dataset` 从 CSV 推断唯一键，用 `learn-vim` 从独立示例学到文本排序和去重。最后只给出订单号与期望的装箱单，允许在这三种能力中搜索。
 
 ```text
 reference ──► 网站的订单号查询 ──► bay ──► dock
@@ -89,7 +89,7 @@ node dist/cli.js verify examples/generate/review.json --project \
 
 ## 直接从两种软件学习
 
-运行 `npm run generate`。这次没有预先安装的工具目录。[演示脚本](../../examples/generate.mjs)启动本机 JSON Server 和一个经审核的[纯计算页](../../examples/widget/inventory.html)。源级示例各自演示怎样查表和计算，任务示例只提供货位、预留量、期望商品及余额。
+运行 `node examples/generate.mjs`。这次没有预先安装的工具目录。[演示脚本](../../examples/generate.mjs)启动本机 JSON Server 和一个经审核的[纯计算页](../../examples/widget/inventory.html)。源级示例各自演示怎样查表和计算，任务示例只提供货位、预留量、期望商品及余额。
 
 ```text
 input.shelf ───► lookup.aisle

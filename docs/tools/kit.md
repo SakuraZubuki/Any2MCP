@@ -32,10 +32,10 @@ node dist/cli.js catalog 'sort read' --tools .any2mcp/catalog-kit
 已有授权清单时，可用安装包的 [`export-profiles`](library.md#只导出已有清单) 按项导出。要从头发现并导出，用仓库的[示例程序](../../examples/profiles/export.mjs)。它在临时目录运行 `learn-kit`，为每项固定 `--only`、来源授权和 `--pin`，逐份用独立 stdio 客户端验证只列出该工具。全部通过后一起发布。
 
 ```sh
-npm run profiles -- --out .any2mcp/profiles
+node examples/profiles/export.mjs --out .any2mcp/profiles
 ```
 
-若已准备好 LibreOffice 环境，可以另试 `npm run profiles -- --with-office --out .any2mcp/profiles-office`。本机共得到 63 份独立配置。程序安装情况不同会影响数量。目录已存在时停止。
+若已准备好 LibreOffice 环境，可以另试 `node examples/profiles/export.mjs --with-office --out .any2mcp/profiles-office`。本机共得到 63 份独立配置。程序安装情况不同会影响数量。目录已存在时停止。
 
 - `index.html` 为可离线检索的中文目录，例子包括“简繁”、“字节”和“TSV”。展开条目查看输入输出及固定摘要。
 - `index.json` 供程序读取，每项的 `file` 指向独立的 MCP 客户端配置。`profiles/` 内每个 JSON 都有一个 `mcpServers` 条目。

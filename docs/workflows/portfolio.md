@@ -8,7 +8,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run workbench -- --out .any2mcp/workbench
+npm run build
+node examples/workbench/demo.mjs --out .any2mcp/workbench
 ```
 
 在生成命令末尾加 `--live` 即可在验收后打开[只读试用窗口](../desktop/trial.md)，切换六项任务并输入新参数。需要已安装 Chrome 或 Playwright Chromium。
@@ -58,7 +59,7 @@ node dist/cli.js refresh examples/generate/scores.json examples/generate/review.
 
 ## 数据、接口和版本如何更新
 
-运行 `npm run portfolio`。[三个任务](../../examples/portfolio.mjs)使用本机 JSON Server 和受控 CSV 快照。
+运行 `node examples/portfolio.mjs`。[三个任务](../../examples/portfolio.mjs)使用本机 JSON Server 和受控 CSV 快照。
 
 1. `get_stock` 与 `dispatch_bin` 使用相同的库存查询示范。相同声明在同一批生成过程中只学习一次。每个使用者都自行核对字段传递限制，结果缓存不会跨任务流转。
 2. 库存接口调整返回字段位置。`refresh` 用原流程复验，指出查询中断及依赖它的下游输出。提供 `--out 新目录` 和 `--confirm-read` 后，共用的查询只重学一次。任务 `find_carrier` 的摘要保持不变。若同一清单有互相冲突的示范，停止并要求审阅。

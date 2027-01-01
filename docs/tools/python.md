@@ -61,7 +61,7 @@ node "$CLI" config --tools .any2mcp/fees --allow-python examples/python/desk.py 
 [离线教学窗口](../../examples/python-desk/window.mjs)另需 Chrome。先运行交互示例。
 
 ```sh
-npm run python-desk -- --out .any2mcp/poster-lesson
+node examples/python-desk/window.mjs --out .any2mcp/poster-lesson
 ```
 
 [海报程序](../../examples/python-desk/poster.py)按毫米计算裁纸尺寸。每张海报四边留出卷边，顶部另加 12 毫米给挂杆。两个函数的区别是 `full_margin` 按实际卷边计算，`compact_margin` 最多留 10 毫米。
@@ -83,7 +83,7 @@ def admission(member: bool, base: int):
 ```
 
 ```sh
-npm run python-desk -- --module ./tickets.py --out .any2mcp/tickets
+node examples/python-desk/window.mjs --module ./tickets.py --out .any2mcp/tickets
 ```
 
 自选程序默认不选任何函数。展开源码，选择 `admission`，把输入和输出都设为两列，填写英文列名与下表数值。窗口只接受单行文本，各候选的参数个数必须相同，其余要求见[示例格式和推断规则](#示例格式和推断规则)。
@@ -101,7 +101,7 @@ npm run python-desk -- --module ./tickets.py --out .any2mcp/tickets
 ### 自动验收
 
 ```sh
-npm run python-desk -- --out .any2mcp/poster-check --check
+node examples/python-desk/window.mjs --out .any2mcp/poster-check --check
 ```
 
 `--check` 只使用固定摘要的内置程序副本，不能与 `--module` 同用。无头浏览器先验证多解和错误验收都会阻止发布，再补充正确示范，生成工具并试算两次。SDK 按保存的配置重启，再验证两组新输入，检查多余字段、越界和源码变化都被拒绝，恢复副本后复测。输出含 `before.png`、`ambiguous.png`、`after.png`、`checks.json` 和 `bundle/mcp.json`。
@@ -111,10 +111,10 @@ npm run python-desk -- --out .any2mcp/poster-check --check
 [示例脚本](../../examples/python/demo.mjs)把本机计算函数、`calendar.monthrange` 和[套餐 CSV](../../examples/python/plans.csv)组合为只读工具 `desk_quote`。使用虚构套餐，金额单位为分，不产生账单或扣款。审阅[试算模块](../../examples/python/desk.py)后运行。
 
 ```sh
-npm run python -- --out .any2mcp/python-desk
+node examples/python/demo.mjs --out .any2mcp/python-desk
 ```
 
-已有构建时可直接运行 `node examples/python/demo.mjs --out .any2mcp/desk2`，也可[验收独立安装](#验收独立安装)。
+再次运行时请更换输出目录，例如 `node examples/python/demo.mjs --out .any2mcp/desk2`，也可[验收独立安装](#验收独立安装)。
 
 ### 怎样区分三种算法
 

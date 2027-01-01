@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run labels -- --out .any2mcp/lesson
+npm run build
+node examples/labels/desk.mjs --out .any2mcp/lesson
 ```
 
 1. 确认右侧的来源。默认启动本机合成示例。四组输入已填好，可以直接点「学习并验证」。
@@ -31,7 +32,7 @@ npm run labels -- --out .any2mcp/lesson
 以非敏感文件为例。打开的表单为空，请填写真实存在、各不相同的键和期望返回值。这个例子可以填入 [lookup.json](../../examples/labels/lookup.json) 中的四对值。可自由设置合法的工具名和字段名。
 
 ```sh
-npm run labels -- --file examples/labels/stock.csv --out .any2mcp/my-file
+node examples/labels/desk.mjs --file examples/labels/stock.csv --out .any2mcp/my-file
 ```
 
 | 参数 | 作用 |
@@ -47,7 +48,7 @@ npm run labels -- --file examples/labels/stock.csv --out .any2mcp/my-file
 ## 学会把文件里的字段交给桌面应用
 
 ```sh
-npm run labels -- --with-editor --out .any2mcp/field-editor
+node examples/labels/desk.mjs --with-editor --out .any2mcp/field-editor
 ```
 
 这个预填示例只用文件和本机 VS Code。前几行提供查到的中间值，例如 `A10 → stockCount → STOCK_COUNT`。最后一行只给输入和最终答案。通过后尝试 `E50`，得到 `DELIVERY_ZONE`。编辑器在临时配置下运行，文字可能出现在屏幕上，学习和调用均会短暂打开窗口。另一个示例 `--with-vim` 将三条查询路线分别交给 Vim，E50 对应 `DELIVERYZONE`。两种合成示例使用不同的期望答案。

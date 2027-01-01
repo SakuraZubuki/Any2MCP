@@ -200,7 +200,7 @@ export async function operate(bundle: string, o: RunOptions) {
     await rm(stage, { recursive: true, force: true })
   }
 }
-export function liveCommands(program: Command) {
+export function liveCommands(program: Command, intro = false) {
   const repeat = (value: string, values: string[] = []) => [...values, value]
   const base = (name: string) =>
     program
@@ -246,6 +246,7 @@ export function liveCommands(program: Command) {
         : await analyzeApplication(target)
       console.log(JSON.stringify(result, null, 2))
     })
+  if (intro) return
   base('review-desktop <bundle>')
     .description(
       'Preview text, settings or suggested desktop tools on a new version. Retest approved paths and publish only unchanged tools.',

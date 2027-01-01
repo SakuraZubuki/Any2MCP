@@ -8,7 +8,7 @@
 
 ### 试用
 
-当前支持 macOS 的稳定版 Visual Studio Code 1.151.0，安装位置为 `/Applications/Visual Studio Code.app`。本机实测 Node.js 20.20.2。安装项目依赖后运行 `npm run lsp`，即可通过[演示程序](../../examples/lsp/demo.mjs)在临时目录内完成发现和独立 MCP 调用。本机验证了 9 个工具。
+当前支持 macOS 的稳定版 Visual Studio Code 1.151.0，安装位置为 `/Applications/Visual Studio Code.app`。本机实测 Node.js 20.20.2。安装项目依赖后运行 `npm run build && node examples/lsp/demo.mjs`，即可通过[演示程序](../../examples/lsp/demo.mjs)在临时目录内完成发现和独立 MCP 调用。本机验证了 9 个工具。
 
 要保留清单，可以在仓库根目录使用新的工具目录。
 

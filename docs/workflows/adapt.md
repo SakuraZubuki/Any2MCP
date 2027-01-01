@@ -60,7 +60,7 @@ node dist/cli.js adapt examples/adapt/lesson.json \
 
 ## 三种文件共用查表示范
 
-运行 `npm run adapt-desk -- --out .any2mcp/planetarium`，在[离线学习台](../../examples/adapt-desk/window.mjs)按天文馆场次号查影厅和片长。缺少[受支持的 SQLite 环境](../files/sqlite.md)时仍可试 CSV 和 XLSX。
+运行 `node examples/adapt-desk/window.mjs --out .any2mcp/planetarium`，在[离线学习台](../../examples/adapt-desk/window.mjs)按天文馆场次号查影厅和片长。缺少[受支持的 SQLite 环境](../files/sqlite.md)时仍可试 CSV 和 XLSX。
 
 1. 选择 `schedule.csv`，核对三行训练示范和黄色验收行。点「预览所选来源」，查看格式、行列数和版本。展开「核对完整摘要」可检查示范、文件和审核摘要。
 2. 勾选查询范围，点「学习并生成 MCP」。前三行匹配列，`SKY-04` 单独验收。可在首次预览前把它的片长从 `35` 改为 `36`，确认验收失败，再改回 `35` 重新预览生成。
@@ -78,7 +78,7 @@ node dist/cli.js adapt examples/adapt/lesson.json \
 ### 使用自己的单表文件
 
 ```sh
-npm run adapt-desk -- --out .any2mcp/showtimes --file ./current.tsv --file ./next.xlsx
+node examples/adapt-desk/window.mjs --out .any2mcp/showtimes --file ./current.tsv --file ./next.xlsx
 ```
 
 - 重复 `--file` 可列出 1 至 4 份[数据集](#可识别的来源)，各最多 512 KiB、2048 条记录和 64 列。窗口按传入顺序编号，预览时才读取所选文件。临时示范文件在每次 CLI 调用后移除。公式请用[计算模板窗口](../files/sheet-desk.md)。
@@ -86,7 +86,7 @@ npm run adapt-desk -- --out .any2mcp/showtimes --file ./current.tsv --file ./nex
 
 ### 无头验收
 
-运行 `npm run adapt-desk -- --out .any2mcp/planetarium-check --check`。只用合成表，不能与 `--file` 同用。
+运行 `node examples/adapt-desk/window.mjs --out .any2mcp/planetarium-check --check`。只用合成表，不能与 `--file` 同用。
 
 [验收脚本](../../examples/adapt-desk/check.mjs)核对错误末行、示范复用、列映射、未知键、错误或多余字段，以及关窗后的 SDK 重启。它还会在预览后和运行中替换只改动 `SKY-08` 片长的文件，检查拒绝和恢复。输出含 `before.png`、`preview.png`、`after.png` 和 `checks.json`。
 
@@ -134,7 +134,7 @@ node dist/cli.js adapt "$work/lesson.json" \
 
 ## 直接使用软件自带示例
 
-运行 `npm run adapt-libraries -- --out .any2mcp/collection`。[示例](../../examples/adapt/libraries.mjs)先校验 Lodash 和 Inflection 的文件摘要，再用各自的文档训练。每个函数只需补一条独立验收。
+运行 `node examples/adapt/libraries.mjs --out .any2mcp/collection`。[示例](../../examples/adapt/libraries.mjs)先校验 Lodash 和 Inflection 的文件摘要，再用各自的文档训练。每个函数只需补一条独立验收。
 
 ```json
 {
@@ -151,7 +151,7 @@ node dist/cli.js adapt "$work/lesson.json" \
 
 [换源实验](../../examples/adapt/demo.mjs)把[首次报价](#命令)的示范交给三套来源。除 CSV 和 Python 程序外，先审阅[本机网页](../../examples/adapt/rooms.html)和[另一套计费程序](../../examples/adapt/studio.py)。
 
-在装有 Python 3 的环境运行 `npm run adapt -- --out .any2mcp/rooms`。已构建时也可直接运行 `node examples/adapt/demo.mjs --out .any2mcp/rooms`。
+在装有 Python 3 的环境运行 `node examples/adapt/demo.mjs --out .any2mcp/rooms`。
 
 | 目录 | 价目表 | 房号、单价、赠送分钟的列号 | 计算程序与结果位置 |
 | --- | --- | --- | --- |

@@ -7,7 +7,8 @@
 安装项目依赖后，在仓库根目录执行下面的命令。
 
 ```sh
-npm run graphql
+npm run build
+node examples/graphql/demo.mjs
 ```
 
 [演示脚本](../../examples/graphql/demo.mjs) 启动使用 graphql-js 执行查询的[本地服务](../../examples/graphql/service.mjs)，导入[时刻表 SDL](../../examples/graphql/timetable.graphql)，通过 MCP 查询车次，再把出发站传给站台工具。服务只接受示例预先登记的四份查询。示例结束时会关闭服务并删除临时清单。

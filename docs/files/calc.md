@@ -4,7 +4,7 @@
 
 ## 运行演示
 
-在 macOS 上安装项目依赖和可信 LibreOffice 后，运行 `npm run calc`。[演示](../../examples/calc/demo.mjs)使用临时工具目录和独立的 stdio MCP 服务。本机实测 LibreOfficeDev 26.8.0.0.alpha0，16 个操作均通过核验。
+在 macOS 上安装项目依赖和可信 LibreOffice 后，运行 `npm run build && node examples/calc/demo.mjs`。[演示](../../examples/calc/demo.mjs)使用临时工具目录和独立的 stdio MCP 服务。本机实测 LibreOfficeDev 26.8.0.0.alpha0，16 个操作均通过核验。
 
 | 操作 | 输入 | 返回的 value |
 | --- | --- | --- |

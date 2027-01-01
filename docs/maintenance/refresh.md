@@ -19,7 +19,8 @@
 运行演示前，按[验证说明](../validation.md#网页示范和协作)准备浏览器。
 
 ```sh
-npm run refresh
+npm run build
+node examples/refresh.mjs
 ```
 
 [升级演示](../../examples/refresh.mjs)临时启动本机 JSON Server 和纯计算网页，先学习 `remaining`。随后将 API 中的数量从 `inventory.units` 移到 `availability.onHand`，并对调网页上的两个按钮。业务目标、输入和结果保持不变。
@@ -72,7 +73,7 @@ node dist/cli.js refresh examples/generate/review.json \
 
 ## JSON-RPC 传参方式变动
 
-运行 `npm run interop` 可复现[库存例子](../../examples/interop/demo.mjs)。`reported_stock` 只使用库存查询。`promise_units` 还调用已验证的 WebAssembly 计算。两个任务共享 `lookupCapacity`。原接口接收按名称传递的参数，更新后只接收按位置排列的数组。
+运行 `node examples/interop/demo.mjs` 可复现[库存例子](../../examples/interop/demo.mjs)。`reported_stock` 只使用库存查询。`promise_units` 还调用已验证的 WebAssembly 计算。两个任务共享 `lookupCapacity`。原接口接收按名称传递的参数，更新后只接收按位置排列的数组。
 
 先提供审核后的新版 OpenRPC 文档，保留原来的地址、方法和参数顺序。在原 `refresh` 命令上增加 `--confirm-rpc-rebind` 才允许切换这两种传参形式，仍需原始摘要、来源和逐项授权。仅更改文档无法触发重新学习，必须在复验时实际观察到故障。新配置需通过所有任务的独立复验。不要把此开关用于方法语义或权限范围发生变化的情况。
 

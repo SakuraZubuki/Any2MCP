@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run studio -- --out .any2mcp/workshop
+npm run build
+node examples/studio/demo.mjs --out .any2mcp/workshop
 ```
 
 打开 `.any2mcp/workshop/index.html` 查看离线回放。生成页面前，[演示程序](../../examples/studio/demo.mjs)通过官方 TypeScript SDK 建立多个独立连接，分别执行教学、重启后的复用和单项任务调用。以下文件都位于该目录内。
@@ -67,7 +68,7 @@ CLI=./node_modules/.bin/any2mcp
 在仓库根目录执行。依赖兼容的 `sort`，额外的办公过滤器需安装 LibreOffice，可省略 `--with-office`。[脚本](../../examples/studio/catalog.mjs)只使用[固定的测试授权](../../examples/studio/permissions.mjs)。目录里没有通过检查的操作不会进入选择过程。
 
 ```sh
-npm run studio:catalog -- --with-office --out .any2mcp/commands
+node examples/studio/catalog.mjs --with-office --out .any2mcp/commands
 ```
 
 本机实测有 42 项固定命令操作、13 项从帮助学习的操作、4 项文档转换和 4 项办公过滤器。`a2m_learn` 只收到三组去重样例及单步限制，试了 98 个方案、调用 162 次，选定 `sort_unique`。生成的 `tasks/distinct_records/mcp.json` 仅持有 `--only sort_unique --allow-pack sort`。独立客户端对 20 组新文本逐项比对。`catalog.json`、`decision.json`、`results.json` 分别记录可用操作、选择结果和调用输出。数量随环境改变，详见[工具包](../tools/kit.md)。

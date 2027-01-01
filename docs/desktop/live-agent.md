@@ -6,10 +6,10 @@
 
 ## 1. 启动本机模型
 
-准备一个已审阅的本机 GGUF 模型和支持结构化输出的 `llama-server`。以下命令假定当前目录已有 `Qwen3-4B-Q4_K_M.gguf`，端口 18742 空闲。
+准备一个已审阅的本机 GGUF 模型和支持结构化输出的 `llama-server`。选择适合工具调用的模型，把其路径赋给 `ANY2MCP_MODEL_FILE`，确认端口 18742 空闲。也可以直接把生成的 `mcp.json` 交给已有的 Agent，跳过本机模型步骤。
 
 ```sh
-llama-server --model ./Qwen3-4B-Q4_K_M.gguf \
+llama-server --model "$ANY2MCP_MODEL_FILE" \
   --alias local-operator --host 127.0.0.1 --port 18742 \
   --reasoning off --parallel 1 -c 16384
 ```

@@ -31,13 +31,13 @@ node dist/cli.js teacher-ui --tools "$work/tools" --workspace "$work/tasks" \
 安装依赖后，在仓库根目录运行库存和运费示例。运费示例使用仓库中的[合成配送服务](../../examples/peer/service.mjs)。
 
 ```sh
-npm run inventory
-npm run teacher -- --out .any2mcp/shipping
+node examples/teacher/inventory.mjs
+node examples/teacher/demo.mjs --out .any2mcp/shipping
 ```
 
 1. **库存**。`inventory` 在临时本机网页上演示三次计算可用数量，并在独立上下文中复验。将新能力与合成 CSV 加入工作台，用两件商品演示“查库存、取两列、算可用数量”。页面用第三件商品核对答案，生成 `free_stock(sku)`。在工作台查询第四件商品得到 52 件。新的 SDK 客户端查询第五件商品得到 53 件。改变原网页文档后，旧工具须拒绝执行。演示使用真实的无头浏览器和 stdio 通信，退出时清理临时文件。
 2. **运费**。`teacher` 建立持久示例，在两轮中各调用三个工具，额外验证一笔新订单。生成的 `tasks/shipping_fee/mcp.json` 仅允许查询运费，再由另一个客户端验证十二笔未见订单。工作目录里同时有合成源文件，保留这些文件和目录位置才可以继续运行。重新演示时请指定新目录。
-3. **扩大目录**。对可信程序可选运行 `npm run teacher -- --out .any2mcp/large --full`。它还会探测本机工具包、ICU、VS Code 语言服务、LibreOffice 过滤器、[Calc 固定运算](../files/calc.md)和 Darwin units，具体数量依安装环境而变。`teacher.json` 是教学权限，能将样例交给该目录中所有已批准的程序。普通使用者只需单任务配置。需要每项工具的独立客户端和预览时，可运行[工具库实验](../tools/library.md)。
+3. **扩大目录**。对可信程序可选运行 `node examples/teacher/demo.mjs --out .any2mcp/large --full`。它还会探测本机工具包、ICU、VS Code 语言服务、LibreOffice 过滤器、[Calc 固定运算](../files/calc.md)和 Darwin units，具体数量依安装环境而变。`teacher.json` 是教学权限，能将样例交给该目录中所有已批准的程序。普通使用者只需单任务配置。需要每项工具的独立客户端和预览时，可运行[工具库实验](../tools/library.md)。
 
 ## 如何录制自己的运费任务
 

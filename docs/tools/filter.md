@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run discover
+npm run build
+node examples/discover.mjs
 ```
 
 [演示](../../examples/discover.mjs)先从两组检索示范学习一个[跨页网页搜索](../web/search.md)，再从本机 Prettier 的帮助生成候选配置。它会逐项对照仓库中已经审阅过的参数范围，只有完全符合时才运行学习。随后生成 `find_exhibitions.rows → format_collection.text` 的工作流。对外仅公开 `museum_export(keyword)`。三个新查询分别返回一条、三条和零条记录。

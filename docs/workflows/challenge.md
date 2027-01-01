@@ -4,7 +4,7 @@
 
 ## 三种价格，应该再查哪件商品
 
-在仓库根目录运行 `npm run challenge`。[演示](../../examples/challenge/demo.mjs)使用一份合成的[商品表](../../examples/challenge/prices.csv)。前两件商品的标价、门店价和网价完全相同。拿任意一列当作 `price`，都能通过两条训练样例。第三件商品是独立留出，程序不会用它来选列。
+在仓库根目录运行 `npm run build && node examples/challenge/demo.mjs`。[演示](../../examples/challenge/demo.mjs)使用一份合成的[商品表](../../examples/challenge/prices.csv)。前两件商品的标价、门店价和网价完全相同。拿任意一列当作 `price`，都能通过两条训练样例。第三件商品是独立留出，程序不会用它来选列。
 
 [试探文件](../../examples/challenge/probes.json)列出另外三件商品。报告只返回输入编号、分歧字段及分组统计。下表中的业务解释来自公开演示数据。
 

@@ -4,7 +4,7 @@
 
 ## 计算可用库存
 
-安装项目开发依赖后，在仓库根目录运行 `npm run wasm`。[演示](../../examples/wasm/demo.mjs)把[库存模块](../../examples/wasm/stock.wat)编译到临时目录，通过 CLI 学习并用独立的 MCP stdio 服务计算新输入，完成后清理。要保留工具，可以在新的示例目录依次运行以下命令。
+安装项目开发依赖后，在仓库根目录运行 `npm run build && node examples/wasm/demo.mjs`。[演示](../../examples/wasm/demo.mjs)把[库存模块](../../examples/wasm/stock.wat)编译到临时目录，通过 CLI 学习并用独立的 MCP stdio 服务计算新输入，完成后清理。要保留工具，可以在新的示例目录依次运行以下命令。
 
 ```sh
 npm run build

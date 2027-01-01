@@ -6,7 +6,7 @@
 
 ## 运行馆藏配送示例
 
-安装依赖后，在仓库根目录运行 `npm run peer`。[示例](../../examples/peer/demo.mjs) 启动[单文件服务](../../examples/peer/service.mjs)，发现三项方法。两个方法具有明确的只读和封闭环境声明。第三个 `legacyLabel` 缺少标注，仅显示拒绝原因 `PEER_EFFECT`。前两个方法各使用两组训练样例和一组独立留出样例。
+安装依赖后，在仓库根目录运行 `npm run build && node examples/peer/demo.mjs`。[示例](../../examples/peer/demo.mjs) 启动[单文件服务](../../examples/peer/service.mjs)，发现三项方法。两个方法具有明确的只读和封闭环境声明。第三个 `legacyLabel` 缺少标注，仅显示拒绝原因 `PEER_EFFECT`。前两个方法各使用两组训练样例和一组独立留出样例。
 
 | 步骤 | 输入 | 结果 |
 | --- | --- | --- |

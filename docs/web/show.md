@@ -9,14 +9,15 @@ v0.14 起，录制结果也保留选中控件的标识摘要。布局变化会�
 在仓库根目录安装项目依赖，并准备好项目使用的 Chrome 或 Chromium。运行以下命令。
 
 ```sh
-npm run show
+npm run build
+node examples/show/demo.mjs
 ```
 
 [演示](../../examples/show/demo.mjs)临时启动[纸箱盘点页](../../examples/show/stock.html)。Playwright 在真实浏览器页面中填数和点击，使用和手动操作相同的录制器。两个按钮和两个结果区中，选中的是第二个按钮和第二个结果区。学习后使用独立的标准输入输出 MCP 客户端传入库存 63、预留 14，得到 `{"result":"49 件"}`。
 
 ## 数字与配送区域混合示范
 
-v0.15 起可以组合数字框和原生单选下拉框。运行 `npm run show-select`，在无头浏览器中完成[分区运费试算](../../examples/show-select/shipping.html)的三轮采集、逐例复验和第四区的真实 MCP 调用。每 500 克算一份，向上取整。East、West、North、South 每份分别计 120、180、240、300 分。
+v0.15 起可以组合数字框和原生单选下拉框。运行 `node examples/show-select/demo.mjs`，在无头浏览器中完成[分区运费试算](../../examples/show-select/shipping.html)的三轮采集、逐例复验和第四区的真实 MCP 调用。每 500 克算一份，向上取整。East、West、North、South 每份分别计 120、180、240、300 分。
 
 亲手操作时，先在仓库根目录开启独立的[演示服务](../../examples/show-select/app.mjs)。
 

@@ -7,7 +7,8 @@
 仓库示例需要 Node.js 20.19+、npm 及本机 Chrome 或 Playwright Chromium。安装依赖后在仓库根目录运行以下命令。输出目录必须是新目录。
 
 ```sh
-npm run branches -- --out .any2mcp/materials
+npm run build
+node examples/branches/window.mjs --out .any2mcp/materials
 ```
 
 默认使用 Chrome。已有 Playwright Chromium 时可先设置 `ANY2MCP_BROWSER=chromium`。窗口离线运行，默认生成 `inventory.csv` 和 `orders.ods`，各有 8 条合成记录。读取 ODS 无需安装 Office。
@@ -32,7 +33,7 @@ npm run branches -- --out .any2mcp/materials
 通过启动参数传入 2 至 4 份已审核的非敏感[本地数据快照](../files/dataset.md)，每份文件重复一次 `--file`。例如复用先前生成的文件，调换文件顺序，并改用新的输出目录。
 
 ```sh
-npm run branches -- --out .any2mcp/reordered \
+node examples/branches/window.mjs --out .any2mcp/reordered \
   --file .any2mcp/materials/orders.ods \
   --file .any2mcp/materials/inventory.csv
 ```
@@ -68,7 +69,7 @@ npm run branches -- --out .any2mcp/reordered \
 以下命令只操作合成样例，不打开可见窗口。它会检查增删示范、重复键拒绝、分支汇合、两次试算、缺失键拒绝及关闭窗口后的三次新调用。生成 `before.png`、`after.png` 和 `checks.json`，截图包含合成示范和结果。`--check` 禁止与 `--file` 组合。
 
 ```sh
-npm run branches -- --out .any2mcp/materials-check --check
+node examples/branches/window.mjs --out .any2mcp/materials-check --check
 ```
 
 需要核查本地安装时，先在源码仓库安装开发依赖并运行 `npm run build`。再切换到含可信 `node_modules/any2mcp/dist` 的安装目录，执行 `node /绝对路径/Any2MCP/examples/branches/window.mjs --installed --out materials-installed --check`。此模式从安装目录加载学习逻辑、CLI 和服务，窗口与合成数据写入器仍由源码仓库提供。

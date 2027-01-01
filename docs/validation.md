@@ -43,19 +43,42 @@ node examples/app-kit/sandbox.mjs review .any2mcp/playlist-lab "$REQUEST" --conf
 
 用相同参数再次调用，换 `reader.json` 查证。能运行终端命令或控制 Docker 的客户端也能直接审批和操作测试环境。首个终端按 Ctrl+C 或一小时后容器退出，数据和连接随即失效。下次使用新目录。
 
+## 用自己的 Agent 预约本地日程
+
+构建项目后，用断网的 [khal](https://khal.readthedocs.io/en/latest/usage.html) 临时日历测试 2030 年 5 月的 UTC 日程。没有真实账号、参会人或邀请。终端保持运行，退出方式同歌单示例。
+
+```sh
+docker build --target calendar -t any2mcp-calendar:0.71 - < examples/app-kit/Dockerfile
+CALENDAR=$(docker image inspect --format '{{.Id}}' any2mcp-calendar:0.71)
+node examples/app-kit/sandbox.mjs "$CALENDAR" .any2mcp/calendar-lab --calendar
+```
+
+让 Agent 用 `reader.json` 的 `find_calendar_event` 核对三条示范。接入 `calendar.json` 调用 `schedule_event`，参数可用 `{"topic":"值班交接","startAt":"2030-05-20T23:35:00Z","minutes":"80","requestId":"calendar_demo_0001"}`。核对预览到次日 00:55 结束，将返回的 `request` 赋给 `REQUEST`。在另一终端里检查，决定批准后再执行第二行。
+
+```sh
+node examples/app-kit/sandbox.mjs review .any2mcp/calendar-lab "$REQUEST"
+node examples/app-kit/sandbox.mjs review .any2mcp/calendar-lab "$REQUEST" --confirm-write
+```
+
+用原参数重试，再用只读连接核对新增一条。更换标题和请求 ID 后再次申请相同时段，首次调用仍返回预览，本机审批时会收到 `APP_KIT_TIME_CONFLICT`。要让 Agent 自行设计参数名，用 `author.json` 查看示范、预览和发布。把返回的 `pin` 赋给 `PIN`，运行 `node examples/app-kit/sandbox.mjs connect .any2mcp/calendar-lab "$PIN"` 加载生成的主机配置。
+
+**独立接入试验**　在另一份空白日历中，一名独立 Codex Agent 获得开发用 MCP、程序帮助、测试配置路径、时区、日期格式和查询覆盖要求。未提供草案或操作示例。它自行设计三组示范和查询，首份草案通过录制。人工审核后，Agent 发布 `add_event` 和 `find_event`，分别申请 2032 年 2 月 28 日 23:40 开始的 55 分钟日程和 29 日 22:40 开始的 70 分钟日程。批准并执行后，两次重放分别返回原 ID。独立解析文件得到 5 条日程，3 份示范原件的摘要都未变化。这是一次有环境提示的接入，工具核心已支持该时间格式。下方自动化测试复验同类能力，不能替代新 Agent 的接入测试。
+
 ## 从命令行示范学习业务操作
 
-构建项目后，可运行[三项真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
+构建项目后，可运行[真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
 
 ```sh
 docker build -t any2mcp-collection:0.68 - < examples/app-kit/Dockerfile
 ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.68) \
-  ANY2MCP_PLAYLIST_IMAGE="$PLAYLISTS" node --test test/app-kit*.test.mjs
+  ANY2MCP_PLAYLIST_IMAGE="$PLAYLISTS" ANY2MCP_CALENDAR_IMAGE="$CALENDAR" node --test test/app-kit*.test.mjs
 ```
 
 测试客户端向开发用 MCP 提交[Calibre 书目](../examples/app-kit/library.mjs)、[MPD 队列](../examples/app-kit/media.mjs)和 [Taskwarrior 项目任务](../examples/app-kit/tasks.mjs)的示范。每项用两组学习、一组验证，再经业务 MCP 写入两组新值。独立读取应用数据，重连后重复请求，最终各有五条。MPD 和 Calibre 各生成一个独立的只读服务，验证查询成功且不能写入。Calibre 另做三次示范改名和两次新书改名，每次比较全库的 ID、书名和作者。只用合成数据和静音样本。
 
-多列表测试对项目名做精确筛选，检查未授权子项目中的同名任务未受影响。传入上节的 `PLAYLISTS` 才会运行歌单测试。对两张歌单分别读回，核对保存的 `.m3u` 内容与顺序及空播放队列。两类测试均从同一录制生成一个可选目标的工具和一个固定目标的独立服务，分别验证拒绝越权参数、重复请求、跨列表同名条目和重连。
+多列表测试对项目名做精确筛选，检查未授权子项目中的同名任务未受影响。传入歌单示例的 `PLAYLISTS` 才会运行歌单测试。对两张歌单分别读回，核对保存的 `.m3u` 内容与顺序及空播放队列。两类测试均从同一录制生成一个可选目标的工具和一个固定目标的独立服务，分别验证拒绝越权参数、重复请求、跨列表同名条目和重连。
+
+[日历测试](../examples/app-kit/calendar.mjs)需要上节的 `CALENDAR`，独立解析 `.ics`，覆盖跨夜、月末、审批后时段被占用、重连重试和配置变化。Taskwarrior 用同一推断逻辑验证[截止时间](https://taskwarrior.org/docs/dates/)，包括闰日与非零秒。它们只证明已给出示范和完整查询时能验证这些操作。
 
 Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说明、MCP 工具定义与程序帮助，用首份草案实现了项目和任务名映射。临时目录禁止直接执行安装入口，改由 Node 启动后通过。现在的自动化测试会重放该草案，不能据此估计新应用的接入成功率。
 
@@ -122,7 +145,16 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_EDIT_IMAGE="$EDIT" ANY2MCP_ATSPI_PANELS_IMAGE
 
 要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[节拍器与 Mousepad](../test/live-linux-auto.test.mjs)从两次跨窗口传值[合成工具](desktop/desktop-live.md#把两次传值合成一个工具)，第二次保持初始拍号。再用新拍号和速度连续调用，核对两侧回读、TXT 和重连清空。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 
-**模型已知局限**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
+**同一任务的两种接口**　两名独立 Codex Agent 分别通过 SDK 连接隔离的 KCalc。每题使用新窗口，只给任务和工具清单，不提供按键顺序或答案。三题是 `28 + 47`、从工单 716 的描述里忽略旧算式 `39 + 8` 并从 106 减去 39、用 252 除以 12。逐键工具分别调用 6、7、7 次，高层工具分别调用 1 次。测试端另行读取六个窗口，结果均为 75、67、21，未见多余写入。这里统计的是客户端修改操作次数，不含读取、工具生成或服务内部按键。
+
+用[Qt 镜像](desktop/desktop-live.md#qt-应用)复验两组调用与回读。自动回放不调用模型。要重新测 Agent 决策，请用两个独立上下文，只提供上述任务、对应服务和工具说明，分别比对实际调用、参数、停止时机和窗口回读。样本仅覆盖这一款软件，不能估计陌生应用的接入率。
+
+```sh
+ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" \
+  node --test --test-name-pattern='KCalc replays|operation group for kcalc' test/live-linux-operations.test.mjs
+```
+
+**历史小模型实验**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
 
 原生接口实测需要受信任的应用、对应版本和本机编译工具。先检查[编辑器](../test/live-application.test.mjs)及[办公软件](../test/live-native-office.test.mjs)的条件。仅启用本机具备的测试。
 

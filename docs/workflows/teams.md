@@ -32,7 +32,7 @@ team_cli config --team .any2mcp/line-review.json
 ## 带写入的协作
 
 ```sh
-npm run team
+node examples/team.mjs
 ```
 
 [笔记示例](../../examples/team.mjs)先在本机网页示范一次，再从 OpenAPI 学习只读标题接口。[研究角色](../../examples/teams/reading-note.json)接收主题，写入角色只接收生成的标题和调用者提供的请求编号。两个新主题在独立 MCP 会话中提交，再重启一次并复用首次请求编号。示例独立读回持久化列表，检查示范之外恰好有两条新增笔记。
@@ -41,7 +41,7 @@ npm run team
 
 ## 由第三个角色独立核验写入
 
-`npm run team-readback` 在本机启动标题服务、活动日程网页和独立查询服务。临时目录中有三项工具。协调器通过三个独立的 stdio MCP 进程运行它们。每个角色有自己的工具白名单、来源授权和版本锁。[演示](../../examples/team-readback.mjs)从两个新客户端提交同一意图，首次返回 `verified`，第二次返回 `already_present`。教学结束后，实际新增一场活动，共查询三次。
+`node examples/team-readback.mjs` 在本机启动标题服务、活动日程网页和独立查询服务。临时目录中有三项工具。协调器通过三个独立的 stdio MCP 进程运行它们。每个角色有自己的工具白名单、来源授权和版本锁。[演示](../../examples/team-readback.mjs)从两个新客户端提交同一意图，首次返回 `verified`，第二次返回 `already_present`。教学结束后，实际新增一场活动，共查询三次。
 
 [完整团队文件](../../examples/teams/verified-session.json)保留写工作流，在 `roles` 中增加独立的 `checker`，并在团队顶层增加 `readback`。
 

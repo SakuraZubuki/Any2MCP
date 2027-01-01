@@ -4,7 +4,7 @@
 
 ## 实际调用
 
-在项目根目录安装依赖后运行 `npm run units`。[演示](../../examples/units/demo.mjs)在临时目录发现工具，使用独立的 stdio MCP 客户端给每个工具传入一组[新样例](../../examples/units/validation.mjs)。本机的 Darwin units 定义库列出 751 个单位名和 62 个前缀，32 个候选均通过发现和额外验证。其他安装上的数量可能不同。
+在项目根目录安装依赖后运行 `npm run build && node examples/units/demo.mjs`。[演示](../../examples/units/demo.mjs)在临时目录发现工具，使用独立的 stdio MCP 客户端给每个工具传入一组[新样例](../../examples/units/validation.mjs)。本机的 Darwin units 定义库列出 751 个单位名和 62 个前缀，32 个候选均通过发现和额外验证。其他安装上的数量可能不同。
 
 演示还会从[模拟面板目录](../../examples/units/panels.csv)读取 `Panel-B` 的宽度 12.5 英寸，交给 `units_inch_to_cm` 得到 31.75 厘米，再交给 `units_cm_to_meter` 得到 0.3175 米。
 

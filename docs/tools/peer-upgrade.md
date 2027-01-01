@@ -6,7 +6,7 @@
 
 ## 跑一次完整演示
 
-在已经安装依赖的仓库根目录运行 `npm run peer-upgrade`。[演示](../../examples/peer-upgrade/demo.mjs) 使用[教学工作台](../workflows/teacher.md#用展馆目录试一次)的录制会话和真实 MCP 客户端，所有数据在临时目录中处理。
+在已经安装依赖的仓库根目录运行 `npm run build && node examples/peer-upgrade/demo.mjs`。[演示](../../examples/peer-upgrade/demo.mjs) 使用[教学工作台](../workflows/teacher.md#用展馆目录试一次)的录制会话和真实 MCP 客户端，所有数据在临时目录中处理。
 
 1. 先学习[旧插件](../../examples/peer/service.mjs)的配送区与运费方法，再从[合成展品表](../../examples/peer-upgrade/items.csv)学习展厅查询。通过两轮示范录制 `item_hall → delivery_zone → freight_cost`，第三轮独立验证，发布双角色工具 `shipping_estimate`。
 2. [新版插件](../../examples/peer-upgrade/delivery-v2.mjs)将费率与路线合并为一份表，并用整数计算不足半千克的计费份数。它保留服务名 `museum-logistics`，版本从 `1.0.0` 变为 `1.1.0`。

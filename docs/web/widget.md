@@ -6,7 +6,7 @@
 
 ## 两种布局
 
-在具备项目浏览器环境的机器上运行 `npm run widget`。演示临时启动[库存计算器](../../examples/widget/inventory.html)和[标签预览器](../../examples/widget/labels.html)，学出两个只读工具，再通过正式 MCP 客户端输入未参与学习的新值。
+在具备项目浏览器环境的机器上运行 `npm run build && node examples/widget/demo.mjs`。演示临时启动[库存计算器](../../examples/widget/inventory.html)和[标签预览器](../../examples/widget/labels.html)，学出两个只读工具，再通过正式 MCP 客户端输入未参与学习的新值。
 
 | 页面 | 学习到的动作                                                     | 新输入                              | 实际结果     |
 | ---- | ---------------------------------------------------------------- | ----------------------------------- | ------------ |

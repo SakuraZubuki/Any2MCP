@@ -8,7 +8,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run json
+npm run build
+node examples/json/demo.mjs
 ```
 
 这个命令启动受限的 [JSON Server 测试实例](../../examples/json/warehouse.mjs)，仅让本机 GET 请求访问临时商品集合。分页、筛选和 JSON 返回格式由安装的 JSON Server 1.0.0-beta.3 提供。示例通过 CLI 学习，再通过官方 SDK 发起实际 MCP 调用。
@@ -42,7 +43,7 @@ node dist/cli.js call inventory '{"aisle":"Drawer"}' --tools .any2mcp/products \
 
 ## 从查询接到原生应用
 
-在有本地图形会话和 Swift 工具链的 macOS 上，先审阅 [StockDesk.swift](../../examples/native/StockDesk.swift) 和[原生代码信任边界](../desktop/native.md)。然后执行 `npm run stock`。
+在有本地图形会话和 Swift 工具链的 macOS 上，先审阅 [StockDesk.swift](../../examples/native/StockDesk.swift) 和[原生代码信任边界](../desktop/native.md)。然后执行 `node examples/stock.mjs`。
 
 [库存演示](../../examples/stock.mjs)将商品数量命名为 `inventory`，再通过训练样例学习原生应用怎样从库存中扣除预留。用户只指定目标工具与两个输入 `aisle`、`held`。程序匹配中间字段，生成两个角色及固定版本的 MCP 配置。客户端只获得 `available_stock`。示例用 20 个未参与学习的货位与独立计算结果逐一比较。零匹配和多匹配都会因缺少唯一数量而停止。
 

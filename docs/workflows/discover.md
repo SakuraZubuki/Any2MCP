@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run find-route -- --out .any2mcp/visitor
+npm run build
+node examples/routes/window.mjs --out .any2mcp/visitor
 ```
 
 1. 检查右侧列出的四个合成文件。点击「自动发现并验证」。两份分区表都能解释 T16 和 T27，系统会列出两条流程。此时没有发布任何工具。页面不会显示模型猜出的答案。
@@ -21,7 +22,7 @@ npm run find-route -- --out .any2mcp/visitor
 使用自己的数据时，可以重复提供 `--file` 和 `--page`，或指定一份 `--spec` 文档、`--origin` 和逐项 `--candidate`。例如把下面三个文件换成已确认可用的本地快照。表单为空时可先照 [find.json](../../examples/routes/find.json) 输入四对值。
 
 ```sh
-npm run find-route -- --out .any2mcp/my-fair \
+node examples/routes/window.mjs --out .any2mcp/my-fair \
   --file examples/routes/halls.json --file examples/routes/tickets.csv \
   --file examples/routes/sections.tsv
 ```
@@ -48,7 +49,7 @@ node dist/cli.js discover examples/routes/find.json \
 ## 让真实软件完成中间操作
 
 ```sh
-npm run routes -- --out .any2mcp/mixed --live
+node examples/routes/demo.mjs --out .any2mcp/mixed --live
 ```
 
 还需可信的本机 [ICU uconv](../tools/icu.md)。不传 `--live` 时运行完整验收后退出。示例启动自己的 HTTP 服务，使用本机真实浏览器和 ICU。模拟目录按合成数据返回 HTML 和 JSON。`request.json` 的来源顺序为 OpenAPI、转小写、网页表格、转大写、CSV。给出的答案和上一例完全相同，这次网页只接受大写分区。
@@ -76,6 +77,8 @@ npm run routes -- --out .any2mcp/mixed --live
 线性模式必须批准 `--confirm-samples` 和 `--confirm-handoffs`。若要逐项限制中间值的去向，可改用[分支模式的独立授权文件](flow-policy.md)。学习会真实调用候选工具，某个程序可能收到来自其他已批准来源、最终未采用的中间值。网页和 API 只接受 `http://127.0.0.1` 上的非特权端口。OpenAPI 只读取已审核、无需认证的无参数 GET 对象数组，整份返回在本机处理。声明、工具清单和浏览器表单本身都无法授权。
 
 ## 怎样判断解释是否足够
+
+运行 `node examples/routes/compare.mjs`，用四组合成数据对比只给出起点和终点、补充交接值、指定操作顺序三种条件下的结果。
 
 - 搜索只看最后两行之前的示范。原始数据文件和查询列表可以包含验收行，选择器不会使用保留行的期望值。若提供 `via`，每个有标注的训练行按顺序写出全部中间值，标注长度必须一致。最后两行禁止写 `via`。
 - 从一步开始逐层扩展，默认 `maxSteps` 为 4。每条路径内，同一文件、同一张网页表格、同一 API 操作和同一目录工具各最多用一次。中间值要有训练差异。不同路径即使得到相同值也分别保留。最短是选择偏好，存在更长的合理解释时仍需人工核对。

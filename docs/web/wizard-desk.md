@@ -7,7 +7,8 @@
 在已经安装依赖和 Chrome 的源码目录中执行下列命令。每次指定一个新目录。
 
 ```sh
-npm run wizard-desk -- --out .any2mcp/frames
+npm run build
+node examples/wizard-desk/window.mjs --out .any2mcp/frames
 ```
 
 窗口会在 `127.0.0.1` 的随机端口启动[格间计算器](../../examples/wizard-desk/frames.html)。第一页输入原画张数，选择一张原画放一帧或两帧。第二页选择放映帧率，再决定是否加两秒片尾。最后一页同时显示总帧数和毫秒数。
@@ -40,7 +41,7 @@ npm run wizard-desk -- --out .any2mcp/frames
 仅使用已经审阅、获准试算的纯计算页面。系统可能尝试多个按钮。不要提供会更改数据、发送消息、要求登录或涉及敏感输入的页面。
 
 ```sh
-npm run wizard-desk -- --out .any2mcp/wizard-custom --url http://127.0.0.1:4321/cover
+node examples/wizard-desk/window.mjs --out .any2mcp/wizard-custom --url http://127.0.0.1:4321/cover
 ```
 
 - 使用显式端口 1024 至 65535 和简单路径，不附加查询、片段或凭据。提交前不访问指定网址。学习和每次调用各自只获取一份 HTML，离线回放，使用新的浏览器上下文，不携带用户会话。自选页面不在窗口内渲染或截图。
@@ -50,7 +51,7 @@ npm run wizard-desk -- --out .any2mcp/wizard-custom --url http://127.0.0.1:4321/
 ## 无头验收
 
 ```sh
-npm run wizard-desk -- --out .any2mcp/frames-check --check
+node examples/wizard-desk/window.mjs --out .any2mcp/frames-check --check
 ```
 
 `--check` 只使用内置合成应用，不能与 `--url` 同用。它会核对错误验收行没有发布、候选收敛过程、三张真实页面回放、窗口内两次试算，以及关闭后应用与 MCP 同时重启的两次新输入调用。它还会验证非法帧率、越界张数、多余参数、相同网址下页面内容改变均被拒绝，恢复原页面后可以再次调用。

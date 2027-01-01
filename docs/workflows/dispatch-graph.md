@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run dispatch-graph -- --out .any2mcp/dispatch --live
+npm run build
+node examples/dispatch-graph/demo.mjs --out .any2mcp/dispatch --live
 ```
 
 省略 `--live` 可只做自动验收。演示使用临时的本机端口，先执行发现、复验、拒绝测试和重启测试，最后才打开试用窗口。

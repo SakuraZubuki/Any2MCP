@@ -7,7 +7,8 @@
 在已安装项目依赖、Chrome 和受支持的 LibreOffice Calc 的源码目录中运行下列命令。请选择新的输出目录。
 
 ```sh
-npm run sheet-desk -- --out .any2mcp/lighting
+npm run build
+node examples/sheet-desk/window.mjs --out .any2mcp/lighting
 ```
 
 内置示例会在输出目录中生成合成工作簿 `stage.xlsx`。左边显示工作表的实际列名和引用关系。蓝色表示数值列，绿色表示公式列。右边的工单独立于模板中的数据行。
@@ -32,7 +33,7 @@ npm run sheet-desk -- --out .any2mcp/lighting
 仅选择你有权读取、已审阅并信任的本机工作簿。窗口启动时会静态检查模板并显示列名。你可以直接填写工单，也可以用 `--examples` 预填经过审阅的非敏感示范。
 
 ```sh
-npm run sheet-desk -- --out .any2mcp/venue --workbook ./venue.xlsx --examples ./orders.json
+node examples/sheet-desk/window.mjs --out .any2mcp/venue --workbook ./venue.xlsx --examples ./orders.json
 ```
 
 例如，`venue.xlsx` 的 A、B 列分别是观众席数和已预约数，C 列是剩余空席。第一行放标题，后续各行的 A、B 列填整数。C2 写 `=A2-B2`，向下复制。对应的 `orders.json` 可以这样写。
@@ -56,7 +57,7 @@ npm run sheet-desk -- --out .any2mcp/venue --workbook ./venue.xlsx --examples ./
 ## 无头验收
 
 ```sh
-npm run sheet-desk -- --out .any2mcp/light-check --check
+node examples/sheet-desk/window.mjs --out .any2mcp/light-check --check
 ```
 
 `--check` 仅使用内置合成文件，不接受 `--workbook` 或 `--examples`。验收会检查歧义拒绝、补充字段、错误验收拒绝、两次窗口内调用及关闭后通过保存配置重启的两次试算，并验证多余参数、非法整数、结果溢出和模板更改均会被拒绝。最后恢复合成模板，核对原始字节摘要并重新调用。

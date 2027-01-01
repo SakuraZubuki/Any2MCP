@@ -9,7 +9,8 @@
 安装项目依赖与浏览器后，在仓库根目录执行以下命令。
 
 ```sh
-npm run journey
+npm run build
+node examples/journey/demo.mjs
 ```
 
 [演示脚本](../../examples/journey/demo.mjs)临时启动[静态预约网站](../../examples/journey/app.mjs)，根据[两组样例](../../examples/journey/examples.json)学习 `book_room`，再从两个独立的 MCP 客户端用相同的请求 ID 调用。脚本直接检查网站记录，并在退出时清理临时服务和目录。

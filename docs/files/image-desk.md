@@ -7,7 +7,8 @@
 在已安装依赖、Chrome 与本机读取工具的源码目录中运行下列命令。每次使用一个新目录。
 
 ```sh
-npm run image-desk -- --out .any2mcp/image-lesson
+npm run build
+node examples/image-desk/window.mjs --out .any2mcp/image-lesson
 ```
 
 默认生成八张灰度 PNG。窗口离线运行，点击缩略图可以查看原图的宽高与像素总数。默认由本机 `magick`、`exiftool`、`sips` 分别读取尺寸，每个结果都必须与 PNG 文件头一致。缺少其中一项时，请显式选择本机已有的工具，例如追加 `--reader magick --reader exiftool`。`sips` 仅适用于 macOS。
@@ -33,7 +34,7 @@ npm run image-desk -- --out .any2mcp/image-lesson
 按[图集格式和 PNG 限制](raster.md#适用范围)准备 `images.json`，至少三张图，要试算未见图片则至少四张。审阅后用 `--collection` 允许窗口读取并预览该集合。
 
 ```sh
-npm run image-desk -- --out .any2mcp/artwork \
+node examples/image-desk/window.mjs --out .any2mcp/artwork \
   --collection ./artwork/images.json --reader magick --reader exiftool
 ```
 

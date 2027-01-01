@@ -72,7 +72,7 @@ node "$CLI" call size '{"image":"label8"}' --tools next --only size \
 
 ## 未筛选样本实验
 
-从仓库根目录运行 `npm run benchmark:raster -- --out .any2mcp/quality`。需要本机 Tesseract 和英语模型。实验先用 3 张已知图生成识别工具，再将其扩充至 63 张图。新编号按 `(1049 + 2371 × i) mod 10000` 生成，`i` 从 0 到 59，保留前导零。数字均使用同一种自绘笔画、固定尺寸 300 × 128。所有图片在首次试读前确定，未按识别结果删换。
+从仓库根目录运行 `node examples/raster/benchmark.mjs --out .any2mcp/quality`。需要本机 Tesseract 和英语模型。实验先用 3 张已知图生成识别工具，再将其扩充至 63 张图。新编号按 `(1049 + 2371 × i) mod 10000` 生成，`i` 从 0 到 59，保留前导零。数字均使用同一种自绘笔画、固定尺寸 300 × 128。所有图片在首次试读前确定，未按识别结果删换。
 
 [实验脚本](../../examples/raster/benchmark.mjs)先通过真实 MCP 调用 60 张新图，再由独立进程使用 [verify](../maintenance/verification.md) 复核全部 63 张。`reference.json` 的答案直接来自制图前确定的字符串。`checks.json` 保存本次合成实验的预期值和识别值。`verification.json` 只含状态和差异字段。脚本运行成功表示两次测量一致，是否可交付请看 `configExported`。只有全部对照一致时脚本才写 `mcp.json`。
 

@@ -43,22 +43,22 @@ node dist/cli.js live-agent .any2mcp/my-page --pin PIN \
 先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或离线复核四个原版应用，审阅来源和许可。无需提供示范、CSS 选择器、动作清单或站点代码。演示会重新核对每份文件的摘要。
 
 ```sh
-npm run explore -- --mode all --out .any2mcp/explore-run \
+node examples/explore/demo.mjs --mode all --out .any2mcp/explore-run \
   --endpoint http://127.0.0.1:18742
 ```
 
-如已按[本机演示说明](../desktop/live.md)准备 Qwen3 与 llama-server，以下命令会临时启动模型并显示实际操作窗口。`handoff` 模式把这两个指定网页的观察交给同一个本机模型。
+如已按[本机演示说明](../desktop/live.md)配置本机模型、摘要与 llama-server，以下命令会临时启动模型并显示实际操作窗口。`handoff` 模式把这两个指定网页的观察交给同一个本机模型。
 
 ```sh
-npm run explore:local -- --mode handoff --visible --out .any2mcp/two-windows
-npm run explore:local -- --mode notes --visible --out .any2mcp/new-note \
+node examples/live/local.mjs --explore --mode handoff --visible --out .any2mcp/two-windows
+node examples/live/local.mjs --explore --mode notes --visible --out .any2mcp/new-note \
   --goal '请创建笔记，标题是出发，正文是明早七点集合。'
 ```
 
 也可直接指定另一个本地网页，按需要添加 `--asset`。这条命令会授权在该页面的独立副本中试用控件，随后把生成的服务交给模型。
 
 ```sh
-npm run explore:local -- --target ./my-app.html --visible \
+node examples/live/local.mjs --explore --target ./my-app.html --visible \
   --goal '用页面上的工具比较两行文本 North 和 South。' --out .any2mcp/explore-custom
 ```
 

@@ -6,7 +6,7 @@
 
 ## 一次跑完
 
-安装开发依赖后在仓库根目录运行 `npm run rpc`。[演示](../../examples/rpc/demo.mjs) 用 [json-rpc-2.0](https://github.com/shogowada/json-rpc-2.0) 的 `JSONRPCServer` 启动[本机合成馆藏服务](../../examples/rpc/service.mjs)，离线导入[三项方法](../../examples/rpc/openrpc.json)，检查导入阶段的请求数为零，再通过 stdio MCP 执行。服务和临时目录用完即清理。
+安装开发依赖后在仓库根目录运行 `npm run build && node examples/rpc/demo.mjs`。[演示](../../examples/rpc/demo.mjs) 用 [json-rpc-2.0](https://github.com/shogowada/json-rpc-2.0) 的 `JSONRPCServer` 启动[本机合成馆藏服务](../../examples/rpc/service.mjs)，离线导入[三项方法](../../examples/rpc/openrpc.json)，检查导入阶段的请求数为零，再通过 stdio MCP 执行。服务和临时目录用完即清理。
 
 | 工具 | 参数形式 | 实测返回 |
 | --- | --- | --- |
@@ -85,6 +85,6 @@ node dist/cli.js pipe lookupBook.hall lookupHall.code '{"code":"002"}' --tools "
 
 [内联项目](../../examples/rpc/project.mjs) 为每个来源声明 `kind: "rpc"`、`url`、完整的 `document` 对象和相同的 `name` 与 `operation`。它只选择 `lookupBook` 和 `lookupHall`，提供编号到馆名的三组样例，不指定工具顺序或中间字段。
 
-`npm run rpc` 执行这项生成任务。独立运行时，`generate` 需要 `--confirm-samples`、`--allow-origin` 以及每个来源各自的 `--allow-rpc`。批准前检查所有示例和中间值都可以交给这些方法。系统用前两组推断出 `input.id → lookupBook.code`、`lookupBook.hall → lookupHall.code`、`lookupHall.name → hall`，将第三组留到验证阶段。生成的配置只对外提供 `locateBook`。
+`node examples/rpc/demo.mjs` 执行这项生成任务。独立运行时，`generate` 需要 `--confirm-samples`、`--allow-origin` 以及每个来源各自的 `--allow-rpc`。批准前检查所有示例和中间值都可以交给这些方法。系统用前两组推断出 `input.id → lookupBook.code`、`lookupBook.hall → lookupHall.code`、`lookupHall.name → hall`，将第三组留到验证阶段。生成的配置只对外提供 `locateBook`。
 
 运行 `npm run build && node --test test/rpc.test.mjs`。[专项测试](../../test/rpc.test.mjs) 会从导出的配置重新启动 MCP，用训练和验证都没用过的 `004` 查询到 `南馆`，并验证未授权时不会向服务发送示例。

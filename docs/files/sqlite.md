@@ -4,7 +4,7 @@
 
 ## 运行真实的跨格式示例
 
-在已安装项目依赖的仓库根目录运行 `npm run sqlite`。[生成器](../../examples/sqlite/sample.mjs) 让 Python 的 sqlite3 在内存中创建三条虚构馆藏记录并导出快照。[演示程序](../../examples/sqlite/demo.mjs) 在临时目录里学习两个 SQLite 工具和一个 TSV 工具，启动 stdio MCP 并验证以下结果，最后删除目录。
+在已安装项目依赖的仓库根目录运行 `npm run build && node examples/sqlite/demo.mjs`。[生成器](../../examples/sqlite/sample.mjs) 让 Python 的 sqlite3 在内存中创建三条虚构馆藏记录并导出快照。[演示程序](../../examples/sqlite/demo.mjs) 在临时目录里学习两个 SQLite 工具和一个 TSV 工具，启动 stdio MCP 并验证以下结果，最后删除目录。
 
 | 步骤 | 输入 | 已验证的结果 |
 | --- | --- | --- |

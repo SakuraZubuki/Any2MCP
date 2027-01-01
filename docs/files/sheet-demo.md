@@ -10,10 +10,11 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run sheet -- --out .any2mcp/exam-test
+npm run build
+node examples/sheet/demo.mjs --out .any2mcp/exam-test
 ```
 
-已经构建时可直接执行 `node examples/sheet/demo.mjs --out .any2mcp/exam-test2`。验证独立安装包时，保留仓库依赖，在已经安装 `node_modules/any2mcp` 的测试目录执行以下命令。
+再次运行时请更换输出目录，例如 `node examples/sheet/demo.mjs --out .any2mcp/exam-test2`。验证独立安装包时，保留仓库依赖，在已经安装 `node_modules/any2mcp` 的测试目录执行以下命令。
 
 ```sh
 repo=/absolute/path/to/Any2MCP

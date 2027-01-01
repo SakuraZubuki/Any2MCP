@@ -6,7 +6,7 @@
 
 ## 整理一批库存编号
 
-在仓库根目录安装依赖后，运行 `npm run vim`。[演示程序](../../examples/vim/demo.mjs)使用临时清单完成学习、授权、MCP 调用和自动核对。要保留生成的工具，请选择一个新目录执行以下命令。
+在仓库根目录安装依赖后，运行 `npm run build && node examples/vim/demo.mjs`。[演示程序](../../examples/vim/demo.mjs)使用临时清单完成学习、授权、MCP 调用和自动核对。要保留生成的工具，请选择一个新目录执行以下命令。
 
 ```sh
 npm run build
@@ -55,7 +55,7 @@ node dist/cli.js call sort_distinct_lines '{"text":"B-12\nA-03\nB-12\nC-02\nA-03
 
 ## 两步编辑
 
-统一零件编号时，直接排序去重会保留 `Zulu` 和 `zulu` 两行。给出[混合大小写的示范](../../examples/vim-chain/lines.json)，让 Vim 找出能合并它们的操作顺序。运行 `npm run vim-chain` 可在临时目录完成[学习与 MCP 调用](../../examples/vim-chain/demo.mjs)。要保留工具，请在仓库根目录执行以下命令，输出到新目录。
+统一零件编号时，直接排序去重会保留 `Zulu` 和 `zulu` 两行。给出[混合大小写的示范](../../examples/vim-chain/lines.json)，让 Vim 找出能合并它们的操作顺序。运行 `node examples/vim-chain/demo.mjs` 可在临时目录完成[学习与 MCP 调用](../../examples/vim-chain/demo.mjs)。要保留工具，请在仓库根目录执行以下命令，输出到新目录。
 
 ```sh
 npm run build

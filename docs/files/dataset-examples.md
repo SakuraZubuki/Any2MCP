@@ -4,7 +4,7 @@
 
 ## 用相同示例核对六种格式
 
-在仓库根目录安装依赖后执行 `npm run dataset-examples`。也可先运行 `npm run build`，再运行 `node examples/dataset-examples/demo.mjs`。
+在仓库根目录安装依赖后执行 `npm run build && node examples/dataset-examples/demo.mjs`。
 
 [演示程序](../../examples/dataset-examples/demo.mjs)把同一份[中文报价表](../../examples/dataset-examples/catalog.csv)按不同列顺序写成六种格式。六种格式共用[三组示例](../../examples/dataset-examples/samples.json)，内容见[网页查表](../web/table.md#比较两条新记录)。前两组确定唯一映射，最后一组独立复验。表中列号从 1 开始，输出顺序由第一组的字段顺序确定。
 

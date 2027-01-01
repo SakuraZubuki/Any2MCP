@@ -8,9 +8,10 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run upgrade
-npm run peer-upgrade
-npm run delivery -- --out .any2mcp/delivery
+npm run build
+node examples/upgrade/demo.mjs
+node examples/peer-upgrade/demo.mjs
+node examples/upgrade/delivery.mjs --out .any2mcp/delivery
 ```
 
 | 变化 | 实际执行与检查 |

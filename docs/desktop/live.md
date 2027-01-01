@@ -34,13 +34,13 @@ node dist/cli.js live-web http://127.0.0.1:8787/ --confirm-open --confirm-edit -
 **使用已有模型服务**　按[本机模型说明](live-agent.md)启动兼容的 llama-server，再执行下列命令。默认模型别名是 `local-operator`，可用 `--model` 更改。
 
 ```sh
-npm run live -- --endpoint http://127.0.0.1:18742 --out .any2mcp/first --visible
+node examples/live/demo.mjs --endpoint http://127.0.0.1:18742 --out .any2mcp/first --visible
 ```
 
-**使用固定的本机模型**　需要 PATH 中有 `llama-server`。将[指定版本的 GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b) 放到 `.any2mcp/models/Qwen3-4B-Q4_K_M.gguf`。约 2.50 GB，SHA-256 为 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`。启动器在本机核对摘要、临时启动模型并在任务结束后关闭。模型和网页资源都不随仓库分发。
+**可选的本机启动器**　0.71 起不再预选模型。使用 `examples/live/local.mjs` 前，确认 PATH 中有 `llama-server`，将可信 GGUF 的路径和预先核对的 64 位小写十六进制 SHA-256 分别导出为 `ANY2MCP_MODEL_FILE` 和 `ANY2MCP_MODEL_SHA256`。启动器先核对摘要，任务结束后关闭模型。未配置时，普通 `connect` 只生成服务，供自己的 Agent 连接。
 
 ```sh
-npm run live:local -- --out .any2mcp/first-local --visible
+node examples/live/local.mjs --out .any2mcp/first-local --visible
 ```
 
 两种方式均可添加以下参数。每次使用全新输出目录。
@@ -55,7 +55,7 @@ npm run live:local -- --out .any2mcp/first-local --visible
 在前三种模式中，可以用 `--goal '你的新目标'` 替换示例任务。对于含编辑器的模式，还可配合 `--file ./notes.txt` 传入新的文本。自定义任务不会套用内置示例的验收答案。
 
 ```sh
-npm run live:local -- --mode transfer --file ./notes.txt --visible \
+node examples/live/local.mjs --mode transfer --file ./notes.txt --visible \
   --goal '先读取 VS Code 里的清单。把每行逐条录入网页，勾选第一项和最后一项。' \
   --out .any2mcp/my-session
 ```

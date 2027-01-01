@@ -24,20 +24,20 @@ node dist/cli.js live-explore examples/collections/inventory.html \
 
 ## 本机模型复验
 
-先按[本机模型说明](../desktop/live.md)准备指定的 Qwen3 量化文件和 llama-server，模型不会随项目分发。下面的命令可以单独验证内置清单，不需要下载其他页面。
+先按[本机模型说明](../desktop/live.md)配置已选模型及其摘要并准备 llama-server，模型不会随项目分发。下面的命令可以单独验证内置清单，不需要下载其他页面。
 
 ```sh
-npm run collections:local -- --mode inventory --out .any2mcp/first-run
+node examples/live/local.mjs --collections --mode inventory --out .any2mcp/first-run
 ```
 
 完整实验还使用两个由 MDN 维护的原始网页。先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或复核 IndexedDB 笔记，再获取[购物清单](#mdn-购物清单验证)。已有购物清单目录时在下方获取命令末尾加 `--verify` 离线复核。每轮使用新的 `--out`。
 
 ```sh
 node examples/collections/fetch.mjs --out .any2mcp/collections/store
-npm run collections:local -- --mode all --out .any2mcp/check-rows
+node examples/live/local.mjs --collections --mode all --out .any2mcp/check-rows
 ```
 
-如已启动兼容服务，可使用 `npm run collections:live -- --endpoint http://127.0.0.1:18742 --mode all --out .any2mcp/another-run`。默认使用无界面浏览器，传入 `--visible` 可以观看网页。跨页面任务会让同一个本地模型看见两页的内容。试其他目标可用 `npm run connect -- ./my-app.html` 或 [ask:local](../desktop/desktop-live.md) 复用已生成的服务。
+如已启动兼容服务，可使用 `node examples/collections/demo.mjs --endpoint http://127.0.0.1:18742 --mode all --out .any2mcp/another-run`。默认使用无界面浏览器，传入 `--visible` 可以观看网页。跨页面任务会让同一个本地模型看见两页的内容。试其他目标可用 `npm run connect -- ./my-app.html` 或 [ask:local](../desktop/desktop-live.md) 复用已生成的服务。
 
 | 模式 | 要求模型完成的操作 | 独立检查 |
 | --- | --- | --- |

@@ -503,7 +503,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
     }
     assert.equal(approvedDocument(right), name)
     assert.deepEqual(verifyDocumentSource(right, name), guard)
-    for (const engine of ['0.64.0', '0.65.0', '0.66.0', '0.67.0', '0.68.0', '0.69.0']) {
+    for (const engine of ['0.64.0', '0.65.0', '0.66.0', '0.67.0', '0.68.0', '0.69.0', '0.70.0']) {
       const prior = { engine, pin: stamp(left(engine)), withPin: stamp({ ...right, engine }) }
       const check = () =>
         verifyStateSources(
@@ -513,7 +513,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
           name,
         )
       if (
-        ['0.66.0', '0.67.0', '0.68.0', '0.69.0'].includes(engine) ||
+        ['0.66.0', '0.67.0', '0.68.0', '0.69.0', '0.70.0'].includes(engine) ||
         (render === draft && engine === '0.65.0')
       )
         assert.deepEqual(check(), { level: { type: 'integer' } })

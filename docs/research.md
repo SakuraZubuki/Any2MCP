@@ -32,7 +32,7 @@
 
 [Playwright 定位器](https://playwright.dev/docs/locators)支持按用户可见角色和标签定位。对[官方演示的 TodoMVC](https://demo.playwright.dev/todomvc/)与不同语言、控件的本地清单，先观察输入框，尝试插入不同标签，再用每行实际变化判断勾选和筛选。与 [REA](api/rea.md) 的证据分层思路一致，动作身份和可观察结果分别记录。每次连接都会重新核对应用。
 
-[llama.cpp 服务端](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)和 [Qwen3 的 GGUF 发行版](https://huggingface.co/Qwen/Qwen3-4B-GGUF)让动作选择可以在本机真实运行。客户端从 MCP 获取工具，模型根据观察选择下一次调用。输出 JSON 符合格式仍可能选错输入，所以在命令结束时独立读回软件状态。
+[llama.cpp 服务端](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)可用于本机动作选择。早期实验使用了 [Qwen3 的 GGUF 发行版](https://huggingface.co/Qwen/Qwen3-4B-GGUF)。客户端从 MCP 获取工具，模型根据观察选择下一次调用。输出 JSON 符合格式仍可能选错输入，所以在命令结束时独立读回软件状态。
 
 ### 如何判断换了一种软件后是否仍能交付同一任务
 

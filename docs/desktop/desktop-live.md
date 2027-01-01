@@ -269,7 +269,7 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.70 可复核 0.60 至 0.69 的设置示范，须重新生成两端服务。除版本和对应审批摘要外，清单必须一致。Linux 窗口桥摘要变化时请重新示范。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.71 可复核 0.60 至 0.70 的设置示范，须重新生成两端服务。除版本和对应审批摘要外，清单必须一致。Linux 窗口桥摘要变化时请重新示范。
 
 ### 自动把结果写入另一款软件
 
@@ -374,7 +374,7 @@ node dist/cli.js live-agent .any2mcp/ledger --pin "$pin" --confirm-open --confir
 若已准备好[本机 GGUF 和 llama-server](live.md)，可以复用同一份已核对的服务和摘要，让启动器临时运行模型。新的连接会打开全新的窗口。这个命令也支持网页与编辑器服务，跨应用时再提供 `--with`、`--with-pin` 和 `--confirm-share`。
 
 ```sh
-npm run ask:local -- .any2mcp/ledger --pin "$pin" --confirm-open --confirm-edit \
+node examples/live/local.mjs --agent .any2mcp/ledger --pin "$pin" --confirm-open --confirm-edit \
   --goal '每晚 17.09，住三晚，勾选含税，计算并回读总价。' --out .any2mcp/another
 ```
 
@@ -405,19 +405,19 @@ node examples/desktop-live/fetch.mjs --out .any2mcp/desktop/apps
 
 ```sh
 node examples/desktop-live/fetch.mjs --out .any2mcp/desktop/apps --verify --build
-npm run desktop:local -- --mode cross --visible --out .any2mcp/product
+node examples/live/local.mjs --desktop --mode cross --visible --out .any2mcp/product
 ```
 
 [演示程序](../../examples/desktop-live/demo.mjs)为整个初始计算器键盘和本地断网笔记页分别生成服务。它允许模型在两个服务间传递数据。AI 根据真实状态决定如何算出 12 乘以 7，并用读数在网页创建笔记。验收要求工具回读中先出现结果，之后网页输入同一数值，最后列表显示 `Product` 和 `84`。会话断开后网页临时数据被丢弃，保留在 `.any2mcp/product/cross` 中的是证据和截图。
 
-用其他目标再试一次。自选任务没有内置正确答案，请查看两边最终状态。已自行启动模型服务时，改用 `npm run desktop:live -- --endpoint http://127.0.0.1:18742` 加相同的参数。
+用其他目标再试一次。自选任务没有内置正确答案，请查看两边最终状态。已自行启动模型服务时，将 `node examples/live/local.mjs --desktop` 换成 `node examples/desktop-live/demo.mjs --endpoint http://127.0.0.1:18742`，保留其余参数。
 
 ```sh
-npm run desktop:local -- --mode cross --visible --out .any2mcp/second \
+node examples/live/local.mjs --desktop --mode cross --visible --out .any2mcp/second \
   --goal '在桌面计算器计算 13 × 6 并按等号。用网页笔记创建标题为 Second 的笔记，正文只填计算器显示的数字，提交保存。'
 ```
 
-完成前面的面板构建后，`npm run desktop:local -- --mode all --visible --out .any2mcp/five` 依次执行五项验收。`cross` 连接两款应用，`scientific` 单独操作计算器，`price` 只允许报价应用的价格预设和销量滑块，`title` 和 `trip` 分别允许中文标题与英文账单测试面板的全部初始候选。运行结果见 `checks.json`。默认演示中只有报价和两个面板启用两轮试用。
+完成前面的面板构建后，`node examples/live/local.mjs --desktop --mode all --visible --out .any2mcp/five` 依次执行五项验收。`cross` 连接两款应用，`scientific` 单独操作计算器，`price` 只允许报价应用的价格预设和销量滑块，`title` 和 `trip` 分别允许中文标题与英文账单测试面板的全部初始候选。运行结果见 `checks.json`。默认演示中只有报价和两个面板启用两轮试用。
 
 ### 生成和失效规则
 

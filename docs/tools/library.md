@@ -2,7 +2,7 @@
 
 本机实验同时使用系统命令、程序帮助、Pandoc、LibreOffice、ICU、VS Code 语言服务、CSV 和自有 MCP 插件。默认情况下，客户端只提供输入输出与示范时观察到的中间值，不提供工具名、候选子集、列名或工作流。
 
-在生成命令末尾加 `--live`，可以在验收后搜索操作并实际运行。也可凭独立保存的目录摘要，用 `npm run try-library` 再次打开已有目录。见[客户端用法和运行边界](../desktop/trial.md)。
+在生成命令末尾加 `--live`，可以在验收后搜索操作并实际运行。也可用独立保存的目录摘要，按[下文步骤](#按需扩充工具库)重新打开已有目录。见[客户端用法和运行边界](../desktop/trial.md)。
 
 ## 一次生成可浏览的工具库
 
@@ -10,7 +10,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run library -- --out .any2mcp/library --with-lsp --with-office
+npm run build
+node examples/library/demo.mjs --out .any2mcp/library --with-lsp --with-office
 ```
 
 [演示程序](../../examples/library/demo.mjs)会运行已支持的本机工具、已审阅的[配送插件](../../examples/peer/service.mjs)和合成样例。仅在受信环境运行。`--with-office` 与 `--with-lsp` 可以分别省略。运行时会把样例及部分中间值交给目录里的候选。请勿替换为敏感数据。
@@ -35,7 +36,7 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 `--with-*` 可以独立选用。下面的命令启用全部来源，需先审核本机程序和样例。只试用部分来源时，在生成和重开命令中保留同一组选项。
 
 ```sh
-npm run library -- --out .any2mcp/books --with-lsp --with-office --with-units \
+node examples/library/demo.mjs --out .any2mcp/books --with-lsp --with-office --with-units \
   --with-calc --with-images --with-python --with-jsdoc --with-sheet
 ```
 
@@ -44,7 +45,7 @@ npm run library -- --out .any2mcp/books --with-lsp --with-office --with-units \
 ```sh
 printf 'PIN > '
 read -r PIN
-npm run try-library -- --library .any2mcp/books --pin "$PIN" --with-lsp --with-office \
+node examples/trial/library.mjs --library .any2mcp/books --pin "$PIN" --with-lsp --with-office \
   --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet --check
 ```
 
@@ -72,7 +73,7 @@ npm run try-library -- --library .any2mcp/books --pin "$PIN" --with-lsp --with-o
 `--measure` 需要 `--with-units`，即使运费实验启用 `--scoped`，仍用完整目录运行[数字实验](../../examples/library/measure.mjs)。复现 152 项实验时，去掉下方的 `--with-calc` 并换用新目录。
 
 ```sh
-npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
+node examples/library/demo.mjs --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
 ```
 
 两份示范只给 `x`、`y`，省略中间值。打开离线页或查看 `measure.json`。
@@ -103,7 +104,7 @@ npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --w
 | BOX-102 | H-20、West、2035 克 | 900 | H-40、South、1400 克 | 900 |
 | BOX-103 | H-40、South、1850 克 | 1200 | H-10、East、410 克 | 120 |
 
-装好[浏览器](../validation.md#网页示范和协作)后，运行 `npm run walkthrough` 可用[本机网页](../../examples/walkthrough/demo.mjs)替换 CSV。程序识别可见表格并推断主键，接入两个已验证的本地 MCP 方法。第一轮只给输入输出，系统返回 `GENERATE_AMBIGUOUS`。第三笔留作验证，不能查看正确答案来挑选方案。第二轮通过 `a2m_learn` 提供以下示范。
+装好[浏览器](../validation.md#网页示范和协作)后，运行 `node examples/walkthrough/demo.mjs` 可用[本机网页](../../examples/walkthrough/demo.mjs)替换 CSV。程序识别可见表格并推断主键，接入两个已验证的本地 MCP 方法。第一轮只给输入输出，系统返回 `GENERATE_AMBIGUOUS`。第三笔留作验证，不能查看正确答案来挑选方案。第二轮通过 `a2m_learn` 提供以下示范。
 
 ```json
 {
@@ -131,8 +132,8 @@ npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --w
 在生成上述目录后，可在同一台具备已核实 VS Code 语言服务器和 ICU 的机器上运行以下实验。工作目录必须来自你刚核实过的本机安装。两条命令使用不同的学习范围，分别输出新任务，不修改最初的 120 项目录或运费服务。
 
 ```sh
-npm run names -- --library .any2mcp/library
-npm run glossary -- --library .any2mcp/library
+node examples/library/names.mjs --library .any2mcp/library
+node examples/library/glossary.mjs --library .any2mcp/library
 ```
 
 [第一次实验](../../examples/library/names.mjs)在 45 个 ICU 转换和 3 个 JSON 语言服务操作中学习。输入 `{"document":"{\"title\":\"长沙\"}"}`。工作流格式化文档，再把汉字转为带调拼音，最后把声调标记转成数字。选取的三条示范都通过，但对照十四条事先给出的独立期望值，`a2m_check` 报告两个 `formatted` 字段不匹配。程序再用独立客户端运行相同输入，核对报告是否与实际差异一致。`names.json` 保留记录，出现两次差异是本次软件版本的观察结果。
@@ -161,7 +162,7 @@ node dist/cli.js export-profiles --tools .any2mcp/library/tools \
   --allow-pack sort --only sort_unique --out .any2mcp/sorting
 ```
 
-每个子进程只会注册对应单项工具。导出检查名称、只读标记、工具指纹和清单版本，然后一起发布到新目录。该步骤验证配置的可启动性与授权范围，业务效果需要在学习或独立复验时另行检查。`npm run library` 另有[逐项复验](../../examples/library/validate.mjs)，针对刚生成的配置执行合成输入并保存结果。导出上限为 256 项，支持 `--pin` 复核已有的清单摘要。
+每个子进程只会注册对应单项工具。导出检查名称、只读标记、工具指纹和清单版本，然后一起发布到新目录。该步骤验证配置的可启动性与授权范围，业务效果需要在学习或独立复验时另行检查。`node examples/library/demo.mjs` 另有[逐项复验](../../examples/library/validate.mjs)，针对刚生成的配置执行合成输入并保存结果。导出上限为 256 项，支持 `--pin` 复核已有的清单摘要。
 
 ## 分组浏览
 

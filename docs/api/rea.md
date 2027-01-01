@@ -7,7 +7,8 @@
 仓库提供一份[去除本机上下文的证据样本](../../test/fixtures/rea-declaration.projected.json)。安装项目依赖并准备 Chrome 后即可运行，不必安装 REA。
 
 ```sh
-npm run lifecycle
+npm run build
+node examples/lifecycle.mjs
 ```
 
 [实验](../../examples/lifecycle.mjs)会完成以下检查。
@@ -25,7 +26,7 @@ npm run lifecycle
 mkdir -p .any2mcp/rea
 npm install --prefix .any2mcp/rea --no-save --ignore-scripts --no-fund --no-audit rea-agents@7.2.0
 node .any2mcp/rea/node_modules/rea-agents/scripts/rea.mjs inspect-api-contract "$PWD/examples/titles.openapi.json" --detail complete --json > .any2mcp/rea/declared.json
-npm run lifecycle -- .any2mcp/rea/declared.json
+node examples/lifecycle.mjs .any2mcp/rea/declared.json
 ```
 
 要单独核对和查看清单，可运行以下命令。此处端口仅作来源标识，执行时需换成已授权的真实本机服务地址。

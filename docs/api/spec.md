@@ -10,7 +10,7 @@
 
 ## 先跑一个例子
 
-在已安装依赖的仓库根目录运行 `npm run spec`。[演示](../../examples/spec/demo.mjs)把 [FastAPI 应用](../../examples/spec/app.py)生成的[接口文档](../../examples/spec/fastapi.json)导入临时目录，使用 [Node 本机服务](../../examples/spec/catalogue.mjs)验证 MCP 调用和跨工具传递。无需 Python，退出时清理临时清单。
+在已安装依赖的仓库根目录运行 `npm run build && node examples/spec/demo.mjs`。[演示](../../examples/spec/demo.mjs)把 [FastAPI 应用](../../examples/spec/app.py)生成的[接口文档](../../examples/spec/fastapi.json)导入临时目录，使用 [Node 本机服务](../../examples/spec/catalogue.mjs)验证 MCP 调用和跨工具传递。无需 Python，退出时清理临时清单。
 
 | 操作 | 默认导入 | 参数 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@
 
 要按展品名查找，指定 `--operation recent_exhibits --lookup-key title`。调用时用字符串参数 `key` 传入展品名。服务只收到原有 HTTP 参数，工具在本地核对**全部记录**并匹配一行。请确认整份响应都获准读取。结果不含键列，其他字段按对象模式展开。
 
-在仓库根目录运行 `npm run spec-lookup`。[演示](../../examples/spec-lookup/demo.mjs)使用[合成服务](../../examples/spec-lookup/catalogue.mjs)，断言两次导入均未发起请求，再通过 MCP 把第一项返回的楼层传给第二项。
+在仓库根目录运行 `node examples/spec-lookup/demo.mjs`。[演示](../../examples/spec-lookup/demo.mjs)使用[合成服务](../../examples/spec-lookup/catalogue.mjs)，断言两次导入均未发起请求，再通过 MCP 把第一项返回的楼层传给第二项。
 
 | 操作与匹配列 | MCP 输入 | 服务收到的请求 | 返回值 |
 | --- | --- | --- | --- |

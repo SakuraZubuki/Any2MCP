@@ -125,10 +125,10 @@ node dist/cli.js config --tools "$TOOLS" --allow-origin "$ORIGIN" --only duplex_
 [印刷示例](../../examples/wizard/demo.mjs)启动临时本机服务，先学上面的三屏估价器，再从 [CSV 工单表](../../examples/wizard/jobs.csv)取数。脚本只试算，不发送印刷任务。
 
 ```sh
-npm run wizard -- --out .any2mcp/print-test
+node examples/wizard/demo.mjs --out .any2mcp/print-test
 ```
 
-已构建时可直接执行 `node examples/wizard/demo.mjs --out .any2mcp/print-test2`。验证安装包时，保留仓库依赖，在另一个已安装 `node_modules/any2mcp` 的测试目录执行如下命令。
+再次运行时请更换输出目录，例如 `node examples/wizard/demo.mjs --out .any2mcp/print-test2`。验证安装包时，保留仓库依赖，在另一个已安装 `node_modules/any2mcp` 的测试目录执行如下命令。
 
 ```sh
 repo=/absolute/path/to/Any2MCP

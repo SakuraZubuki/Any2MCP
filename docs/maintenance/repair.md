@@ -7,7 +7,8 @@
 在已安装依赖且可以运行 Chrome 的仓库中执行以下命令。
 
 ```sh
-npm run repair
+npm run build
+node examples/repair/demo.mjs
 ```
 
 [演示程序](../../examples/repair/demo.mjs) 会在 `127.0.0.1` 的临时端口启动一个[虚构展馆](../../examples/repair/gallery.mjs)。它先从原页面学习 `lookup_work` 和 `find_works`，随后在同一地址更换页面文案。例如表头 `Code` 变为 `Catalogue number`，检索按钮 `Find` 变为 `Show results`。演示调用真实 CLI，分别复验三组样例，最后关闭本地站点。

@@ -8,7 +8,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run warehouse -- --out .any2mcp/warehouse
+npm run build
+node examples/warehouse/demo.mjs --out .any2mcp/warehouse
 ```
 
 1. 打开 `.any2mcp/warehouse/index.html`。选一笔订单对照台账和实际返回值。此页离线展示结果，不会发起新调用。

@@ -8,7 +8,7 @@
 
 ## 试用删除重复行
 
-安装项目依赖后，在仓库根目录运行 `npm run editor`。这个[演示](../../examples/editor/demo.mjs)会在临时目录里学习、通过 MCP 调用、检查结果并清除工具清单。想要保留工具时，改用新的工具目录执行以下命令。
+安装项目依赖后，在仓库根目录运行 `npm run build && node examples/editor/demo.mjs`。这个[演示](../../examples/editor/demo.mjs)会在临时目录里学习、通过 MCP 调用、检查结果并清除工具清单。想要保留工具时，改用新的工具目录执行以下命令。
 
 ```sh
 npm run build
@@ -44,7 +44,7 @@ node dist/cli.js call keep_distinct_lines '{"text":"Lake\nForest\nForest\nCloud"
 
 ## 两步编辑
 
-要把 `deliveryZone` 转成 `DELIVERY_ZONE`，只需提供[几组字段名和期望结果](../../examples/editor-chain/labels.json)，例如 `boxWidthCm` 对应 `BOX_WIDTH_CM`。运行 `npm run editor-chain` 可在临时目录完成[学习和 MCP 验证](../../examples/editor-chain/demo.mjs)。要保留工具，请从仓库根目录运行以下命令，输出到新目录。学习和调用各会打开一个临时 VS Code 窗口。
+要把 `deliveryZone` 转成 `DELIVERY_ZONE`，只需提供[几组字段名和期望结果](../../examples/editor-chain/labels.json)，例如 `boxWidthCm` 对应 `BOX_WIDTH_CM`。运行 `node examples/editor-chain/demo.mjs` 可在临时目录完成[学习和 MCP 验证](../../examples/editor-chain/demo.mjs)。要保留工具，请从仓库根目录运行以下命令，输出到新目录。学习和调用各会打开一个临时 VS Code 窗口。
 
 ```sh
 npm run build

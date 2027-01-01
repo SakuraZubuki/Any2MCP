@@ -7,7 +7,8 @@
 需要项目开发依赖和受支持的本机 [LibreOffice Calc](calc.md)。从仓库根目录生成新目录，`--with-sheet` 可独立使用，无需 `--with-calc`。
 
 ```sh
-npm run library -- --out .any2mcp/sheet-library --with-sheet
+npm run build
+node examples/library/demo.mjs --out .any2mcp/sheet-library --with-sheet
 ```
 
 打开输出目录的 `index.html`，选择“工作簿模板”。展开“查看实测输入与返回值”核对已保存的调用，展开“查看来源与固定摘要”核对字段与列的映射。要重新试算，按[综合工具库](../tools/library.md#按需扩充工具库)的步骤用原目录摘要和 `--with-sheet` 打开客户端。

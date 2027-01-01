@@ -7,7 +7,8 @@
 ## 教学窗口
 
 ```sh
-npm run jsdoc-desk -- --out .any2mcp/jsdoc-lesson
+npm run build
+node examples/jsdoc-desk/window.mjs --out .any2mcp/jsdoc-lesson
 ```
 
 [窗口](../../examples/jsdoc-desk/window.mjs)先静态读取 Lodash 4.18.1 的示例并在本机显示。默认可以选择六种命名转换。切换函数或修改验收会清除确认，每次只生成一个工具。
@@ -42,7 +43,7 @@ exports.sheets = (pages, duplex) => (duplex ? Math.ceil(pages / 2) : pages)
 ```
 
 ```sh
-npm run jsdoc-desk -- --module ./layout.cjs --out .any2mcp/print-lesson
+node examples/jsdoc-desk/window.mjs --module ./layout.cjs --out .any2mcp/print-lesson
 ```
 
 选择 `sheets`，工具名填 `sheets_needed`。输入 `arg1` 为 `9`、`arg2` 为 `true`，预期填 `5`。确认后提交。再用 MCP 传入 `{"arg1":"21","arg2":"true"}`，21 页双面打印应返回 `{"result":"11"}`。
@@ -50,7 +51,7 @@ npm run jsdoc-desk -- --module ./layout.cjs --out .any2mcp/print-lesson
 ### 自动验收窗口
 
 ```sh
-npm run jsdoc-desk -- --out .any2mcp/jsdoc-check --check
+node examples/jsdoc-desk/window.mjs --out .any2mcp/jsdoc-check --check
 ```
 
 `--check` 只接受已核对摘要的 Lodash 样例，不能和 `--module` 同用。它核对示例行号、切换后的授权清除、错误答案未发布、生成后及重启后各两次调用，还检查重复示例、多余字段、错误版本和无效参数被拒绝。结果见 `before.png`、`refused.png`、`after.png`、`checks.json` 和 `bundle/mcp.json`。
@@ -60,10 +61,10 @@ npm run jsdoc-desk -- --out .any2mcp/jsdoc-check --check
 [实验程序](../../examples/jsdoc/demo.mjs)从仓库的开发依赖读取 `lodash/lodash.js` 和 `inflection/lib/inflection.js`，核对已审阅的 SHA-256 摘要并复制到输出目录。它只授权这两份副本。文件变化会停止验收，请先重新审阅源码、导出函数和答案。
 
 ```sh
-npm run jsdoc -- --out .any2mcp/jsdoc-test
+node examples/jsdoc/demo.mjs --out .any2mcp/jsdoc-test
 ```
 
-已构建时也可直接执行 `node examples/jsdoc/demo.mjs --out .any2mcp/jsdoc-test2`。[验收清单](../../examples/jsdoc/checks.mjs)用独立样例的参数类型和返回类型选择唯一分组。每组有两个手工编写的新样例。第一条按原生类型写入 `checks`，如 `{"args":["chairs",1],"expected":"chair"}`。第二条只在生成配置后交给 MCP SDK 通过 stdio 调用。
+再次运行时请更换输出目录，例如 `node examples/jsdoc/demo.mjs --out .any2mcp/jsdoc-test2`。[验收清单](../../examples/jsdoc/checks.mjs)用独立样例的参数类型和返回类型选择唯一分组。每组有两个手工编写的新样例。第一条按原生类型写入 `checks`，如 `{"args":["chairs",1],"expected":"chair"}`。第二条只在生成配置后交给 MCP SDK 通过 stdio 调用。
 
 | 依赖 | 用于训练的文档调用 | 不同导出方法 | MCP 工具 |
 | --- | ---: | ---: | ---: |
@@ -127,5 +128,5 @@ node "$repo/examples/jsdoc/demo.mjs" --installed --out jsdoc-installed
 `--with-jsdoc` 将这 32 个签名加入“JavaScript 函数”分组，可按库名或中文用途搜索。运行要求和重开步骤见[综合工具库](library.md#按需扩充工具库)。
 
 ```sh
-npm run library -- --with-jsdoc --out .any2mcp/library-jsdoc
+node examples/library/demo.mjs --with-jsdoc --out .any2mcp/library-jsdoc
 ```

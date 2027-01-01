@@ -2,15 +2,15 @@
 
 这是随源码提供的中文客户端。它用官方 SDK 连接 stdio 服务，从 `tools/list` 取得实际字段，在一个新的浏览器窗口中显示表单。点击运行会发出真实的 `tools/call`。客户端不会替你改动其他软件的 MCP 配置。请使用已审核的程序和非敏感样例。
 
-需要 Node.js 20.19+、npm、已安装的 Chrome 或 Playwright Chromium。先在源码仓库运行 `npm ci --ignore-scripts`。使用后者时，设置 `ANY2MCP_BROWSER=chromium`。示例的 `--out` 均须指向全新目录。退出时关闭浏览器窗口。
+需要 Node.js 20.19+、npm、已安装的 Chrome 或 Playwright Chromium。先在源码仓库根目录依次运行 `npm ci --ignore-scripts` 和 `npm run build`。使用 Playwright Chromium 时，设置 `ANY2MCP_BROWSER=chromium`。示例的 `--out` 均须指向全新目录。退出时关闭浏览器窗口。
 
 ## 选一种入口
 
 | 想做什么 | 命令 | 可以先试 |
 | --- | --- | --- |
-| 观察同一任务由三条流程核对 | `npm run quotes -- --out .any2mcp/quotes-live --live` | 交换左右货号，查看差价符号。[实验细节](../workflows/quotes.md) |
-| 在同一入口切换六项任务 | `npm run workbench -- --out .any2mcp/workbench-live --live` | 选择 `locate_book`，输入 `004`。选择 `rank_scores`，编辑第二列数值。[所需本机程序](../workflows/portfolio.md) |
-| 查找某一个基础操作 | `npm run library -- --out .any2mcp/library-live --live` | 搜索“拼音”，选择一个操作，修改例子再执行。[可选工具包](../tools/library.md) |
+| 观察同一任务由三条流程核对 | `node examples/quotes/demo.mjs --out .any2mcp/quotes-live --live` | 交换左右货号，查看差价符号。[实验细节](../workflows/quotes.md) |
+| 在同一入口切换六项任务 | `node examples/workbench/demo.mjs --out .any2mcp/workbench-live --live` | 选择 `locate_book`，输入 `004`。选择 `rank_scores`，编辑第二列数值。[所需本机程序](../workflows/portfolio.md) |
+| 查找某一个基础操作 | `node examples/library/demo.mjs --out .any2mcp/library-live --live` | 搜索“拼音”，选择一个操作，修改例子再执行。[可选工具包](../tools/library.md) |
 | 从多轮示范生成新任务 | 见[教学工作台](../workflows/teacher.md#用展馆目录试一次) | 另行启动教学服务，需要明确授予录制及发布权限 |
 
 生成与验收可能耗时数分钟。所有示例中的 `index.html` 都可独立查看验收时的结果，实时执行需要窗口仍在运行。窗口在执行期间会锁定选择项，避免重复提交。换任务或改参数会立即清除旧答案。多行输入支持选择 LF 或 CRLF，展开“查看本次调用参数”可以检查转义后的实际请求。
@@ -32,7 +32,7 @@
 ```sh
 printf 'PIN > '
 read -r PIN
-npm run try-library -- --library .any2mcp/full --pin "$PIN" \
+node examples/trial/library.mjs --library .any2mcp/full --pin "$PIN" \
   --with-lsp --with-office --with-units --with-calc
 ```
 
@@ -47,7 +47,7 @@ npm run try-library -- --library .any2mcp/full --pin "$PIN" \
 ```sh
 printf 'PIN > '
 read -r PIN
-npm run trial -- rank_scores review_list --tools .any2mcp/two --pin "$PIN" \
+node examples/trial/app.mjs rank_scores review_list --tools .any2mcp/two --pin "$PIN" \
   --allow-pack cut --allow-pack sort --allow-pack wc
 ```
 

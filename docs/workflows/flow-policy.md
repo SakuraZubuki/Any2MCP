@@ -76,7 +76,8 @@ node dist/cli.js discover request.json --tools tools \
 
 ```sh
 npm ci --ignore-scripts
-npm run scoped-graph -- --out .any2mcp/museum
+npm run build
+node examples/scoped-graph/demo.mjs --out .any2mcp/museum
 ```
 
 脚本导入[固定的 OpenRPC 文档](../../examples/scoped-graph/openrpc.json)，将 `formatPlaque` 限制在本次 `127.0.0.1` 随机端口。实验后服务会关闭，`bundle/mcp.json` 中的地址随之失效。再次运行需换目录。

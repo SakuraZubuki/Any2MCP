@@ -5,7 +5,8 @@
 ## 运行一次含重试的工作流
 
 ```sh
-npm run books
+npm run build
+node examples/library.mjs
 ```
 
 [演示程序](../../examples/library.mjs)用真实浏览器学习[图书表格](../web/table.md)和笔记表单，通过 MCP 校验一组已知数据，再依据[编排请求](../../examples/suggestions/book.json)完成工作流。客户端输入图书编号和 `requestId`。流程读取书名后调用笔记保存。每次调用都会重启 MCP 服务。
@@ -20,7 +21,7 @@ A 和 B 在演示中使用不同的随机 UUID。脚本最后独立读回全部�
 
 ## 亲自示范一次
 
-在第一个终端运行 `npm run lab` 并保持它开启。它会生成包含实际端口和目录的命令。在仓库根目录打开第二个终端，按需使用这些命令。
+在第一个终端运行 `node examples/lab.mjs` 并保持它开启。它会生成包含实际端口和目录的命令。在仓库根目录打开第二个终端，按需使用这些命令。
 
 1. 执行 `import`，从 [OpenAPI 示例](../../examples/titles.openapi.json) 读取 `make_title` 的参数和响应契约。
 2. 执行 `teach`。看到终端的 Ready 后，在 Chrome 窗口输入测试标题，点击一次 **Save note**。示范会实际新增一条测试记录。工具名取自表单名称，确认字段取自提交后唯一与输出匹配的输入。可用 `--name` 和 `--match` 显式指定。

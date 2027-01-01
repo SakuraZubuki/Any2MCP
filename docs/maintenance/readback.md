@@ -9,7 +9,8 @@
 在具备项目浏览器环境的机器上，从仓库根目录运行以下命令。
 
 ```sh
-npm run readback
+npm run build
+node examples/readback/demo.mjs
 ```
 
 [演示脚本](../../examples/readback/demo.mjs)在本机启动日程网页与独立查询服务。两次教学提交后，脚本通过两个独立的 MCP 客户端请求同一场会议。第一次调用先查、提交、再查。第二次发现记录已存在。统计只包含教学结束后的业务操作。
@@ -86,6 +87,6 @@ node dist/cli.js list --tools "$TOOLS" \
 
 ## 把观察工具交给独立团队角色
 
-运行 `npm run team-readback` 可复现三个独立 MCP 进程间的核验。与本页的单个组合工具共用同一套存在性判断、字段比对和确认状态。团队使用 `--team` 和文件内部的 `readback` 声明，写动作由原工作流最后一步指定。
+运行 `node examples/team-readback.mjs` 可复现三个独立 MCP 进程间的核验。与本页的单个组合工具共用同一套存在性判断、字段比对和确认状态。团队使用 `--team` 和文件内部的 `readback` 声明，写动作由原工作流最后一步指定。
 
 [团队样例](../../examples/teams/verified-session.json)的查询键来自上游编辑角色生成的会议标题。团队模式中，映射右侧指向最终写入参数。独立观察角色只收到查找键，协调器本地比对其余业务字段。该模式需要共享的 `--write-journal`。详见[团队分工与审核](../workflows/teams.md)。

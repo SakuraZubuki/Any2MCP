@@ -9,7 +9,8 @@
 在已安装依赖的仓库根目录执行以下命令。需要 Node.js 20.19+ 和 Chrome，使用已安装的 Playwright Chromium 时可设置 `ANY2MCP_BROWSER=chromium`。请选择尚不存在的目录。
 
 ```sh
-npm run observe-graph -- --out .any2mcp/theatre
+npm run build
+node examples/observe-graph/window.mjs --out .any2mcp/theatre
 ```
 
 1. 核对四笔改签记录和右侧的范围。确认后点击「比较计价方式」。前两笔训练，后两笔分别验收来源和完整工具。仅凭最终差价有两种解释，窗口不会在这一步发布工具。
@@ -55,7 +56,7 @@ npm run observe-graph -- --out .any2mcp/theatre
 关闭窗口后，支持 stdio 的 MCP 客户端可使用 `bundle/mcp.json` 中的 `mcpServers.any2mcp`。保持本机安装、授权文件和输出目录的位置不变。运行配置含本机路径，分享截图或文件前请检查。客户端只需调用 `ticket_change`，提供 `{"original":"OLD-05","replacement":"NEW-05"}`，返回 `{"extra":"64"}`。不能指定列、文件路径或命令。
 
 ```sh
-npm run observe-graph -- --out .any2mcp/theatre-check --check
+node examples/observe-graph/window.mjs --out .any2mcp/theatre-check --check
 ```
 
 无头验收会撤销一次输出传递规则，核实没有发布，再测试混填金额、正确补证、两次试算、缺失票号、关闭窗口后通过配置重新连接的三次调用和越界参数拒绝。产物包含 `checks.json`、`before.png`、`ambiguous.png`、`after.png` 以及可重启的 `bundle`。截图仅含合成数据。

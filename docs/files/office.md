@@ -4,7 +4,7 @@
 
 ## 运行盘点示例
 
-安装依赖后，在仓库根目录执行 `npm run office`。[示例](../../examples/office/demo.mjs) 在临时目录学习工具，再经 MCP 转换一份虚构的盘点记录，结束后移除临时清单。若要保留工具，选一个新目录执行下面的命令。
+安装依赖后，在仓库根目录执行 `npm run build && node examples/office/demo.mjs`。[示例](../../examples/office/demo.mjs) 在临时目录学习工具，再经 MCP 转换一份虚构的盘点记录，结束后移除临时清单。若要保留工具，选一个新目录执行下面的命令。
 
 ```sh
 npm run build

@@ -23,20 +23,20 @@ node dist/cli.js live-explore examples/dialogs/schedule.html \
 
 ## 运行可复验的本机任务
 
-按[模型说明](../desktop/live.md)准备 llama-server 和本机 Qwen3-4B。首个命令只使用仓库里的自有网页。去掉 `--visible` 可使用无头浏览器。
+按[模型说明](../desktop/live.md)准备 llama-server 并配置本机模型及其摘要。首个命令只使用仓库里的自有网页。去掉 `--visible` 可使用无头浏览器。
 
 ```sh
-npm run dialogs:local -- --mode multi --visible --out .any2mcp/schedule-demo
+node examples/live/local.mjs --dialogs --mode multi --visible --out .any2mcp/schedule-demo
 ```
 
 完整实验还需要[准备或复核共用网页样本](explore-sources.md#准备共用网页样本)，并获取固定版本的 [MDN 弹窗](#mdn-对话框验证)。获取阶段校验文件，不运行网页。审阅来源后再允许探索。
 
 ```sh
 node examples/dialogs/fetch.mjs --out .any2mcp/dialogs/pages
-npm run dialogs:local -- --mode all --out .any2mcp/dialog-tests
+node examples/live/local.mjs --dialogs --mode all --out .any2mcp/dialog-tests
 ```
 
-已有源文件时省略对应的获取命令。改过存放位置时给实验加上 `--dialogs 目录`、`--pages 目录`。若已有本机兼容服务可使用 `npm run dialogs:live -- --endpoint http://127.0.0.1:18742 --model local-operator --mode multi --out .any2mcp/session`。选择不同模型可能改变操作顺序或结果。
+已有源文件时省略对应的获取命令。改过存放位置时给实验加上 `--dialogs 目录`、`--pages 目录`。若已有本机兼容服务可使用 `node examples/dialogs/demo.mjs --endpoint http://127.0.0.1:18742 --model local-operator --mode multi --out .any2mcp/session`。选择不同模型可能改变操作顺序或结果。
 
 | 模式 | 真实应用 | 独立验收 |
 | --- | --- | --- |

@@ -27,13 +27,13 @@ node dist/cli.js call find_book '{"column_1":"BK-013"}' --tools "$dir" --allow-o
 {"column_1":"BK-013","column_2":"沿河散步","column_3":"东馆","available_copies":"3"}
 ```
 
-运行 `npm run books` 可在[跨应用示例](../../examples/library.mjs)中将书名交给单独授权的笔记表单，并核对重复提交结果。单独查书不需要写权限。
+运行 `node examples/library.mjs` 可在[跨应用示例](../../examples/library.mjs)中将书名交给单独授权的笔记表单，并核对重复提交结果。单独查书不需要写权限。
 
 ## 按示范选列
 
 ### 比较两条新记录
 
-运行 `npm run table-examples`。[示例页](../../examples/table-examples/catalog.html)包含上季度和现货两张价格表。[三组示范](../../examples/table-examples/samples.json)中的前两组用于选表和选列，最后一组独立验收。
+运行 `node examples/table-examples/demo.mjs`。[示例页](../../examples/table-examples/catalog.html)包含上季度和现货两张价格表。[三组示范](../../examples/table-examples/samples.json)中的前两组用于选表和选列，最后一组独立验收。
 
 ```json
 [

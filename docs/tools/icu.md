@@ -6,7 +6,7 @@
 
 ## 复现真实调用
 
-在项目根目录运行 `npm run icu`。[演示](../../examples/icu/demo.mjs)在临时目录执行发现，用真实 stdio MCP 客户端对每个已生成工具运行一条[额外的回归样例](../../examples/icu/validation.mjs)。若本机两项拼音能力都通过检查，演示还会用[任务样例](../../examples/icu/task.json)自动推断两步工作流，检查留出结果，并通过新服务查询“北京大学”。
+在项目根目录运行 `npm run build && node examples/icu/demo.mjs`。[演示](../../examples/icu/demo.mjs)在临时目录执行发现，用真实 stdio MCP 客户端对每个已生成工具运行一条[额外的回归样例](../../examples/icu/validation.mjs)。若本机两项拼音能力都通过检查，演示还会用[任务样例](../../examples/icu/task.json)自动推断两步工作流，检查留出结果，并通过新服务查询“北京大学”。
 
 本机一次测试使用 `uconv v2.1 ICU 79.1`，列出 758 个标识符，审核范围内的 45 项都通过了发现时的三组检查，另有 45 项回归样例通过。列表中的别名、反向规则和其他未审核项目不自动生成工具。不同安装版本的数量与输出可能不同。
 

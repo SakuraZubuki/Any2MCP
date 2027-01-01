@@ -8,7 +8,8 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run quotes -- --out .any2mcp/quotes
+npm run build
+node examples/quotes/demo.mjs --out .any2mcp/quotes
 ```
 
 要在验收后打开[实时表单](../desktop/trial.md)，在 `--out` 及目录之后加 `--live`。在自动化环境可以改用 `--check-trial`，会在无头浏览器里验证联合查询、缺失行、恢复、三种视口宽度和独立任务切换。两个选项都要从新的输出目录开始。
