@@ -224,6 +224,70 @@ class SessionTests(unittest.TestCase):
         self.session.act(snap, {"target": ambiguous})
         self.action.do_action.assert_called_once_with(toggle, 0)
 
+    def stepper(self, *extra, version="4.18.6", toolkit="GTK", split=False):
+        up = node("BUTTON", "Increase Font Size", actions=("click",))
+        down = node("PUSH_BUTTON", "Decrease Font Size", actions=("click",))
+        row = node("PANEL", "", *([up] if split else [up, down]), *extra)
+        frame = node("FRAME", "", row, *([down] if split else []))
+        app = node("APPLICATION", "", frame)
+        app.get_toolkit_name = lambda: toolkit
+        app.get_toolkit_version = lambda: version
+        for parent in (app, frame, row):
+            for i in range(parent.get_child_count()):
+                child = parent.get_child_at_index(i)
+                child.get_parent = lambda parent=parent: parent
+                child.flags.discard(S.ENABLED)
+        self.session = bridge.Session(NS(pid=7), None, None, None)
+        self.session.verify = lambda: None
+        self.session.app, self.session.frame = app, frame
+        return up, down, row, frame
+
+    def test_gtk4_only_an_unambiguous_sibling_pair_gets_the_sensitivity_exception(self):
+        other = [node(role, caption, actions=("click",)) for role, caption in [
+            ("BUTTON", "Play"), ("BUTTON", "TAP"), ("BUTTON", "Close"),
+            ("TOGGLE_BUTTON", "Mode"), ("CHECK_BOX", "Option")]]
+        up, _, _, _ = self.stepper(*other)
+        snap = bridge.Snapshot(self.session)
+        self.assertEqual([c["label"] for c, _ in snap.targets if not c["disabled"]],
+                         ["Increase Font Size", "Decrease Font Size"])
+        self.action.do_action.assert_not_called()
+        self.session.act(snap, {"target": snap.targets[0][0]})
+        self.action.do_action.assert_called_once_with(up, 0)
+
+        for kwargs in [{"version": "3.24.42"}, {"version": "4.18.6suffix"},
+                       {"toolkit": "Qt"}, {"split": True}]:
+            self.stepper(**kwargs)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        self.stepper(node("BUTTON", "Increase Font Size", actions=("click",)))
+        self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        up, _, _, _ = self.stepper(version="3.24.42")
+        up.flags.add(S.ENABLED)
+        self.assertFalse(bridge.Snapshot(self.session).targets[0][0]["disabled"])
+
+    def test_gtk4_rechecks_both_buttons_and_their_visible_sensitive_ancestors(self):
+        for change in [
+            lambda u, d, p, f: d.flags.remove(S.SENSITIVE),
+            lambda u, d, p, f: u.flags.remove(S.SENSITIVE),
+            lambda u, d, p, f: p.flags.remove(S.SENSITIVE),
+            lambda u, d, p, f: f.flags.remove(S.SENSITIVE),
+            lambda u, d, p, f: p.flags.remove(S.SHOWING),
+            lambda u, d, p, f: u.flags.remove(S.VISIBLE),
+            lambda u, d, p, f: u.flags.add(S.HAS_POPUP),
+            lambda u, d, p, f: p.flags.add(S.MODAL),
+            lambda u, d, p, f: setattr(p, "get_process_id", lambda: 8),
+            lambda u, d, p, f: setattr(u, "get_role", node("TOGGLE_BUTTON").get_role),
+            lambda u, d, p, f: setattr(d, "actions", ("click", "activate")),
+            lambda u, d, p, f: setattr(u, "actions", ("press",)),
+            lambda u, d, p, f: setattr(d, "get_name", lambda: "Decrease Zoom"),
+            lambda u, d, p, f: setattr(u, "get_parent", lambda: f),
+        ]:
+            tree = self.stepper()
+            snap = bridge.Snapshot(self.session)
+            change(*tree)
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL|WINDOW|SESSION"):
+                self.session.act(snap, {"target": snap.targets[0][0]})
+        self.action.do_action.assert_not_called()
+
     def test_strict_view_rechecks_untouched_controls_before_dispatch(self):
         first = node("TOGGLE_BUTTON", "Bold", actions=("click",))
         other = node("TOGGLE_BUTTON", "Italic", actions=("click",))

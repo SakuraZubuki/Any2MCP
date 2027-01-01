@@ -41,7 +41,7 @@ export function priorSettings(
     } = observations.parse(identity)
     const legacy = engine === '0.57.0'
     check(
-      (legacy ? !retainedFrom : engine === VERSION) &&
+      (legacy ? !retainedFrom : engine === '0.58.0' || engine === VERSION) &&
         approval &&
         approval === identity.approval &&
         settingsApproval &&

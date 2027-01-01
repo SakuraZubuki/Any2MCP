@@ -35,6 +35,7 @@ const command = new Command()
   .option('--discover-effects', '选择一个字段和 1 至 5 个按钮或菜单命令，试验同一字段的可重复变化')
   .option('--discover-fields', '无需模型，先核对试写样本，再从字段间的变化发现表单工具')
   .option('--discover-settings', '只读预览整数和开关设置，确认后逐项试写并恢复初始值')
+  .option('--discover-stepper', '只读预览一对增减按钮，确认后验证步长并生成设值工具')
   .option(
     '--suggest <goal>',
     '从同一应用的 1 至 4 个目标生成一份 MCP，每项目标指定一次',
@@ -69,6 +70,7 @@ const {
   discoverEffects,
   discoverFields,
   discoverSettings,
+  discoverStepper,
   suggest: goals,
   suggestEffects,
   suggestForm,
@@ -88,7 +90,8 @@ const suggestionGoals = batch ? goals : [suggestForm ?? suggestEffects]
 const suggestionFlag = batch ? '--suggest' : form ? '--suggest-form' : '--suggest-effects'
 const suggesting = batch || form || suggestEffects !== undefined
 const effects = discoverEffects || suggestEffects !== undefined
-const usesPlans = batch || discoverFields || discoverSettings || automatic
+const adjustment = discoverStepper ? 'stepper' : discoverSettings ? 'settings' : undefined
+const usesPlans = batch || discoverFields || !!adjustment || automatic
 const discovery = discoverOperations || effects || form || usesPlans
 const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
@@ -623,21 +626,15 @@ function reviewedRoute(preview) {
     Object.keys(identity).some(
       (key) =>
         key.endsWith('Proposal') ||
-        [
-          'operations',
-          'textOperations',
-          'batch',
-          'suggestions',
-          'discovery',
-          'settingsEvidence',
-        ].includes(key),
+        key.endsWith('Evidence') ||
+        ['operations', 'textOperations', 'batch', 'suggestions', 'discovery'].includes(key),
     )
   )
     invalidSuggestion()
-  if (discoverSettings) {
-    if (identity.menus !== undefined || !automaticReport(preview, ['settingsProposal']))
+  if (adjustment) {
+    if (identity.menus !== undefined || !automaticReport(preview, [adjustment + 'Proposal']))
       invalidSuggestion()
-    return { mode: 'settings', menus: [] }
+    return { mode: adjustment, menus: [] }
   }
   const { mode, menus } = discovery ?? {}
   const editor = mode === 'document' || operationProposal?.kind === 'editor'
@@ -645,6 +642,7 @@ function reviewedRoute(preview) {
     ['operations', 'operationProposal'],
     ['fields', 'fieldProposal'],
     ['settings', 'settingsProposal'],
+    ['stepper', 'stepperProposal'],
     ['document', 'documentProposal'],
   ]).get(mode)
   if (
@@ -703,23 +701,68 @@ function checkSetting(item, candidates) {
   if (!isDeepStrictEqual(item, expected)) invalidSuggestion()
 }
 
-async function approveSettings({ identity, settingsProposal }) {
-  if (settingsProposal === null) {
-    console.log('未找到可单独试验的设置，已保留只读服务。')
-    return { scope: [] }
+function reviewStepper(proposal, candidates) {
+  const { approval, title, initial, tool, increase, decrease } = proposal
+  const pattern = /^(Increase|Decrease) ([A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*)$/i
+  function button(item, direction) {
+    const { name, title: caption, control: c } = suggestedControl(item?.name, candidates)
+    const match = pattern.exec(caption)
+    if (
+      !isDeepStrictEqual(item, { name, title: caption }) ||
+      !name.startsWith('desktop_press_') ||
+      match?.[1].toLowerCase() !== direction ||
+      match[2] !== title ||
+      c.kind !== 'press' ||
+      !['BUTTON', 'PUSH_BUTTON', 'AXButton'].includes(c.role) ||
+      c.groups !== undefined ||
+      c.disabled ||
+      c.value !== undefined ||
+      !Array.isArray(c.path) ||
+      !c.path.length ||
+      c.path.length > 18 ||
+      !c.path.every((i) => Number.isSafeInteger(i) && i >= 0)
+    )
+      invalidSuggestion()
+    return c.path
   }
-  const { approval, controls } = settingsProposal ?? {}
+  const up = button(increase, 'increase')
+  const down = button(decrease, 'decrease')
   if (
-    !digest(identity.initial) ||
-    !digest(approval) ||
-    approval === identity.approval ||
+    !isDeepStrictEqual(proposal, { approval, title, tool, initial, increase, decrease }) ||
+    title.length < 2 ||
+    title.length > 32 ||
+    tool !== 'desktop_set_' + title.toLowerCase().replaceAll(' ', '_') ||
+    !Number.isSafeInteger(initial) ||
+    candidates.some((c) => c.name === tool) ||
+    candidates.filter((c) => pattern.test(c.control.label)).length !== 2 ||
+    up.at(-1) === down.at(-1) ||
+    !isDeepStrictEqual(up.slice(0, -1), down.slice(0, -1))
+  )
+    invalidSuggestion()
+  console.log('设置', pretty(title), '工具', pretty(tool), '当前值', initial)
+  console.log(
+    '增加',
+    pretty(increase.title),
+    pretty(increase.name),
+    '减少',
+    pretty(decrease.title),
+    pretty(decrease.name),
+  )
+  console.log(
+    '将在两个新实例中各试一次增增减减减减增增，核对步长并恢复初值。请确认这些操作无外部影响。',
+  )
+}
+
+function reviewSettings(settingsProposal, candidates) {
+  const { approval, controls } = settingsProposal
+  if (
     !isDeepStrictEqual(settingsProposal, { approval, controls }) ||
     !Array.isArray(controls) ||
     !controls.length ||
     controls.length > 8
   )
     invalidSuggestion()
-  for (const item of controls) checkSetting(item, identity.candidates)
+  for (const item of controls) checkSetting(item, candidates)
   if (!unique(controls.map((item) => item.tool))) invalidSuggestion()
   for (const { title, tool, initial, samples, kind, min, max } of controls)
     console.log(
@@ -736,11 +779,25 @@ async function approveSettings({ identity, settingsProposal }) {
   console.log(
     '会在新实例中逐项改变设置并恢复初始值，重复两轮。请确认各项都能安全试写，且无外部影响。',
   )
+}
+
+async function approveAdjustment(preview, mode) {
+  const proposal = preview[mode + 'Proposal']
+  if (proposal === null) {
+    console.log('未找到可单独试验的设置，已保留只读服务。')
+    return { scope: [] }
+  }
+  const { identity } = preview
+  const approval = proposal?.approval
+  if (!digest(identity.initial) || !digest(approval) || approval === identity.approval)
+    invalidSuggestion()
+  if (mode === 'stepper') reviewStepper(proposal, identity.candidates)
+  else reviewSettings(proposal, identity.candidates)
   if (!(await confirmTrials())) return { scope: [] }
   return {
     scope: [
-      '--discover-settings',
-      '--approve-settings',
+      '--discover-' + mode,
+      '--approve-' + mode,
       approval,
       '--confirm-edit',
       '--confirm-trials',
@@ -748,17 +805,46 @@ async function approveSettings({ identity, settingsProposal }) {
   }
 }
 
-function matchesSettings({ identity: preview, settingsProposal }, { identity, edit, actions }) {
-  const { trials: ignored, ...window } = preview
-  const { settingsProposal: proposal, settingsEvidence, ...published } = identity
-  const { trials } = settingsEvidence ?? {}
-  const { controls } = settingsProposal
+function matchesStepper({ initial, tool }, evidence, start, actions) {
+  const { step, min, max, states } = evidence ?? {}
   return (
-    edit === true &&
-    isDeepStrictEqual(window, published) &&
-    isDeepStrictEqual(proposal, settingsProposal) &&
+    isDeepStrictEqual(actions, ['desktop_read', tool]) &&
+    isDeepStrictEqual(evidence, { repeats: 2, step, min, max, states }) &&
+    Number.isSafeInteger(step) &&
+    step > 0 &&
+    Number.isSafeInteger(min) &&
+    min === initial - 12 * step &&
+    Number.isSafeInteger(max) &&
+    max === initial + 12 * step &&
+    Number.isSafeInteger(max - min) &&
+    Array.isArray(states) &&
+    states.length === 9 &&
+    states.every(digest) &&
+    // The approved sequence visits offsets 0, 1, 2, 1, 0, -1, -2, -1, 0.
+    new Set(states).size === 5 &&
+    states[0] === start &&
+    states[4] === start &&
+    states[8] === start &&
+    states[1] === states[3] &&
+    states[5] === states[7]
+  )
+}
+
+function matchesAdjustment(preview, { identity, edit, actions }, mode) {
+  const { trials: ignored, ...window } = preview.identity
+  const { [mode + 'Proposal']: proposal, [mode + 'Evidence']: evidence, ...published } = identity
+  if (
+    edit !== true ||
+    !isDeepStrictEqual(window, published) ||
+    !isDeepStrictEqual(proposal, preview[mode + 'Proposal'])
+  )
+    return false
+  if (mode === 'stepper') return matchesStepper(proposal, evidence, window.initial, actions)
+  const { trials } = evidence ?? {}
+  const { controls } = proposal
+  return (
     isDeepStrictEqual(actions, ['desktop_read', ...controls.map((c) => c.tool)]) &&
-    isDeepStrictEqual(settingsEvidence, { repeats: 2, trials }) &&
+    isDeepStrictEqual(evidence, { repeats: 2, trials }) &&
     Array.isArray(trials) &&
     trials.length === controls.length &&
     trials.every((trial, i) => {
@@ -1078,7 +1164,8 @@ async function chooseControls(preview, linux, file, route) {
     )
     return { scope: [] }
   }
-  if (route?.mode === 'settings') return approveSettings(preview)
+  if (route?.mode === 'settings' || route?.mode === 'stepper')
+    return approveAdjustment(preview, route.mode)
   if (route?.mode === 'document') return approveDocument(preview)
   if (discoverFields || route?.mode === 'fields') return approveFields(preview)
   if (batch) return approveBatch(preview, file)
@@ -1297,7 +1384,7 @@ async function run() {
       task ||
       textFlag ||
       discoverFields ||
-      discoverSettings ||
+      adjustment ||
       discoverOperations ||
       discoverEffects ||
       suggesting ||
@@ -1306,8 +1393,8 @@ async function run() {
   )
     throw Error('--auto 仅用于桌面，不能同时指定窗口、菜单、模型选项或其他学习和探索模式。')
   if (
-    (discoverFields || discoverSettings) &&
-    ((discoverFields && discoverSettings) ||
+    (discoverFields || adjustment) &&
+    ([discoverFields, discoverSettings, discoverStepper].filter(Boolean).length > 1 ||
       suggesting ||
       endpoint !== undefined ||
       model !== undefined ||
@@ -1319,7 +1406,8 @@ async function run() {
       textFlag)
   )
     throw Error(
-      (discoverSettings ? '--discover-settings' : '--discover-fields') +
+      '--discover-' +
+        (adjustment ?? 'fields') +
         ' 无需模型，不能与菜单、模型选项或其他学习和探索模式同时使用。',
     )
   if (suggesting || endpoint !== undefined || model !== undefined) {
@@ -1413,6 +1501,8 @@ async function run() {
       console.log(
         '只读预览将列出各项设置的当前值和试验值。无需模型，不读取菜单。另行确认后才会逐项试写并恢复。',
       )
+    if (discoverStepper)
+      console.log('只读预览将核对一对增减按钮和当前读数。不读取菜单，另行确认后才会试按。')
     if (suggesting) {
       console.log(
         '本机模型',
@@ -1457,7 +1547,7 @@ async function run() {
   const previewFlags = []
   if (automatic) previewFlags.push('--auto')
   if (discoverFields) previewFlags.push('--discover-fields')
-  if (discoverSettings) previewFlags.push('--discover-settings')
+  if (adjustment) previewFlags.push('--discover-' + adjustment)
   if (discoverOperations) previewFlags.push('--discover-operations')
   if (discoverTask) previewFlags.push('--discover-task', discoverTask)
   if (suggesting)
@@ -1469,7 +1559,7 @@ async function run() {
       model,
     )
   const preview = create(dir, native ? mode : previewFlags)
-  const route = automatic || discoverSettings ? reviewedRoute(preview) : undefined
+  const route = automatic || adjustment ? reviewedRoute(preview) : undefined
   const fields = discoverFields || route?.mode === 'fields'
   const operations = discoverOperations || route?.mode === 'operations'
   let report = preview
@@ -1519,7 +1609,8 @@ async function run() {
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
-        (route?.mode === 'settings' && !matchesSettings(preview, report)) ||
+        ((route?.mode === 'settings' || route?.mode === 'stepper') &&
+          !matchesAdjustment(preview, report, route.mode)) ||
         (route?.mode === 'document' && !matchesDocument(preview, report)) ||
         ((batch || fields) && !matchesBatch(approved, report)) ||
         (form && !matchesForm(preview.formProposal, report)) ||
@@ -1570,7 +1661,12 @@ async function run() {
     )
     console.log('结果来自', pretty(preview.formProposal.output.title))
   }
-  if (route?.mode === 'settings' && report.edit)
+  if (route?.mode === 'stepper' && report.edit) {
+    const { step, min, max } = report.identity.stepperEvidence
+    console.log(
+      `已验证步长 ${step}。工具允许的目标范围为 ${min} 至 ${max}，从初值向两侧各限 12 步。`,
+    )
+  } else if (route?.mode === 'settings' && report.edit)
     console.log('已验证', report.actions.length - 1, '项设置，每项试验后窗口均恢复到初始状态。')
   else if (discovery && report.edit && route?.mode !== 'document')
     console.log(

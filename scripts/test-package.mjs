@@ -58,6 +58,7 @@ try {
   const connectHelp = run(temp, cli, 'connect', '--help')
   assert.match(connectHelp, /--auto\b/)
   assert.match(connectHelp, /--discover-settings\b/)
+  assert.match(connectHelp, /--discover-stepper\b/)
   assert.deepEqual((await readdir(join(installed, 'examples/live'))).sort(), [
     'ask.mjs',
     'connect.mjs',

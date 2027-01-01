@@ -336,6 +336,14 @@ export function liveCommands(program: Command) {
           repeat,
         )
         .option(
+          '--discover-stepper',
+          'preview a pair of increment and decrement buttons and a single numeric readout',
+        )
+        .option(
+          '--approve-stepper <digest>',
+          'test both directions with --discover-stepper, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--discover-settings',
           'preview bounded numeric fields and stateful switches for reversible trials',
         )

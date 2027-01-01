@@ -6,6 +6,7 @@ import {
   verifySuggestions,
 } from './desktop-suggestions.js'
 import { editorMenu } from './desktop-editor-suggest.js'
+import { proposeStepper, learnStepper, type StepperProposal } from './desktop-stepper.js'
 import { proposeSettings, learnSettings, type SettingsProposal } from './desktop-settings.js'
 import { discoverFields, proposeFields, type FieldPreview } from './desktop-fields.js'
 import { learnDesktopBatch } from './desktop-batch.js'
@@ -285,6 +286,7 @@ type FormProposal = { inputs: PreviewControl[]; output: PreviewControl; button?:
 const previewControl = ({ name, title }: Candidate): PreviewControl => ({ name, title })
 const isField = (c: Candidate) => ['text', 'multiline', 'range'].includes(c.control.kind)
 type AutomaticPreview =
+  | { discovery: { mode: 'stepper'; menus: [] }; stepperProposal: StepperProposal }
   | { discovery: { mode: 'settings'; menus: [] }; settingsProposal: SettingsProposal }
   | {
       discovery: { mode: 'document'; menus: string[] }
@@ -304,6 +306,7 @@ type SuggestionPreview =
 type Request =
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
+  | { stepper: true; approveStepper?: string; approval?: never }
   | { settings: true; approval?: string; selected?: string[]; previousPin?: string }
   | { fields: true; approval?: never; approveFields?: string }
   | {
@@ -450,6 +453,10 @@ export function automaticPreview(
       approval,
       pool,
     )
+    if (!fieldProposal) {
+      const stepperProposal = proposeStepper(view, approval, candidates)
+      if (stepperProposal) return { discovery: { mode: 'stepper', menus: [] }, stepperProposal }
+    }
     // A solitary numeric input alongside switches often controls its own
     // state without computing a second field. Never probe a command key.
     if (
@@ -504,6 +511,7 @@ export type DesktopPreview =
   | { taskProposal: TaskProposal | null }
   | { operationProposal: OperationProposal | null }
   | { settingsProposal: SettingsProposal | null }
+  | { stepperProposal: StepperProposal | null }
   | FieldPreview
   | SuggestionPreview
 
@@ -520,6 +528,8 @@ export async function createDesktop(
     model?: string
     approveTask?: string
     readOnly?: boolean
+    discoverStepper?: boolean
+    approveStepper?: string
     discoverSettings?: boolean
     approveSettings?: string
     discoverFields?: boolean
@@ -533,20 +543,28 @@ export async function createDesktop(
   const goals = applying || o.suggest !== undefined
   const fields = !!o.discoverFields || o.approveFields !== undefined
   const settings = !!o.discoverSettings || o.approveSettings !== undefined
-  const writing = applying || o.approveFields !== undefined || o.approveSettings !== undefined
+  const stepper = !!o.discoverStepper || o.approveStepper !== undefined
+  const writing =
+    applying ||
+    o.approveFields !== undefined ||
+    o.approveSettings !== undefined ||
+    o.approveStepper !== undefined
   const scopeError = o.auto
     ? 'AUTO_SCOPE'
-    : settings
-      ? 'SETTINGS_SCOPE'
-      : fields
-        ? 'FIELDS_SCOPE'
-        : goals
-          ? 'SUGGEST_SCOPE'
-          : form
-            ? 'FORM_SCOPE'
-            : 'EFFECT_SCOPE'
+    : stepper
+      ? 'STEPPER_SCOPE'
+      : settings
+        ? 'SETTINGS_SCOPE'
+        : fields
+          ? 'FIELDS_SCOPE'
+          : goals
+            ? 'SUGGEST_SCOPE'
+            : form
+              ? 'FORM_SCOPE'
+              : 'EFFECT_SCOPE'
   if (
     o.auto ||
+    stepper ||
     settings ||
     fields ||
     goals ||
@@ -558,6 +576,7 @@ export async function createDesktop(
     check(
       [
         o.auto,
+        stepper,
         settings,
         o.suggestEffects !== undefined,
         o.suggestForm !== undefined,
@@ -595,21 +614,27 @@ export async function createDesktop(
         automaticPreview,
       )
     }
-    if (settings) {
+    if (settings || stepper) {
+      const approval = stepper ? o.approveStepper : o.approveSettings
       check(
-        o.discoverSettings === true &&
+        (stepper ? o.discoverStepper : o.discoverSettings) === true &&
           o.endpoint === undefined &&
           o.model === undefined &&
           !o.readOnly,
-        'SETTINGS_SCOPE',
+        scopeError,
       )
       if (writing)
         check(
-          typeof o.approveSettings === 'string' && /^[a-f0-9]{64}$/.test(o.approveSettings),
-          'SETTINGS_APPROVAL',
+          typeof approval === 'string' && /^[a-f0-9]{64}$/.test(approval),
+          stepper ? 'STEPPER_APPROVAL' : 'SETTINGS_APPROVAL',
         )
       const app = await getDesktopSource(target, { ...o, confirmEdit: false, confirmTrials: false })
-      return openDesktop(app, undefined, undefined, { settings: true, approval: o.approveSettings })
+      return openDesktop(
+        app,
+        undefined,
+        undefined,
+        stepper ? { stepper: true, approveStepper: approval } : { settings: true, approval },
+      )
     }
     if (fields) {
       check(
@@ -759,6 +784,23 @@ export async function openDesktop(
     const operations = !!((request && 'operations' in request) || source.operationApproval)
     const proposal = task ? proposeTask(source, approval, candidates, task) : undefined
     const group = operations ? proposeOperations(source, approval, candidates, start) : undefined
+    const pair = request && 'stepper' in request ? request : undefined
+    const stepper =
+      pair || source.stepperApproval ? proposeStepper(start, approval, candidates) : undefined
+    const stepperGrant = source.stepperApproval ?? pair?.approveStepper
+    if (stepperGrant) {
+      check(stepper && stepper.approval === stepperGrant, 'STEPPER_APPROVAL')
+      const selected = [stepper.increase.name, stepper.decrease.name]
+      if (pair)
+        source = desktopSource.parse({
+          ...source,
+          approval,
+          selected,
+          trials: true,
+          stepperApproval: stepperGrant,
+        })
+      else check(expected && same(selected, source.selected), 'STEPPER_PROOF')
+    }
     const review = request && 'settings' in request ? request : undefined
     const settings =
       review || source.settingsApproval
@@ -861,10 +903,10 @@ export async function openDesktop(
       next,
       close,
       locate: (view, i) => locate(view, controls[i]!.control),
-      // For settings, check the entire last observation inside the bridge
+      // For settings and steppers, check the entire last observation inside the bridge
       // immediately before dispatch, including unrelated controls.
       perform: (view, target, value) =>
-        perform(host, view, target, value, settingsGrant ? true : undefined),
+        perform(host, view, target, value, settingsGrant || stepperGrant ? true : undefined),
       read: () => settle(host),
       readings: (view) =>
         Object.fromEntries([
@@ -875,6 +917,10 @@ export async function openDesktop(
           }),
         ]),
     })
+    if (stepper && stepperGrant) {
+      const app = await learnStepper(bindingFor(chosen), stepper, expected)
+      return { ...app, source, identity: { ...identity, ...app.identity } }
+    }
     if (settings && settingsGrant) {
       const app = await learnSettings(bindingFor(chosen), settings, expected)
       return { ...app, source, identity: { ...identity, ...app.identity } }
@@ -1035,6 +1081,7 @@ export async function openDesktop(
       source,
       preview:
         fieldPreview ??
+        (stepper !== undefined ? { stepperProposal: stepper } : undefined) ??
         (settings !== undefined ? { settingsProposal: settings } : undefined) ??
         suggestion ??
         (group !== undefined

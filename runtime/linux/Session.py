@@ -161,6 +161,7 @@ EXCLUDED = re.compile(
     r"import|export|share|send|files?|folders?|windows?|new|run|execute|terminal|plugins?)\b",
     re.I,
 )
+STEP = re.compile(r"(Increase|Decrease) ([a-z][a-z0-9]*(?: [a-z0-9]+)*)", re.I | re.ASCII)
 
 
 def sole_action(node, name):
@@ -184,6 +185,11 @@ class Snapshot:
         self.bar = None
         self.popups = {}
         self.window = session.window()
+        self.gtk4 = None
+        if session.app is not None and session.app.get_toolkit_name() == "GTK":
+            version = session.app.get_toolkit_version() or ""
+            if re.fullmatch(r"4\.[0-9]+\.[0-9]+", version):
+                self.gtk4 = version
         self.caption = self.window.get_name() or ""
         require(size(self.caption) <= 240, "LIMIT")
         self.dialog = role_of(self.window) == "DIALOG"
@@ -197,6 +203,7 @@ class Snapshot:
             self.visit(self.window, [], [])
         if self.bar is not None:
             self.menu_items(*self.bar, [])
+        self.steppers = self.gtk4_steppers()
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
         if session.menus is not None:
             self.view["menus"] = self.menus
@@ -406,6 +413,52 @@ class Snapshot:
                 return label(text) or None
         return None
 
+    def gtk4_steppers(self):
+        # GNOME/gtk 4.18.6 gtk/a11y/gtkatspicontext.c:204-211 maps !DISABLED
+        # to SENSITIVE without ENABLED. gtkatspiaction.c:194 checks effective
+        # sensitivity and visibility. Only a unique sibling pair may opt in.
+        if not self.gtk4 or self.session.menus:
+            return []
+        pair = [(c, n, m) for c, n in self.targets if (m := STEP.fullmatch(c["label"]))]
+        if len(pair) != 2:
+            return []
+        (a, first, up), (b, second, down) = pair
+        if (up[1].lower() == down[1].lower() or up[2] != down[2] or not 2 <= len(up[2]) <= 32
+                or a["path"][:-1] != b["path"][:-1] or first == second
+                or any(c["role"] not in ("BUTTON", "PUSH_BUTTON") or not c["disabled"]
+                       or c.get("groups") or not self.gtk4_click(n, c) for c, n, _ in pair)):
+            return []
+        a["disabled"] = b["disabled"] = False
+        return [first, second]
+
+    def gtk4_click(self, node, target):
+        def interactive(item):
+            states = available(item)
+            return (visible(states) and states.contains(S.SENSITIVE) and not states.contains(S.ENABLED)
+                    and not any(states.contains(s) for s in (
+                        S.MODAL, S.TRANSIENT, S.STALE, S.READ_ONLY, S.INDETERMINATE,
+                        S.HAS_POPUP, S.EXPANDABLE)))
+
+        path = target["path"]
+        caption = target["label"]
+        if (not path or role_of(node) != target["role"] or node.get_name() != caption
+                or PRIVATE.search(caption) or EXCLUDED.search(caption) or not sole_action(node, "click")):
+            return False
+        current = node
+        for index in reversed(path):
+            if not interactive(current):
+                return False
+            parent = current.get_parent()
+            self.session.owner(parent)
+            if (parent.get_child_at_index(index) != current or
+                    (parent != self.window and role_of(parent) not in
+                     ("PANEL", "GROUPING", "SECTION", "SPLIT_PANE", "FILLER"))):
+                return False
+            current = parent
+        return (current == self.window and role_of(current) == "FRAME" and interactive(current)
+                and current.get_parent() == self.session.app
+                and role_of(self.session.app) == "APPLICATION")
+
     def control(self, node, role, states, path, groups):
         raw = node.get_accessible_id() or ""
         identifier = identifier_of(raw)
@@ -612,14 +665,17 @@ class Session:
         fresh = Snapshot(self)
         node = fresh.find(target)
         require(node == old and previous.caption == fresh.caption, "CONTROL")
+        gtk_button = node in fresh.steppers
+        if gtk_button or old in previous.steppers:
+            require(previous.gtk4 == fresh.gtk4 and previous.steppers == fresh.steppers, "CONTROL")
         if previous.dialog or fresh.dialog:
             require(previous.dialog and fresh.dialog and target["kind"] == "range", "CONTROL")
-        if request.get("strictView") or fresh.dialog:
+        if request.get("strictView") or fresh.dialog or gtk_button:
             require(previous.window == fresh.window and previous.view == fresh.view, "CONTROL")
         self.owner(node)
         states = available(node)
         kind = target["kind"]
-        require(enabled(states), "CONTROL")
+        require(gtk_button or enabled(states), "CONTROL")
         if kind == "menu":
             require(self.menus and target["groups"][0] in self.menus
                     and fresh.view == previous.view and "value" not in request
@@ -652,8 +708,12 @@ class Session:
                 require(isinstance(value, bool) and value != target["value"], "INPUT")
             else:
                 require(kind in ("press", "radio", "menu") and "value" not in request, "INPUT")
-            action = click(node)
-            require(action is not None, "CONTROL")
+            if gtk_button:
+                require(self.window() == fresh.window and fresh.gtk4_click(node, target), "CONTROL")
+                action = 0
+            else:
+                action = click(node)
+                require(action is not None, "CONTROL")
             success = Atspi.Action.do_action(node, action)
         require(success, "ACTION")
         settle(0.09)

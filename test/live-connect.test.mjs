@@ -107,7 +107,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}},
       ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
-      ...(editing ? service : args.includes('--auto') || args.includes('--discover-settings') ? preview : {})}))`,
+      ...(editing ? service : ['--auto','--discover-settings','--discover-stepper'].some(flag=>args.includes(flag)) ? preview : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -2250,6 +2250,185 @@ test('connect desktop settings withdraws unverified tools on trial, window or re
   }
 })
 
+const stepperFlag = '--discover-stepper'
+const stepperView = {
+  approval,
+  initial,
+  candidates: ['Increase', 'Decrease'].map((action, i) => ({
+    name: 'desktop_press_' + action.toLowerCase() + '_bpm',
+    title: action + ' BPM',
+    control: { kind: 'press', role: 'BUTTON', label: action + ' BPM', path: [0, 2, i] },
+  })),
+}
+const [increase, decrease] = suggestionItems(...stepperView.candidates)
+const stepperProposal = {
+  approval: 'e'.repeat(64),
+  title: 'BPM',
+  tool: 'desktop_set_bpm',
+  initial: 100,
+  increase,
+  decrease,
+}
+const stepperEvidence = {
+  repeats: 2,
+  step: 3,
+  min: 64,
+  max: 136,
+  states: [...'123214541'].map((s) => s.repeat(64)),
+}
+const stepperService = {
+  actions: ['desktop_read', stepperProposal.tool],
+  identity: { ...stepperView, stepperProposal, stepperEvidence },
+}
+const stepperScope = [
+  stepperFlag,
+  '--approve-stepper',
+  stepperProposal.approval,
+  '--confirm-edit',
+  '--confirm-trials',
+]
+
+test('connect desktop stepper confirms both buttons and publishes just one bounded setting', async (t) => {
+  for (const flags of [[stepperFlag], automatic]) {
+    const preview = {
+      stepperProposal,
+      ...(flags === automatic && { discovery: { mode: 'stepper', menus: [] } }),
+    }
+    const run = await desktopPreview(t, stepperView, { preview, service: stepperService })
+    const cancelled = await run('OPEN\nTRIAL 1\n目标\n', flags)
+    assert.equal(cancelled.status, 0, cancelled.stderr)
+    assert.deepEqual(cancelled.grants, [flags])
+    assert.deepEqual(cancelled.agent, [])
+    const result = await run('OPEN\nTRIAL\n\n', flags)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [flags, stepperScope])
+    assert.ok(result.published)
+    const [before, after] = result.stdout.split('输入 TRIAL')
+    assert.match(
+      before,
+      /desktop_set_bpm.*100[\s\S]*Increase BPM.*Decrease BPM[\s\S]*两个新实例.*增增减减减减增增.*恢复初值/,
+    )
+    assert.match(after, /desktop_read · desktop_set_bpm[\s\S]*步长 3.*64.*136/)
+    assert.doesNotMatch(after, /desktop_press_|live:\/\/session|结果资源/)
+  }
+})
+
+test('connect desktop stepper leaves a null proposal read-only and refuses mixed grants', async (t) => {
+  const run = await desktopPreview(t, {}, { preview: { stepperProposal: null } })
+  const read = await run('OPEN\nTRIAL\n目标\n', [...image, stepperFlag], '/usr/bin/Board')
+  assert.deepEqual(read.grants, [[...image, stepperFlag]])
+  assert.match(read.stdout, /已保留只读服务/)
+  assert.doesNotMatch(read.stdout, /输入 TRIAL|输入任务/)
+  for (const flags of [
+    automatic,
+    [settingsFlag],
+    [fields],
+    [discoverOps],
+    [effectFlag],
+    ['--menus'],
+    ['--menu', 'Edit'],
+    ['--learn-task', 'input.json'],
+    suggestionFlags,
+    [],
+  ]) {
+    const denied = await run(
+      'OPEN\nTRIAL\n',
+      [stepperFlag, ...flags],
+      flags.length ? 'Board.app' : 'index.html',
+    )
+    assert.notEqual(denied.status, 0)
+    assert.deepEqual(denied.grants, [])
+  }
+})
+
+test('connect desktop stepper rejects ambiguous, mismatched or non-sibling buttons before trials', async (t) => {
+  const [up, down] = stepperView.candidates
+  const direct = (patch = {}) => ({ stepperProposal: { ...stepperProposal, ...patch } })
+  const pair = (...candidates) => ({ ...stepperView, candidates })
+  const lower = {
+    ...down,
+    title: 'Decrease bpm',
+    control: { ...down.control, label: 'Decrease bpm' },
+  }
+  for (const [view, preview] of [
+    [stepperView, { stepperProposal, settingsProposal }],
+    [stepperView, { ...direct(), edit: true }],
+    ...[
+      { approval },
+      { title: 'Speed' },
+      { initial: 1.5 },
+      { initial: 1e16 },
+      { tool: 'desktop_set_other' },
+      { increase: decrease },
+      { increase: { ...increase, extra: true } },
+    ].map((patch) => [stepperView, direct(patch)]),
+    [pair(up, lower), direct({ decrease: { ...decrease, title: lower.title } })],
+    [pair(up, down, { ...keys[0], name: stepperProposal.tool }), direct()],
+    [
+      pair(up, down, {
+        ...up,
+        name: 'desktop_press_extra',
+        title: 'Increase Speed',
+        control: { ...up.control, label: 'Increase Speed' },
+      }),
+      direct(),
+    ],
+    ...[
+      { role: 'TOGGLE_BUTTON' },
+      { kind: 'check' },
+      { disabled: true },
+      { value: false },
+      { groups: ['Layer'] },
+      { path: [] },
+      { path: [0, 3, 1] },
+      { path: up.control.path },
+    ].map((patch) => [pair(up, { ...down, control: { ...down.control, ...patch } }), direct()]),
+  ]) {
+    const run = await desktopPreview(t, view, { preview })
+    const denied = await run('OPEN\nTRIAL\n', [stepperFlag])
+    assert.notEqual(denied.status, 0, JSON.stringify(preview))
+    assert.deepEqual(denied.grants, [[stepperFlag]])
+    assert.doesNotMatch(denied.stdout, /输入 TRIAL/)
+  }
+})
+
+test('connect desktop stepper withdraws extra actions and proofs that do not retrace the same five states', async (t) => {
+  const changed = (patch) => ({
+    ...stepperService,
+    identity: { ...stepperService.identity, ...patch },
+  })
+  const { states } = stepperEvidence
+  for (const service of [
+    { ...stepperService, actions: [...stepperService.actions, increase.name] },
+    changed({ trials: [] }),
+    changed({ stepperProposal: { ...stepperProposal, approval } }),
+    changed({ initial: states[1] }),
+    changed({ stepperEvidence: null }),
+    ...[
+      { repeats: 1 },
+      { step: 0, min: 100, max: 100 },
+      { step: 0.5, min: 94, max: 106 },
+      { min: 63 },
+      { max: 135 },
+      ...[
+        states.slice(0, 8),
+        states.with(8, states[1]),
+        states.with(3, states[2]),
+        states.with(4, states[5]),
+        states.with(6, states[2]),
+        states.with(6, 'bad'),
+      ].map((states) => ({ states })),
+    ].map((patch) => changed({ stepperEvidence: { ...stepperEvidence, ...patch } })),
+  ]) {
+    const run = await desktopPreview(t, stepperView, { preview: { stepperProposal }, service })
+    const result = await run('OPEN\nTRIAL\n任务\n', [stepperFlag])
+    assert.deepEqual(result.grants, [[stepperFlag], stepperScope])
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+})
+
 test('connect desktop --auto rejects contradictory routes, menu roots and read-only grants before trials', async (t) => {
   const pad = { candidates: keys }
   for (const [identity, preview] of [
@@ -2264,6 +2443,8 @@ test('connect desktop --auto rejects contradictory routes, menu roots and read-o
     [fieldIdentity, { ...autoFields, fieldProposal: null }],
     [settingsView, { discovery: { mode: 'settings', menus: [] }, settingsProposal: null }],
     [settingsView, { discovery: { mode: 'settings', menus: ['Edit'] }, settingsProposal }],
+    [stepperView, { discovery: { mode: 'stepper', menus: [] }, stepperProposal: null }],
+    [stepperView, { discovery: { mode: 'stepper', menus: ['Edit'] }, stepperProposal }],
     [fieldIdentity, { ...autoFields, suggestions: discovered.proposal }],
     [
       { ...pad, menus: ['Edit'] },

@@ -10,6 +10,7 @@ import { createLive, withLive } from '../dist/live/index.js'
 const qt = process.env.ANY2MCP_ATSPI_QT_IMAGE
 const gtk = process.env.ANY2MCP_ATSPI_IMAGE
 const forms = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
+const stepper = process.env.ANY2MCP_ATSPI_STEPPER_IMAGE
 const isolated = (image) => ({
   skip: process.env.ANY2MCP_ATSPI_TEST !== '1' || !image,
   timeout: 360000,
@@ -32,6 +33,7 @@ async function preview(t, linuxImage, app, mode, menus = []) {
   if (mode !== 'document') assert.equal(view.documentProposal, undefined)
   if (mode !== 'fields') assert.equal(view.fieldProposal, undefined)
   if (mode !== 'operations') assert.equal(view.operationProposal, undefined)
+  if (mode !== 'stepper') assert.equal(view.stepperProposal, undefined)
   for (const { control } of view.identity.candidates)
     if (control.kind === 'menu') assert.deepEqual(control.groups, menus)
   await withLive(out, view.pin, open, async (client) => {
@@ -46,6 +48,7 @@ async function preview(t, linuxImage, app, mode, menus = []) {
       view.documentProposal ??
       view.operationProposal?.controls[0] ??
       view.settingsProposal?.controls[0] ??
+      view.stepperProposal ??
       view.fieldProposal.inputs[0]
     await assert.rejects(call(client, first.tool ?? first.name, {}), /not found/)
     assert.deepEqual(await call(client, 'desktop_read', {}), initial)
@@ -164,6 +167,90 @@ test(
     })
     await withLive(out, service.pin, grant, async (client) => {
       assert.deepEqual(values(await call(client, 'desktop_read', {})), initial)
+    })
+  },
+)
+
+test(
+  'AT-SPI2 auto learns a bounded GNOME Metronome BPM setter without exposing playback',
+  isolated(stepper),
+  async (t) => {
+    const { view, open, target, out } = await preview(t, stepper, 'gnome-metronome', 'stepper')
+    assert.equal(view.identity.stepperEvidence, undefined)
+    assert.equal(view.settingsProposal, undefined)
+    const { approval, tool } = view.stepperProposal
+    assert.match(approval, /^[a-f0-9]{64}$/)
+    assert.notEqual(approval, view.identity.approval)
+    assert.deepEqual(view.stepperProposal, {
+      approval,
+      title: 'BPM',
+      tool: 'desktop_set_bpm',
+      initial: 100,
+      increase: { name: 'desktop_press_increase_bpm', title: 'Increase BPM' },
+      decrease: { name: 'desktop_press_decrease_bpm', title: 'Decrease BPM' },
+    })
+
+    const grant = { ...open, confirmEdit: true }
+    const trial = {
+      ...grant,
+      out,
+      confirmTrials: true,
+      discoverStepper: true,
+      approveStepper: approval,
+    }
+    for (const change of [
+      { discoverStepper: false },
+      { approveStepper: undefined },
+      { approveStepper: view.identity.approval },
+      { confirmTrials: false },
+      { confirmEdit: false },
+    ]) {
+      await assert.rejects(
+        createLive('desktop', target, { ...trial, ...change }),
+        /DESKTOP_STEPPER_(?:SCOPE|APPROVAL)/,
+      )
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+    }
+    const service = await createLive('desktop', target, trial)
+    const published = ['desktop_read', tool]
+    assert.deepEqual(service.actions, published)
+    assert.deepEqual(service.identity.stepperProposal, view.stepperProposal)
+    const { states, ...evidence } = service.identity.stepperEvidence
+    assert.deepEqual(evidence, { repeats: 2, step: 1, min: 88, max: 112 })
+    assert.equal(states.length, 9)
+    assert.ok(states.every((s) => /^[a-f0-9]{64}$/.test(s)))
+    assert.equal(states[0], service.identity.initial)
+    // Two increments and back, then two decrements and back.
+    assert.equal(new Set(states).size, 5)
+    for (const cycle of [states.slice(0, 5), states.slice(4)])
+      assert.deepEqual(cycle, [...cycle].reverse())
+
+    function check(state, expected, applied) {
+      assert.equal(state.applied, applied)
+      assert.equal(typeof state.title, 'string')
+      assert.equal(state.text, String(expected))
+      assert.deepEqual(state.controls, [
+        { label: 'BPM', tool, kind: 'range', value: String(expected) },
+      ])
+    }
+    await assert.rejects(withLive(out, service.pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+    await withLive(out, service.pin, grant, async (client) => {
+      // Verify the complete surface without attempting playback or any raw button.
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((c) => c.name).sort(), published)
+      const read = () => call(client, 'desktop_read', {})
+      check(await read(), 100)
+      for (const value of [103, 99]) {
+        check(await call(client, tool, { value }), value, true)
+        check(await read(), value)
+        check(await call(client, tool, { value }), value, false)
+      }
+      for (const value of [87, 113, 98.5, '100'])
+        await assert.rejects(call(client, tool, { value }))
+      check(await read(), 99)
+    })
+    await withLive(out, service.pin, grant, async (client) => {
+      check(await call(client, 'desktop_read', {}), 100)
     })
   },
 )
