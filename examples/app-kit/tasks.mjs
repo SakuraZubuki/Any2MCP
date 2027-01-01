@@ -2,7 +2,7 @@
 // https://taskwarrior.org/docs/commands/add/ and /docs/commands/export/
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { promisify } from 'node:util'
 
@@ -85,7 +85,7 @@ export async function withTasks(action) {
 export async function withDeadlines(action) {
   // Neither age nor proximity to the deadline may change an untouched export.
   const flags = ['rc.urgency.age.coefficient=0', 'rc.urgency.due.coefficient=0']
-  return withDatabase(flags, ({ recipe, all }) => {
+  return withDatabase(flags, ({ recipe, all, flags: options }) => {
     const inputs = [
       { title: 'Order paper', dueAt: '2030-05-06T07:08:00Z' },
       { title: 'Close inventory', dueAt: '2030-12-31T23:59:59Z' },
@@ -93,19 +93,20 @@ export async function withDeadlines(action) {
       { title: 'Check leap day sample', dueAt: '2032-02-29T12:34:56Z' },
       { title: '核对三月样品', dueAt: '2032-03-01T00:00:01Z' },
     ]
+    const write = ({ title, dueAt }) => [
+      ...options,
+      'add',
+      'due:' + dueAt.replace(/[-:]/g, ''),
+      '--',
+      title,
+    ]
     const draft = recipe(
       inputs,
       { title: 'text', dueAt: 'utc' },
       {
         id: 'add_due_task',
         description: 'Add a task with a title and a UTC deadline.',
-        argv: (flags, { title, dueAt }) => [
-          ...flags,
-          'add',
-          'due:' + dueAt.replace(/[-:]/g, ''),
-          '--',
-          title,
-        ],
+        argv: (_, sample) => write(sample),
       },
     )
     draft.timeWindow = { from: '2030-01-01T00:00:00Z', until: '2033-01-01T00:00:00Z' }
@@ -130,7 +131,7 @@ export async function withDeadlines(action) {
         return { recordId: uuid, fields: { title: description, dueAt } }
       })
     }
-    return action({ recipe: draft, inputs, list })
+    return action({ recipe: draft, inputs, list, write })
   })
 }
 
@@ -174,4 +175,86 @@ export async function withProjects(action) {
     assert.deepEqual(baseline, [])
     return action({ recipe: draft, inputs, list, baseline })
   })
+}
+
+// Verify the stored intervals without using the translator or its export command.
+export async function withIntervals(action) {
+  const inputs = [
+    ['planning', '01T09:10', '35'],
+    ['writing', '03T14:20', '85'],
+    ['research', '07T11:45', '50'],
+    ['Review', '09T08:15', '35'],
+    ['Layout', '21T17:10', '65'],
+  ].map(([tag, when, minutes]) => ({ tag, start: '2025-04-' + when + ':00Z', minutes }))
+  const compact = (iso) => iso.replace(/[-:]/g, '')
+  const write = ({ tag, start, minutes }) => [
+    'track',
+    'from',
+    compact(start),
+    'to',
+    compact(
+      new Date(Date.parse(start) + Number(minutes) * 60000).toISOString().replace('.000Z', 'Z'),
+    ),
+    tag,
+    ':yes',
+  ]
+  const recipe = {
+    app: 'timew',
+    revision: '1.7.1',
+    executable: '/opt/interval.mjs',
+    read: ['export', 'from', '20250401T000000Z', 'to', '20250501T000000Z', ':yes'],
+    format: 'json',
+    idField: 'start',
+    timeWindow: {
+      from: '2025-04-01T00:00:00Z',
+      until: '2025-05-01T00:00:00Z',
+      rejectOverlap: true,
+    },
+    action: {
+      id: 'record_interval',
+      description: 'Record one complete interval in the isolated time log.',
+      fields: { tag: 'id', start: 'utc', minutes: 'minutes' },
+      allowed: { tag: inputs.map((x) => x.tag) },
+    },
+    examples: inputs.slice(0, 3).map((args) => ({ args, argv: write(args) })),
+    lookup: {
+      name: 'find_interval',
+      description: 'Find intervals in this UTC month.',
+      fields: ['tag', 'start', 'minutes'],
+    },
+  }
+  const iso = (s) => s.replace(/^(....)(..)(..T..)(..)(..Z)$/, '$1-$2-$3:$4:$5')
+  async function list(state) {
+    const dir = state + '/.local/share/timewarrior/data/'
+    assert.deepEqual(
+      (await readdir(dir)).filter((f) => /^\d{4}-\d{2}\.data$/.test(f)),
+      ['2025-04.data'],
+    )
+    const data = await readFile(dir + '2025-04.data', 'utf8')
+    return data
+      .trimEnd()
+      .split('\n')
+      .map((line) => {
+        const [, a, b, tag] = /^inc (\d{8}T\d{6}Z) - (\d{8}T\d{6}Z) # (\w+)$/.exec(line)
+        const start = iso(a)
+        return {
+          fields: { tag, start, minutes: String((Date.parse(iso(b)) - Date.parse(start)) / 60000) },
+        }
+      })
+  }
+  await action({ recipe, inputs, list, write })
+
+  // A tag array of length two must never be flattened to its first element.
+  const cwd = await mkdtemp('/tmp/timew-shape-')
+  const opts = {
+    cwd,
+    env: { HOME: cwd, TZ: 'UTC', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+    timeout: 4000,
+  }
+  try {
+    await run('/usr/bin/timew', [...write(inputs[0]), 'writing'], opts)
+    await assert.rejects(run(recipe.executable, recipe.read, opts))
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
 }

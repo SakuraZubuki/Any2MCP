@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { withMedia, withPlaylists } from './media.mjs'
+import { withMedia, withPlaylists, withAudacious } from './media.mjs'
 import { withLibrary } from './library.mjs'
 import { withCalendar } from './calendar.mjs'
-import { withTasks, withProjects, withDeadlines } from './tasks.mjs'
+import { withTasks, withProjects, withDeadlines, withIntervals } from './tasks.mjs'
 
 const cli = async (...args) =>
   JSON.parse(
@@ -170,16 +170,21 @@ async function exercise(
     const utcField = Object.keys(fields).find((key) => fields[key] === 'utc')
     // Have a valid, approved request waiting while another booking takes
     // its slot. The server must notice this before dispatching the write.
+    const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z'
+    const first = inputs[3]
+    const conflictStart =
+      recipe.timeWindow?.rejectOverlap &&
+      Date.parse(first[utcField]) + (Number(first.minutes) - 30) * 60000
     const delayed = recipe.timeWindow?.rejectOverlap && {
-      ...project({ topic: 'Earlier proposal', startAt: '2030-05-21T00:20:00Z', minutes: '30' }),
+      ...project({ ...first, [utcField]: iso(conflictStart), minutes: '30' }),
       requestId: 'pending-conflict-001',
     }
     if (delayed)
       await connect(config, 'app', async (call) => {
         const pending = await call(name, delayed)
         assert.deepEqual(pending.range, {
-          startAt: '2030-05-21T00:20:00Z',
-          endAt: '2030-05-21T00:50:00Z',
+          startAt: iso(conflictStart),
+          endAt: iso(conflictStart + 30 * 60000),
         })
         await cli('review', root, pending.request, '--confirm-write')
       })
@@ -188,6 +193,13 @@ async function exercise(
         tools.map((t) => t.name),
         [name, recipe.lookup?.name, recipe.edit?.name].filter(Boolean),
       )
+      for (const field of Object.keys(recipe.action.allowed ?? {})) {
+        await assert.rejects(
+          call(name, { ...requests[0], [aliases[field]]: 'Outside' }),
+          /APP_KIT_INPUT/,
+        )
+        await checkRows()
+      }
       for (const [i, request] of requests.entries()) {
         const p = await call(name, request)
         assert.equal(p.status, 'approval_required')
@@ -202,16 +214,9 @@ async function exercise(
           const sample = inputs[i + 3]
           const start = sample[utcField]
           assert.equal(grant.range.startAt, start)
-          if (sample.minutes) {
-            const end =
-              new Date(Date.parse(start) + Number(sample.minutes) * 60000)
-                .toISOString()
-                .slice(0, 19) + 'Z'
-            assert.equal(grant.range.endAt, end)
-            const stamp = (s) => s.slice(0, 16).replace('T', ' ')
-            assert.deepEqual(grant.write.slice(-4), [stamp(start), stamp(end), 'UTC', sample.topic])
-          } else if (write) assert.deepEqual(grant.write, write(sample))
-          else assert.ok(grant.write.includes('due:' + start.replace(/[-:]/g, '')))
+          if (sample.minutes)
+            assert.equal(grant.range.endAt, iso(Date.parse(start) + Number(sample.minutes) * 60000))
+          assert.deepEqual(grant.write, write(sample))
         }
         await cli('review', root, p.request, '--confirm-write')
         assert.equal((await call(name, request)).status, 'verified')
@@ -228,7 +233,7 @@ async function exercise(
         }
         await assert.rejects(call(name, outside), /APP_KIT_TIME_WINDOW/)
       }
-      assert.equal((await call(name, requests[0])).status, 'prior_confirmation')
+      for (const r of requests) assert.equal((await call(name, r)).status, 'prior_confirmation')
       const again = { ...requests[1], requestId: 'appkit-repeat-000' }
       const duplicate = await call(name, again)
       await cli('review', root, duplicate.request, '--confirm-write')
@@ -239,18 +244,25 @@ async function exercise(
       await connect(config, 'app', async (call) => {
         const place = (startAt, minutes) =>
           call(name, {
-            ...project({ topic: 'Colliding event', startAt, minutes }),
+            ...project({ ...first, [utcField]: startAt, minutes }),
             requestId: 'appkit-conflict-01',
           })
         await assert.rejects(call(name, delayed), /APP_KIT_TIME_CONFLICT/)
-        const clash = await place('2030-05-21T00:20:00Z', '30')
+        const clash = await place(iso(conflictStart), '30')
         assert.equal(clash.status, 'approval_required')
         await assert.rejects(
           cli('review', root, clash.request, '--confirm-write'),
           /APP_KIT_TIME_CONFLICT/,
         )
-        await assert.rejects(place('2030-05-31T23:59:00Z', '10'), /APP_KIT_TIME_WINDOW/)
-        await assert.rejects(place('2030-05-22T08:12:01Z', '15'), /APP_KIT_INPUT/)
+        await assert.rejects(
+          place(iso(Date.parse(recipe.timeWindow.until) - 60000), '10'),
+          /APP_KIT_TIME_WINDOW/,
+        )
+        if (recorded.evidence.mapping.readAs?.[utcField]?.format === 'utc-minute')
+          await assert.rejects(
+            place(iso(Date.parse(recipe.timeWindow.from) + 1000), '15'),
+            /APP_KIT_INPUT/,
+          )
         await checkRows()
       })
     }
@@ -429,6 +441,11 @@ if (process.argv[2] === 'calendar-studio') {
   await withCalendar((opts) =>
     exercise(opts, 'schedule_event', { topic: 'title', startAt: 'start', minutes: 'length' }),
   )
+} else if (process.argv[2] === 'bridges') {
+  await withIntervals((opts) =>
+    exercise(opts, 'record_interval', { tag: 'label', start: 'startAt', minutes: 'duration' }),
+  )
+  await withAudacious((opts) => exercise(opts, 'append_sample', { filename: 'track' }))
 } else if (process.argv[2] === 'todoman') {
   await withCalendar(
     (opts) => exercise(opts, 'create_desk_task', { title: 'task', due: 'deadline' }),

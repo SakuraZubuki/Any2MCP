@@ -207,3 +207,83 @@ export async function withPlaylists(action) {
     return action({ recipe, inputs, list, baseline })
   })
 }
+
+// All process state is private to the disposable image. Check both the live player
+// and its native playlist after shutdown, outside the generated tool.
+export async function withAudacious(action) {
+  await access('/.dockerenv')
+  assert.ok(Object.keys(networkInterfaces()).every((name) => name === 'lo'))
+  const home = await mkdtemp('/tmp/audacious-')
+  const bus = 'unix:path=/tmp/music-bus'
+  const options = {
+    env: { HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin', DBUS_SESSION_BUS_ADDRESS: bus },
+    timeout: 3000,
+  }
+  const files = ['Opal 1.wav', 'Dusk 2.wav', 'Moon 3.wav', 'Amber 6.wav', 'Rain 7.wav']
+  await mkdir('/tmp/silent')
+  for (const f of files) await writeFile('/tmp/silent/' + f, silence(), { flag: 'wx' })
+  await run('/usr/bin/dbus-daemon', ['--session', '--fork', '--address=' + bus])
+  const player = spawn('/usr/bin/audacious', ['-H'], { env: options.env, stdio: 'ignore' })
+  const done = new Promise((resolve, reject) => player.once('error', reject).once('exit', resolve))
+  const aud = async (...args) => (await run('/usr/bin/audtool', args, options)).stdout.trimEnd()
+  const executable = '/opt/queue.mjs'
+  const inputs = files.map((filename) => ({ filename }))
+  const recipe = {
+    app: 'audacious',
+    revision: '4.4.2',
+    executable,
+    read: ['list'],
+    format: 'lines',
+    action: {
+      id: 'append_silent_file',
+      description: 'Append one approved silent file to the stopped player.',
+      fields: { filename: 'text' },
+      allowed: { filename: files },
+    },
+    examples: inputs.slice(0, 3).map((args) => ({ args, argv: ['append', args.filename] })),
+    lookup: {
+      name: 'find_silent_file',
+      description: 'Find a file in the isolated playlist.',
+      fields: ['filename'],
+    },
+  }
+  async function list() {
+    assert.equal(await aud('playback-status'), 'stopped')
+    const count = Number(await aud('playlist-length'))
+    assert.ok(Number.isInteger(count) && count >= 0 && count <= files.length)
+    const rows = []
+    for (let i = 1; i <= count; i++) {
+      const path = await aud('playlist-song-filename', String(i))
+      assert.ok(path.startsWith('/tmp/silent/'))
+      rows.push({ fields: { filename: path.slice('/tmp/silent/'.length) } })
+    }
+    return rows
+  }
+  try {
+    for (let i = 0; i < 60; i++) {
+      if (await aud('version').catch(() => '')) break
+      await delay(100)
+    }
+    assert.deepEqual(await list(), [])
+    await assert.rejects(run(executable, ['append', 'not-approved.wav']))
+    await action({ recipe, inputs, list })
+    await assert.rejects(run(executable, ['append', files[0]]))
+    assert.deepEqual(
+      (await list()).map((r) => r.fields),
+      inputs,
+    )
+    await aud('shutdown')
+    assert.equal(await done, 0)
+    await assert.rejects(run(executable, ['list']))
+    const folder = home + '/.config/audacious/playlists/'
+    const stored = (await readdir(folder)).filter((f) => f.endsWith('.audpl'))
+    assert.equal(stored.length, 1)
+    const text = await readFile(folder + stored[0], 'utf8')
+    assert.deepEqual(
+      text.split('\n').filter((s) => s.startsWith('uri=')),
+      files.map((f) => 'uri=file:///tmp/silent/' + encodeURIComponent(f)),
+    )
+  } finally {
+    if (player.exitCode === null) player.kill()
+  }
+}

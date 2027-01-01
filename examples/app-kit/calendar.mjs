@@ -231,7 +231,17 @@ default_timezone = UTC
     }
     const baseline = await list()
     assert.deepEqual(baseline, [])
-    return await action({ recipe, inputs, list, baseline, pinFile: config })
+    const stamp = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
+    const write = ({ startAt, minutes, topic }) => [
+      ...flags,
+      'new',
+      '--',
+      stamp(startAt),
+      stamp(Date.parse(startAt) + Number(minutes) * 60000),
+      'UTC',
+      topic,
+    ]
+    return await action({ recipe, inputs, list, baseline, pinFile: config, write })
   } finally {
     await rm(root, { recursive: true, force: true })
   }

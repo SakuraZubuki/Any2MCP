@@ -14,6 +14,11 @@ import { sandbox } from '../examples/app-kit/sandbox.mjs'
 const image = process.env.ANY2MCP_COLLECTION_IMAGE
 for (const [title, target, mode] of [
   ['verify generated tools against real MPD, Taskwarrior and Calibre collections', image, 'base'],
+  [
+    'verify reviewed CLI translators with Timewarrior and Audacious',
+    process.env.ANY2MCP_BRIDGES_IMAGE,
+    'bridges',
+  ],
   ['verify compact UTC deadlines in Taskwarrior', image, 'deadlines'],
   [
     'verify khal calendar intervals with separate ICS readback',
