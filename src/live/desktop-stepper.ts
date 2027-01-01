@@ -19,8 +19,9 @@ export type StepperProposal = {
 }
 
 const stamp = (x: unknown) => hash(JSON.stringify(x))
-const offsets = [0, 1, 2, 1, 0, -1, -2, -1, 0]
+const offsets = Object.freeze([0, 1, 2, 1, 0, -1, -2, -1, 0])
 const radius = 12
+export { offsets as stepperOffsets, radius as stepperRadius }
 
 // Only a single, unambiguous, canonically rendered integer is eligible.
 // Its line number is not used to relocate it when the layout changes.

@@ -15,7 +15,7 @@ export function stateSource(s: Manifest['source']) {
 
 // Prefer short names. If shortening would lose information, preserve the
 // verbs for the entire group so a fallback never collides with another label.
-function parameters(tools: string[]) {
+export function stateParameters(tools: string[]) {
   const names = tools.map((tool) => tool.replace(/^desktop_(select|set)_/, ''))
   const short =
     new Set(names).size === names.length && names.every((n) => identifier.safeParse(n).success)
@@ -27,12 +27,15 @@ function parameters(tools: string[]) {
 
 // Only accept an order actually demonstrated in full. A second recording may
 // omit a setter exactly when its requested value is already present on opening.
-export async function stateExamples(o: {
-  demo: string
-  check: string
-  pin: string
-  withPin: string
-}) {
+export async function stateExamples(
+  o: {
+    demo: string
+    check: string
+    pin: string
+    withPin: string
+  },
+  current?: Manifest,
+) {
   const [a, b] = await Promise.all([readStateExample(o.demo), readStateExample(o.check)])
   const writes = a.writes.length >= b.writes.length ? a.writes : b.writes
   check(
@@ -50,13 +53,19 @@ export async function stateExamples(o: {
       (a.start.text ? a.start.controls.length === writes.length : writes.length === 1),
     'COMPOSE_EXAMPLES',
   )
+  const prior = a.pin !== o.pin || a.withPin !== o.withPin
+  const engine = prior && current && earlierPin(current, '0.61.0') === a.pin ? '0.61.0' : '0.60.0'
   const state: StatePlan = {
     start: stateStamp(a.start),
     blank: stateStamp(a.blank),
-    fields: parameters(writes),
+    fields: stateParameters(writes),
     ...(!a.start.text && { read: writes[0] }),
-    ...((a.pin !== o.pin || a.withPin !== o.withPin) && {
-      prior: { engine: '0.60.0' as const, pin: a.pin, withPin: a.withPin },
+    ...(prior && {
+      prior: {
+        engine,
+        pin: a.pin,
+        withPin: a.withPin,
+      },
     }),
   }
   function normalize(e: StateExample) {
@@ -121,7 +130,9 @@ function earlierPin(current: Manifest, engine: string) {
 }
 
 export function verifyStateSources(
-  state: StatePlan,
+  state: Pick<StatePlan, 'fields' | 'read' | 'prior'> & {
+    discovery?: { projection: 'labels' | 'text' }
+  },
   first: Manifest,
   second: Manifest,
   document: string,
@@ -144,8 +155,10 @@ export function verifyStateSources(
           !m.visible &&
           !m.storeId,
       ) &&
-      (state.read ? !!from.settingsApproval : !!(from.choiceApproval || from.stepperApproval)) &&
-      same(state.fields, parameters(state.fields.map((f) => f.tool))) &&
+      (state.read || state.discovery?.projection === 'labels'
+        ? !!from.settingsApproval
+        : !!(from.choiceApproval || from.stepperApproval)) &&
+      same(state.fields, stateParameters(state.fields.map((f) => f.tool))) &&
       (state.read || first.actions.length === state.fields.length + 1) &&
       !to.choiceApproval &&
       !to.settingsApproval &&

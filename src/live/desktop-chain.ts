@@ -102,7 +102,7 @@ function bind(app: LiveApp, name: string, mode: Plan['mode']) {
   return { tool, contract, blank, run, verify, file }
 }
 
-async function dispose(pair: Pair) {
+export async function dispose(pair: Pair) {
   const results = await Promise.allSettled(
     [...new Set([pair.first, pair.second])].map(async (app) => app.close()),
   )

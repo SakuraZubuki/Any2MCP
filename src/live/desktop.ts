@@ -5,7 +5,7 @@ import {
   approvedSuggestions,
   verifySuggestions,
 } from './desktop-suggestions.js'
-import { editorMenu } from './desktop-editor-suggest.js'
+import { editorMenu, isBlankEditor } from './desktop-editor-suggest.js'
 import { choiceActions, learnChoice, proposeChoice, type ChoiceProposal } from './desktop-choice.js'
 import { proposeStepper, learnStepper, type StepperProposal } from './desktop-stepper.js'
 import { proposeSettings, learnSettings, type SettingsProposal } from './desktop-settings.js'
@@ -152,7 +152,7 @@ function choose(source: DesktopSource, view: DesktopView, candidates: Candidate[
   check(chosen.length === source.controls.length, 'SCOPE')
   return chosen
 }
-function schema(c: Spec): Record<string, z.ZodType> {
+export function desktopInputSchema(c: Spec): Record<string, z.ZodType> {
   switch (c.kind) {
     case 'check':
       return { value: z.boolean() }
@@ -220,7 +220,7 @@ async function perform(
   const after = await settle(host, first, observed)
   return { after, applied: observed(after) }
 }
-const documentSample = 'A2m Sample'
+export const documentSample = 'A2m Sample'
 function sample(c: DesktopControl, index: number): Value | undefined {
   if (c.kind === 'multiline') return c.value === documentSample ? 'B7m Trial' : documentSample
   if (c.kind === 'text') return String(index + 2) === c.value ? '1' : String(index + 2)
@@ -422,6 +422,26 @@ function windowInventory(view: DesktopView, candidates = inspect(view)) {
   return inventory(candidates, effectCandidates(view, candidates))
 }
 
+function offerDocument(doc: Candidate, menus: string[]): AutomaticPreview {
+  return {
+    discovery: { mode: 'document', menus },
+    documentProposal: { ...previewControl(doc), sample: documentSample },
+  }
+}
+
+export function documentPreview(view: DesktopView): AutomaticPreview {
+  const [doc] = view.controls
+  if (
+    view.menus !== undefined ||
+    view.lines.join('\n') !== '' ||
+    view.controls.length !== 1 ||
+    !doc ||
+    !isBlankEditor(doc)
+  )
+    return { discovery: { mode: 'read', menus: [] } }
+  return offerDocument(inspect(view)[0]!, [])
+}
+
 // The router can only produce existing, independently verifiable proposals.
 // It has no host, write binding, model endpoint or authority to try a control.
 export function automaticPreview(
@@ -441,10 +461,7 @@ export function automaticPreview(
     // empty document. No command (even Select All) is part of this trial.
     const doc = candidates.find((c) => c.control.kind === 'multiline')
     if (!doc || view.controls.filter((c) => c.kind !== 'menu').length !== 1) return read
-    return {
-      discovery: { mode: 'document', menus },
-      documentProposal: { ...previewControl(doc), sample: documentSample },
-    }
+    return offerDocument(doc, menus)
   }
   if (view.controls.some((c) => c.kind === 'menu') || operation?.kind === 'editor') return read
   const pool = windowInventory(view, candidates)
@@ -525,6 +542,7 @@ export async function createDesktop(
   target: string,
   o: DesktopOptions & {
     auto?: boolean
+    autoDocument?: boolean
     suggest?: string[]
     applySuggestions?: string
     approveSuggestions?: string
@@ -559,7 +577,8 @@ export async function createDesktop(
     o.approveSettings !== undefined ||
     o.approveStepper !== undefined ||
     o.approveChoice !== undefined
-  const scopeError = o.auto
+  const automatic = o.auto || o.autoDocument
+  const scopeError = automatic
     ? 'AUTO_SCOPE'
     : choice
       ? 'CHOICE_SCOPE'
@@ -575,7 +594,7 @@ export async function createDesktop(
                 ? 'FORM_SCOPE'
                 : 'EFFECT_SCOPE'
   if (
-    o.auto ||
+    automatic ||
     choice ||
     stepper ||
     settings ||
@@ -589,6 +608,7 @@ export async function createDesktop(
     check(
       [
         o.auto,
+        o.autoDocument,
         choice,
         stepper,
         settings,
@@ -617,6 +637,17 @@ export async function createDesktop(
         !!o.confirmTrials === writing,
       scopeError,
     )
+    if (o.autoDocument) {
+      check(
+        o.autoDocument === true && o.model === undefined && o.endpoint === undefined && !o.readOnly,
+        'AUTO_SCOPE',
+      )
+      return openDesktop(await getDesktopSource(target, o), undefined, undefined, {
+        async suggest(view) {
+          return documentPreview(view)
+        },
+      })
+    }
     if (o.auto) {
       check(o.auto === true && o.model === undefined && o.endpoint === undefined, 'AUTO_SCOPE')
       return previewWithMenus(
@@ -1125,7 +1156,7 @@ export async function openDesktop(
       }
     }
     const action = ({ name, control }: Candidate): LiveTool => {
-      const inputSchema = schema(control)
+      const inputSchema = desktopInputSchema(control)
       const verb =
         control.kind === 'menu'
           ? 'Choose menu item'

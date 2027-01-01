@@ -67,3 +67,28 @@ export function splitFields(args: Record<string, unknown>, target?: Target) {
   }
   return { first, other }
 }
+
+export function plannedName(
+  first: string,
+  second: string,
+  state?: Pick<NonNullable<ChainSource['plan']['state']>, 'fields'>,
+) {
+  if (state) first = 'desktop_' + state.fields.map((f) => f.tool.slice('desktop_'.length)).join('_')
+  const short = (name: string) => name.replace(/^desktop_(?:task_|effect_(?:press|menu)_)?/, '')
+  const a = short(first),
+    b = short(second)
+  const name = 'desktop_task_' + a + '_then_' + b
+  if (name.length <= 63) return name
+  if (state && state.fields.length > 1) {
+    const report =
+      'desktop_task_' +
+      state.fields.map((f) => f.parameter).join('_') +
+      '_to_' +
+      b.replace(/^set_/, '')
+    if (report.length <= 63) return report
+  }
+  // Keep both command endings visible even when menu paths are long.
+  const tail = (s: string) =>
+    s.length <= 15 ? s : s.slice(-15).replace(/^[^_]*_/, '') || s.slice(-15)
+  return 'desktop_task_' + tail(a) + '_then_' + tail(b) + '_' + hash(name).slice(0, 12)
+}

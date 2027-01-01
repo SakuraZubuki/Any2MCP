@@ -86,7 +86,19 @@ export function changeState(view: StateView, tool: string, value: unknown): Stat
   check(next.success, 'CHAIN_INPUT')
   return next.data
 }
-export function projectState(view: StateView, read?: string) {
+export function projectState(view: StateView, read?: string, labels = false) {
+  if (labels) {
+    check(
+      !read &&
+        view.text === '' &&
+        view.controls.every((c) => !/[=\u2028\u2029]/u.test(c.label)) &&
+        new Set(view.controls.map((c) => c.label.normalize('NFC'))).size === view.controls.length,
+      'CHAIN_HANDOFF',
+    )
+    const text = view.controls.map((c) => c.label + '=' + String(c.value)).join('\n')
+    check(taskString.safeParse(text).success, 'CHAIN_HANDOFF')
+    return text
+  }
   check(read ? view.text === '' : view.text !== '', 'CHAIN_HANDOFF')
   return read ? String(field(view, read).value) : view.text
 }

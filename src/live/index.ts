@@ -38,6 +38,7 @@ import { openChain, prepareComposition, type ComposeOptions } from './desktop-co
 
 type Create = Grant & {
   auto?: boolean
+  autoDocument?: boolean
   allowControl?: string[]
   allowTool?: string[]
   menus?: boolean
@@ -149,7 +150,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
-  if (o.auto && family !== 'desktop') throw Error('DESKTOP_AUTO_SCOPE')
+  if ((o.auto || o.autoDocument) && family !== 'desktop') throw Error('DESKTOP_AUTO_SCOPE')
   if (
     family !== 'desktop' &&
     (o.suggest !== undefined ||
@@ -314,10 +315,12 @@ export async function composeDesktop(directory: string, o: ComposeOptions) {
       : o.out !== undefined || o.confirmOpen || o.confirmEdit || o.confirmShare || o.confirmTrials)
   )
     throw Error('DESKTOP_COMPOSE_SCOPE')
-  const { source, preview, verify } = await prepareComposition(directory, o)
+  const prepared = await prepareComposition(directory, o)
+  const { preview } = prepared
   if (!apply) return preview
   if (o.approvePlan !== preview.approval) throw Error('DESKTOP_COMPOSE_APPROVAL')
   const dest = await destination(o.out!)
+  const { source, verify } = 'learn' in prepared ? await prepared.learn() : prepared
   const app = await openChain(source)
   let m: Manifest
   try {

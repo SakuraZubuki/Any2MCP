@@ -107,7 +107,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}},
       ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
-      ...(editing ? service : ['--auto','--discover-settings','--discover-stepper','--discover-choice'].some(flag=>args.includes(flag)) ? preview : {})}))`,
+      ...(editing ? service : ['--auto','--auto-document','--discover-settings','--discover-stepper','--discover-choice'].some(flag=>args.includes(flag)) ? preview : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -1975,6 +1975,81 @@ const documentService = {
   actions: ['desktop_read', documentName],
   identity: { ...documentView, trials: [documentTrial] },
 }
+
+test('connect desktop --auto-document confirms only a single blank field without reading any menus', async (t) => {
+  const image = 'sha256:' + 'b'.repeat(64)
+  const target = '/usr/bin/mousepad'
+  const imageGrant = ['--linux-image', image]
+  const flags = [...imageGrant, '--auto-document']
+  const identity = { initial, approval, image, candidates: [localized.candidates[0]] }
+  const preview = { ...autoDocument, discovery: { mode: 'document', menus: [] } }
+  const service = { ...documentService, identity: { ...identity, trials: [documentTrial] } }
+  const run = await desktopPreview(t, identity, { preview, service })
+  const cancelled = await run('\n', flags, target)
+  assert.deepEqual(cancelled.grants, [])
+  assert.match(cancelled.stdout, /空白文档.*不读取菜单[\s\S]*输入 OPEN/)
+  for (const input of ['OPEN\n\n', 'OPEN\n1\nTRIAL\n'])
+    assert.deepEqual((await run(input, flags, target)).grants, [flags])
+  const result = await run('OPEN\nTRIAL\n\n', flags, target)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.grants, [
+    flags,
+    [
+      ...imageGrant,
+      '--approve-visible',
+      approval,
+      '--allow-tool',
+      documentName,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  ])
+  assert.match(
+    result.stdout,
+    /A2m Sample[\s\S]*输入 TRIAL[\s\S]*可用工具 desktop_read · desktop_set_text/,
+  )
+  assert.doesNotMatch(result.stdout, /控件编号|live:\/\/session|desktop_menu_/)
+  const excessive = await desktopPreview(t, identity, {
+    preview,
+    service: { ...service, actions: [...service.actions, 'desktop_set_other'] },
+  })
+  const rejected = await excessive('OPEN\nTRIAL\n任务\n', flags, target)
+  assert.match(rejected.stderr, /已撤下/)
+  assert.equal(rejected.published, false)
+  assert.deepEqual(rejected.agent, [])
+})
+
+test('connect desktop --auto-document refuses competing routes and cannot upgrade a read fallback', async (t) => {
+  const flags = ['--auto-document']
+  const run = await desktopPreview(t, {}, { preview: { discovery: { mode: 'read', menus: [] } } })
+  const read = await run('OPEN\nTRIAL\n', flags)
+  assert.equal(read.status, 0, read.stderr)
+  assert.deepEqual(read.grants, [flags])
+  assert.doesNotMatch(read.stdout, /输入 TRIAL|控件编号|输入任务/)
+  for (const extra of [automatic, ['--menus'], ['--menu', 'Edit'], ['--window'], [fields], []]) {
+    const result = await run(
+      'OPEN\nTRIAL\n',
+      [...flags, ...extra],
+      extra.length ? 'Board.app' : 'index.html',
+    )
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [])
+  }
+  for (const [identity, preview] of [
+    [documentView, autoDocument],
+    [{ candidates: keys }, autoPad],
+    [
+      { candidates: [localized.candidates[0], keys[0]], initial },
+      { ...autoDocument, discovery: { mode: 'document', menus: [] } },
+    ],
+  ]) {
+    const unsafe = await desktopPreview(t, identity, { preview })
+    const refused = await unsafe('OPEN\nTRIAL\n', flags)
+    assert.notEqual(refused.status, 0)
+    assert.deepEqual(refused.grants, [flags])
+    assert.doesNotMatch(refused.stdout, /输入 TRIAL/)
+  }
+})
 
 test('connect desktop --auto only tries the exact blank document and publishes no menu or export', async (t) => {
   const run = await desktopPreview(t, documentView, {

@@ -19,18 +19,21 @@ import test from 'node:test'
 import { createLive, liveRuntime, withLive, loadLive } from '../dist/live/index.js'
 import { control, getDesktopSource, startApp, script } from '../dist/live/desktop-host.js'
 import { call } from '../dist/client.js'
-import { automaticPreview, inspect } from '../dist/live/desktop.js'
+import { automaticPreview, documentPreview, inspect } from '../dist/live/desktop.js'
 
 test('automatic previews reject all grants and competing discovery modes before opening a window', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'any2mcp-auto-scope-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const out = join(root, 'view')
-  const options = { auto: true, out, confirmOpen: true }
+  const options = { out, confirmOpen: true }
   const approval = 'e'.repeat(64)
   const app = '/does-not-exist'
-  await assert.rejects(createLive('desktop', app, { auto: true, out }), /LIVE_CONFIRM_OPEN/)
-  for (const family of ['native', 'web', 'code', 'explore'])
-    await assert.rejects(createLive(family, app, options), /DESKTOP_AUTO_SCOPE/)
+  const modes = [{ auto: true }, { autoDocument: true }]
+  for (const mode of modes) {
+    await assert.rejects(createLive('desktop', app, { ...mode, out }), /LIVE_CONFIRM_OPEN/)
+    for (const family of ['native', 'web', 'code', 'explore'])
+      await assert.rejects(createLive(family, app, { ...options, ...mode }), /DESKTOP_AUTO_SCOPE/)
+  }
   for (const flags of [
     { confirmEdit: true },
     { confirmTrials: true },
@@ -40,7 +43,11 @@ test('automatic previews reject all grants and competing discovery modes before 
     { allowControl: ['Document'] },
     { menu: ['Edit'] },
     { menus: true },
+    { auto: true, autoDocument: true },
     { only: ['desktop_read'] },
+    { discoverChoice: true },
+    { discoverStepper: true },
+    { discoverSettings: true },
     { discoverOperations: true },
     { approveOperations: approval },
     { discoverFields: true },
@@ -60,11 +67,12 @@ test('automatic previews reject all grants and competing discovery modes before 
     { model: 'local' },
     { endpoint: 'http://127.0.0.1:1' },
   ])
-    await assert.rejects(
-      createLive('desktop', app, { ...options, ...flags }),
-      /DESKTOP_AUTO_SCOPE/,
-      JSON.stringify(flags),
-    )
+    for (const mode of modes)
+      await assert.rejects(
+        createLive('desktop', app, { ...options, ...mode, ...flags }),
+        /DESKTOP_AUTO_SCOPE/,
+        JSON.stringify({ ...mode, ...flags }),
+      )
   assert.deepEqual(await readdir(root), [])
 })
 
@@ -146,14 +154,32 @@ test('simple document discovery requires a unique blank editor and never offers 
     sample: 'A2m Sample',
   })
   const read = { discovery: { mode: 'read', menus: target.menus } }
+  const plain = { title: 'New document', lines: [], controls: [doc] }
+  const readOnly = { discovery: { mode: 'read', menus: [] } }
+  assert.deepEqual(documentPreview(plain), {
+    discovery: { mode: 'document', menus: [] },
+    documentProposal: p.documentProposal,
+  })
+  for (const extra of [
+    { lines: ['Existing text'] },
+    { menus: target.menus },
+    { controls: [] },
+    { controls: [doc, remove] },
+    { controls: [doc, { ...doc, path: [2] }] },
+    { controls: [doc, { ...doc, kind: 'text', label: 'Find', path: [2] }] },
+  ])
+    assert.deepEqual(documentPreview({ ...plain, ...extra }), readOnly)
   for (const change of [
     { value: 'existing' },
+    { value: ' ' },
     { disabled: true },
     { role: 'BUTTON' },
     { label: 'Shell' },
     { selected: 'x' },
-  ])
+  ]) {
     assert.deepEqual(preview([{ ...doc, ...change }, remove]), read)
+    assert.deepEqual(documentPreview({ ...plain, controls: [{ ...doc, ...change }] }), readOnly)
+  }
   assert.deepEqual(preview([doc, { ...doc, path: [2] }, remove]), read)
   assert.deepEqual(
     preview([doc, { ...doc, kind: 'text', label: 'Other', path: [2] }, remove]),

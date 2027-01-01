@@ -315,6 +315,10 @@ export function liveCommands(program: Command) {
           'preview desktop operations or field probes without a model. Reads menu headings and at most one editing branch. Never grants edits',
         )
         .option(
+          '--auto-document',
+          'preview a sole blank document without reading menus or granting edits',
+        )
+        .option(
           '--allow-control <label>',
           'approve one visible control for editing with --confirm-edit (repeatable)',
           repeat,
@@ -464,21 +468,22 @@ export function liveCommands(program: Command) {
   base('compose-desktop <bundle>')
     .option('--with-linux-image <id>', otherImageHelp)
     .description(
-      'Build one reusable MCP tool from two verified desktop handoffs. Preview without launching applications.',
+      'Compose two pinned desktop services. Preview from local evidence without opening applications.',
     )
     .requiredOption('--pin <digest>')
     .requiredOption('--with <bundle>', 'second service, a verified task or editor')
     .requiredOption('--with-pin <digest>')
-    .requiredOption(
-      '--demo <folder>',
-      'live-agent state-to-document, --pipe-result or --pipe-text output',
+    .option(
+      '--discover-state',
+      'derive two trials from verified setters and a blank document instead of recordings',
     )
-    .requiredOption(
+    .option('--demo <folder>', 'live-agent state-to-document, --pipe-result or --pipe-text output')
+    .option(
       '--check <folder>',
       'a second session with different results. Unchanged settings may retain their initial values',
     )
     .option('--linux-image <id>', imageHelp)
-    .option('--approve-plan <digest>', 'approve the exact preview and both demonstrations')
+    .option('--approve-plan <digest>', 'approve the exact preview including both trials')
     .option('--confirm-share', 'allow the verified result to pass between the two windows')
     .option('--confirm-trials', 'replay both examples in disposable sessions before publication')
     .option('--out <folder>', 'new service directory, only for the approved run')

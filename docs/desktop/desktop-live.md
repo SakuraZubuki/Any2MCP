@@ -226,6 +226,33 @@ Bay 3'
 
 使用 `--suggest` 生成的服务作为第一步时用 `--pipe-result`。同一服务中若有多套参数，模型先选定两项工具，再按选中的参数填写，第二步用 `$result` 标记唯一接收字段。客户端先校验其余参数，再将窗口、操作结果和导出文件一致的全文填入该字段。第二步输入不合规时停止。编辑器只接受 1 至 512 个 UTF-16 码元。交接原文不会发回模型，本地记录含明文。未指定模式时模型可以自由追加步骤。
 
+### 自动生成跨软件设置报告
+
+有两份已经通过试验的服务时，可以跳过模型和示范录制。用[独立设置](#独立设置)中的 Gucharmap 服务作为 `A`，按下列命令接入 Mousepad。镜像准备见[桌面软件验证](../validation.md#桌面软件)。
+
+```sh
+npm run connect -- /usr/bin/mousepad --auto-document --linux-image "$STEP"
+```
+
+输入 `OPEN`。窗口只有一个可编辑的空白文档且没有其他正文时才会推荐试写。核对名称和样本，再输入 `TRIAL`。这里不查看菜单。把生成的服务目录设为 `B`，核对两份 `report.json`，将各自的 `pin` 设为 `PIN_A`、`PIN_B`。
+
+```sh
+settings_report() {
+  node dist/cli.js compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" \
+    --linux-image "$FORMS" --with-linux-image "$STEP" --discover-state "$@"
+}
+settings_report
+```
+
+预览只读两个清单。检查 `applications`、`binding`、`inputSchema`、`samples`。两组输入来自设置试验中出现过的值，组合使用仍需单独验证。会传递全部已批准的设置，调用方不能覆盖交接内容。接受试验和跨窗口共享时，将返回的 `approval` 赋给 `PLAN`。
+
+```sh
+settings_report --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials \
+  --out .any2mcp/settings-report
+```
+
+每组输入在新的临时窗口中试写，再由 MCP 客户端各重放一次。导入 `.any2mcp/settings-report/mcp.json`，让 AI “开启粗体、关闭斜体、把字号调到 34，将设置写到文档里”。对应输入为 `{"bold":true,"italic":false,"font_size":34}`。用 `desktop_read` 核对 `Bold=true`、`Italic=false`、`Font Size=34.0` 三行，通过同一连接的 `live://session/export/txt` 取回文本。换用[互斥选项与增减按钮](#互斥选项与增减按钮)时，传递应用返回的原始多行读数。保留两份服务和镜像。每次调用打开新窗口，不保存到原软件。
+
 ### 把两次传值合成一个工具
 
 把上面的 Geany 和 Mousepad 示例再运行一次。保持两个操作和接收字段不变，换成三行新文字，用 `--out .any2mcp/lines-check` 保存结果。两次输入、交接全文和最终结果都要不同。也可以用两次 `--pipe-result` 示范。检查两份 `session.json` 中的实际步骤和两个窗口的导出文件，确认允许重放这些样例。
@@ -249,14 +276,14 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 对于 Galculator 和 Gcolor3，核对 `first.text` 传给 `second.red`。调用 `desktop_task_add_then_rgb_to_hex` 时传入 `{"left":"32","right":"77","then_green":"18","then_blue":"147"}`，预期得到 `#6d1293`。客户端将计算器显示的 `109` 填入红色分量，调用方不能覆盖。其余字段通常加 `then_` 前缀，重名或超长时以预览的 `plan.target.parameters` 为准。
 
-也可从两次普通双窗口会话学习“调整设置，再把读数写入空白文档”。用[节拍器](#互斥选项与增减按钮)作为 `A`，在同一个 `STEP` 镜像中[手选 Mousepad 的 Document](#linux-虚拟桌面)作为 `B`。第二个服务只能有一个空白多行控件，不带菜单。沿用[跨窗口命令](#跨窗口原样传值)，将镜像改为 `"$STEP"`，去掉 `--pipe-text` 及其原文。分别要求模型执行以下任务，使用两个新输出目录。
+也可从两次普通双窗口会话学习“调整设置，再把读数写入空白文档”。用[节拍器](#互斥选项与增减按钮)作为 `A`，在同一个 `STEP` 镜像中[接入 Mousepad 的空白文档](#自动生成跨软件设置报告)作为 `B`。第二个服务只能有一个空白多行控件，不带菜单。沿用[跨窗口命令](#跨窗口原样传值)，将镜像改为 `"$STEP"`，去掉 `--pipe-text` 及其原文。分别要求模型执行以下任务，使用两个新输出目录。
 
 1. 选 6/8 拍，再设为 103 BPM，把读到的两行原样写入第二个窗口。
 2. 保持初始拍号，只改到 98 BPM，再把两行原样写入第二个窗口。
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.61 可用 0.60 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.62 可用 0.60 和 0.61 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
 
 ### 复验新版编辑器
 

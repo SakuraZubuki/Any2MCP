@@ -76,15 +76,16 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
       /^desktop_set_[a-z0-9_]+$/.test(document),
     'CHAIN_SCOPE',
   )
-  const { fields, read, start, blank } = plan.data
+  const { fields, read, start, blank, discovery } = plan.data
+  const labels = discovery?.projection === 'labels'
   const steps = fields.map(({ tool, parameter }) => ({ action: lookup(first, tool), parameter }))
   const writer = lookup(second, document)
-  const source = observe(first, stateView, (view) => projectState(view, read))
+  const source = observe(first, stateView, (view) => projectState(view, read, labels))
   const target = observe(second, documentView, (view) => view.controls[0]!.value)
   const tool = {
-    description: steps
-      .map(({ parameter, action }) => parameter + ' → ' + action.description)
-      .join(' '),
+    description:
+      (labels ? 'Write one line per setting as label=value, in the following order. ' : '') +
+      steps.map(({ parameter, action }) => parameter + ' → ' + action.description).join(' '),
     inputSchema: Object.fromEntries(
       steps.map(({ parameter, action }) => [parameter, action.inputSchema.value!]),
     ),
@@ -92,13 +93,19 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
 
   async function initial() {
     const view = await source.current()
-    // A non-empty text projection includes every control, so all must
-    // belong to the plan. In settings mode only the selected field travels.
+    // A generated report must cover exactly the ordered fields in the approved plan.
+    // A single recorded setting may instead project just its selected value.
     check(
       stateStamp(view) === start &&
         steps.every(({ action }) => view.controls.some((c) => c.tool === action.name)) &&
+        (!discovery ||
+          same(
+            view.controls.map((c) => c.tool),
+            fields.map((f) => f.tool),
+          )) &&
         (read === undefined
-          ? view.text.length > 0 && view.controls.length === fields.length
+          ? (labels ? view.text === '' : view.text.length > 0) &&
+            view.controls.length === fields.length
           : view.text === ''),
       'CHAIN_READBACK',
     )

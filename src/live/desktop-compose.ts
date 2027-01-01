@@ -7,7 +7,13 @@ import { VERSION } from '../version.js'
 import { call } from '../client.js'
 import { stateExamples, stateSource, verifyStateSources } from './desktop-state-plan.js'
 import { chainDesktop } from './desktop-chain.js'
-import { inputSha256, mergeFields, targetFields } from './desktop-params.js'
+import {
+  discoveryPlan,
+  trySettings,
+  verifyDiscovery,
+  type PairRefs,
+} from './desktop-state-discovery.js'
+import { inputSha256, mergeFields, targetFields, plannedName } from './desktop-params.js'
 import { readDesktopExample, type DesktopExample } from './desktop-example.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { openDesktop } from './desktop.js'
@@ -19,25 +25,14 @@ export type ComposeOptions = Grant & {
   pin: string
   with: string
   withPin: string
-  demo: string
-  check: string
+  demo?: string
+  check?: string
+  discoverState?: boolean
   approvePlan?: string
   confirmTrials?: boolean
   out?: string
 }
 
-function plannedName(first: string, second: string, state?: ChainSource['plan']['state']) {
-  if (state) first = 'desktop_' + state.fields.map((f) => f.tool.slice('desktop_'.length)).join('_')
-  const short = (name: string) => name.replace(/^desktop_(?:task_|effect_(?:press|menu)_)?/, '')
-  const a = short(first),
-    b = short(second)
-  const name = 'desktop_task_' + a + '_then_' + b
-  if (name.length <= 63) return name
-  // Keep both command endings visible even when menu paths are long.
-  const tail = (s: string) =>
-    s.length <= 15 ? s : s.slice(-15).replace(/^[^_]*_/, '') || s.slice(-15)
-  return 'desktop_task_' + tail(a) + '_then_' + tail(b) + '_' + hash(name).slice(0, 12)
-}
 type Example = Omit<DesktopExample, 'mode' | 'input'> & {
   mode: ChainSource['plan']['mode']
   input: Record<string, unknown>
@@ -160,6 +155,7 @@ async function dependencies(s: ChainSource) {
   )
   if (plan.state) {
     const properties = verifyStateSources(plan.state, first.m, second.m, plan.second)
+    if (plan.state.discovery) verifyDiscovery(s, first.m, second.m)
     return {
       first: {
         ...first,
@@ -181,12 +177,18 @@ async function dependencies(s: ChainSource) {
 }
 function evidence(s: ChainSource) {
   return {
-    approval: hash(JSON.stringify({ engine: VERSION, source: s })),
+    approval:
+      s.plan.state?.discovery?.approval ?? hash(JSON.stringify({ engine: VERSION, source: s })),
     plan: s.plan,
     pins: [s.first.pin, s.second.pin],
     binding: s.plan.state
       ? {
-          from: s.plan.state.read ? 'first.controls.' + s.plan.state.read + '.value' : 'first.text',
+          from:
+            s.plan.state.discovery?.projection === 'labels'
+              ? 'first.controls'
+              : s.plan.state.read
+                ? 'first.controls.' + s.plan.state.read + '.value'
+                : 'first.text',
           to: 'second.' + s.plan.second + '.value',
           verification: 'both-windows+resource',
         }
@@ -200,15 +202,27 @@ function evidence(s: ChainSource) {
   }
 }
 export async function prepareComposition(directory: string, o: ComposeOptions) {
+  if (o.discoverState !== undefined) {
+    check(
+      o.discoverState === true && o.demo === undefined && o.check === undefined,
+      'COMPOSE_SCOPE',
+    )
+    return discoverComposition(directory, o)
+  }
+  const { demo: folder, check: heldOut } = o
+  check(
+    typeof folder === 'string' && folder && typeof heldOut === 'string' && heldOut,
+    'COMPOSE_SCOPE',
+  )
   const current = await pinnedLive(directory, o.pin)
   let demo: Example, held: Example, state: ChainSource['plan']['state']
   if (stateSource(current.source)) {
-    const learned = await stateExamples(o)
+    const learned = await stateExamples({ ...o, demo: folder, check: heldOut }, current)
     demo = learned.demo
     held = learned.held
     state = learned.state
   } else {
-    ;[demo, held] = await Promise.all([readDesktopExample(o.demo), readDesktopExample(o.check)])
+    ;[demo, held] = await Promise.all([readDesktopExample(folder), readDesktopExample(heldOut)])
   }
   const { first, second, mode } = demo
   const target =
@@ -220,10 +234,7 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
     )
   const source = chainSource.parse({
     type: 'chain',
-    image: o.linuxImage,
-    withImage: o.withLinuxImage,
-    first: { directory: await realpath(directory), pin: o.pin },
-    second: { directory: await realpath(o.with), pin: o.withPin },
+    ...(await references(directory, o)),
     plan: {
       name: plannedName(first, second, state),
       first,
@@ -273,9 +284,13 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
   }
   // Run the sealed tool over stdio before exposing its directory. A forged
   // recording cannot establish an expected result simply by agreeing with itself.
-  async function verify(client: Client) {
-    for (const e of [demo, held]) {
-      const result = await call(client, source.plan.name, argumentsFor(e, target))
+  return { source, preview, verify: verifyTrials(source, [demo, held]) }
+}
+
+function verifyTrials(source: ChainSource, trials: Example[]) {
+  return async (client: Client) => {
+    for (const e of trials) {
+      const result = await call(client, source.plan.name, argumentsFor(e, source.plan.target))
       const view = await call(client, 'desktop_read', {})
       const { applied, ...returned } = result
       const { contents } = await client.readResource({ uri: textResource })
@@ -300,15 +315,12 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
       )
     }
   }
-  return { source, preview, verify }
 }
 
-async function reopen(
-  { m, source }: Pick<Awaited<ReturnType<typeof dependencies>>['second'], 'm' | 'source'>,
-  blankDocument?: string,
-) {
+async function reopen(m: Manifest, blankDocument?: string) {
+  check(m.source.type === 'desktop', 'COMPOSE_SOURCE')
   const app = await openDesktop(
-    source,
+    m.source,
     m.identity,
     m.actions.map((t) => t.name),
     undefined,
@@ -330,18 +342,60 @@ export async function openChain(s: ChainSource, expected?: Manifest['identity'])
     s.plan,
     async () => {
       const apps = await dependencies(s)
-      const first = await reopen(apps.first)
-      try {
-        return {
-          first,
-          second: await reopen(apps.second, s.plan.state ? s.plan.second : undefined),
-        }
-      } catch (e) {
-        await first.close()
-        throw e
-      }
+      return openPair(apps.first.m, apps.second.m, s.plan.state ? s.plan.second : undefined)
     },
     [s.demo, s.check],
   )
   return { ...app, identity }
+}
+
+async function references(directory: string, o: ComposeOptions): Promise<PairRefs> {
+  return {
+    image: o.linuxImage,
+    withImage: o.withLinuxImage,
+    first: { directory: await realpath(directory), pin: o.pin },
+    second: { directory: await realpath(o.with), pin: o.withPin },
+  }
+}
+
+async function openPair(left: Manifest, right: Manifest, document?: string) {
+  const first = await reopen(left)
+  try {
+    return { first, second: await reopen(right, document) }
+  } catch (error) {
+    await first.close()
+    throw error
+  }
+}
+
+async function discoverComposition(directory: string, o: ComposeOptions) {
+  const refs = await references(directory, o)
+  async function load(ref: PairRefs['first']) {
+    check((await realpath(ref.directory)) === ref.directory, 'COMPOSE_SOURCE')
+    return pinnedLive(ref.directory, ref.pin)
+  }
+  const preview = discoveryPlan(refs, await load(refs.first), await load(refs.second))
+  // The offline suggestion has no authority to open or change either app.
+  // Bind every calibration run to the reviewed proposal and both pins.
+  const approved =
+    o.confirmOpen === true &&
+    o.confirmEdit === true &&
+    o.confirmShare === true &&
+    o.confirmTrials === true &&
+    o.approvePlan === preview.approval
+  async function learn() {
+    check(approved, 'COMPOSE_SCOPE')
+    const { state, trials } = await trySettings(preview, async () =>
+      openPair(await load(refs.first), await load(refs.second), preview.plan.second),
+    )
+    const source = chainSource.parse({
+      type: 'chain',
+      ...refs,
+      plan: { ...preview.plan, state },
+      demo: witness(trials[0], undefined),
+      check: witness(trials[1], undefined),
+    })
+    return { source, verify: verifyTrials(source, trials) }
+  }
+  return { preview: structuredClone(preview), learn }
 }

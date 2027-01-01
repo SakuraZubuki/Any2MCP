@@ -255,7 +255,7 @@ async function recordings(t, current, a = current, b = a) {
   const demo = await save('demo', record(a, 21)),
     check = await save('check', record(b, 22))
   const { pin, withPin, first, second } = current
-  const read = () => stateExamples({ pin, withPin, demo, check })
+  const read = () => stateExamples({ pin, withPin, demo, check }, first)
   return {
     read,
     preview: async () =>
@@ -270,10 +270,10 @@ async function recordings(t, current, a = current, b = a) {
   }
 }
 
-test('offline state previews bind both current pins and reproduce both 0.60.0 pins', async (t) => {
+test('offline state previews bind current pins and reproduce 0.60 and 0.61 pins', async (t) => {
   for (const kind of ['choice', 'stepper', 'settings']) {
     const current = pair(kind)
-    for (const engine of [VERSION, legacy]) {
+    for (const engine of [VERSION, legacy, '0.61.0']) {
       const previous = pair(kind, engine)
       const { read, preview } = await recordings(t, current, previous)
       const { state } = await read()
@@ -282,13 +282,13 @@ test('offline state previews bind both current pins and reproduce both 0.60.0 pi
       assert.deepEqual(source.plan.state, state)
       assert.deepEqual(
         state.prior,
-        engine === legacy ? { engine, pin: previous.pin, withPin: previous.withPin } : undefined,
+        engine !== VERSION ? { engine, pin: previous.pin, withPin: previous.withPin } : undefined,
       )
       assert.deepEqual(
         report.inputSchema.properties,
         verifyStateSources(state, current.first, current.second, doc),
       )
-      if (engine !== legacy) continue
+      if (engine === VERSION) continue
       // Recomputing an older approval must not erase invalid current grants.
       for (const change of [
         (m) => (m.source[kind + 'Approval'] = stamp('other grant')),

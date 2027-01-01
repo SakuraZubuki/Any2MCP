@@ -27,6 +27,7 @@ const command = new Command()
   .argument('<app-or-entry>', 'macOS .app、Linux /usr/bin 下的 ELF 程序或本机 HTML 入口')
   .option('--window', '使用窗口接入，macOS 跳过静态接口检查，Linux 默认启用')
   .option('--auto', '只读查看桌面窗口，自动推荐操作、字段或设置试验，确认后才试写')
+  .option('--auto-document', '只读查找唯一空白文档，不读取菜单，确认后才试写')
   .option('--linux-image <id>', '在本机可信镜像中启动 /usr/bin 下的应用，需完整 sha256 镜像 ID')
   .option('--menus', '列出桌面应用的顶层菜单名称，不展开菜单')
   .option('--menu <名称>', '读取指定顶层菜单的项目，可重复，最多 6 个', collect, [])
@@ -63,6 +64,7 @@ const {
   asset,
   window,
   auto: automatic,
+  autoDocument,
   menus,
   menu,
   linuxImage,
@@ -99,7 +101,8 @@ const adjustmentFlags = {
 }
 const adjustments = Object.keys(adjustmentFlags)
 const adjustment = adjustments.find((name) => adjustmentFlags[name])
-const usesPlans = batch || discoverFields || !!adjustment || automatic
+const autoFlag = autoDocument ? '--auto-document' : automatic ? '--auto' : undefined
+const usesPlans = batch || discoverFields || !!adjustment || !!autoFlag
 const discovery = discoverOperations || effects || form || usesPlans
 const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
@@ -645,7 +648,7 @@ function reviewedRoute(preview) {
     return { mode: adjustment, menus: [] }
   }
   const { mode, menus } = discovery ?? {}
-  const editor = mode === 'document' || operationProposal?.kind === 'editor'
+  const editor = (mode === 'document' && !autoDocument) || operationProposal?.kind === 'editor'
   const proposal = new Map([
     ['operations', 'operationProposal'],
     ['fields', 'fieldProposal'],
@@ -658,6 +661,7 @@ function reviewedRoute(preview) {
     (mode !== 'read' && (!proposal || !preview[proposal])) ||
     !Array.isArray(menus) ||
     menus.length > 1 ||
+    (autoDocument && (menus.length || !['document', 'read'].includes(mode))) ||
     (mode !== 'read' && menus.length !== Number(editor)) ||
     (menus.length
       ? !suggestionLabel(menus[0]) ||
@@ -1479,8 +1483,9 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu, c
 async function run() {
   const input = command.args[0]
   if (
-    automatic &&
-    (window ||
+    autoFlag &&
+    ((automatic && autoDocument) ||
+      window ||
       menus ||
       menu.length ||
       task ||
@@ -1493,7 +1498,7 @@ async function run() {
       endpoint !== undefined ||
       model !== undefined)
   )
-    throw Error('--auto 仅用于桌面，不能同时指定窗口、菜单、模型选项或其他学习和探索模式。')
+    throw Error(autoFlag + ' 仅用于桌面，不能同时指定窗口、菜单、模型选项或其他学习和探索模式。')
   if (
     (discoverFields || adjustment) &&
     ([discoverFields, ...Object.values(adjustmentFlags)].filter(Boolean).length > 1 ||
@@ -1587,6 +1592,7 @@ async function run() {
       console.log(
         '自动只读预览会重启应用，读取窗口和顶层菜单名称，至多查看一个编辑菜单的项目。无需模型或示范，另行确认后才会试写。',
       )
+    if (autoDocument) console.log('只读预览只查找唯一的空白文档，不读取菜单。另行确认后才会试写。')
     if (discoverTask) {
       console.log('只读预览将在本机读取示范文件', pretty(discoverTask))
       console.log('预览期间不会将示范发送给应用，也不会写入只读服务。')
@@ -1649,7 +1655,7 @@ async function run() {
     )
   let dir = join(out, native ? 'service' : 'view')
   const previewFlags = []
-  if (automatic) previewFlags.push('--auto')
+  if (autoFlag) previewFlags.push(autoFlag)
   if (discoverFields) previewFlags.push('--discover-fields')
   if (adjustment) previewFlags.push('--discover-' + adjustment)
   if (discoverOperations) previewFlags.push('--discover-operations')
@@ -1663,7 +1669,7 @@ async function run() {
       model,
     )
   const preview = create(dir, native ? mode : previewFlags)
-  const route = automatic || adjustment ? reviewedRoute(preview) : undefined
+  const route = autoFlag || adjustment ? reviewedRoute(preview) : undefined
   const fields = discoverFields || route?.mode === 'fields'
   const operations = discoverOperations || route?.mode === 'operations'
   let report = preview

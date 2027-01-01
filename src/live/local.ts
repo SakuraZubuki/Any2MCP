@@ -304,7 +304,12 @@ export const statePlan = z
   .strictObject({
     start: digest,
     blank: digest,
-    prior: z.strictObject({ engine: z.literal('0.60.0'), pin: digest, withPin: digest }).optional(),
+    prior: z
+      .strictObject({ engine: z.enum(['0.60.0', '0.61.0']), pin: digest, withPin: digest })
+      .optional(),
+    discovery: z
+      .strictObject({ approval: digest, projection: z.enum(['labels', 'text']) })
+      .optional(),
     fields: z
       .array(z.strictObject({ tool: stateSetter, parameter: identifier }))
       .min(1)
@@ -312,7 +317,8 @@ export const statePlan = z
     read: stateSetter.optional(),
   })
   .refine(
-    ({ fields, read }) =>
+    ({ fields, read, discovery, prior }) =>
+      (!discovery || (!read && !prior)) &&
       new Set(fields.map((f) => f.tool)).size === fields.length &&
       new Set(fields.map((f) => f.parameter)).size === fields.length &&
       (!read || (fields.length === 1 && read === fields[0]!.tool)),

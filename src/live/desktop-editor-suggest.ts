@@ -40,6 +40,18 @@ const caption = (s: string) => s.replace(/ ?(?:\([&_][A-Za-z]\)|（[&_][A-Za-z]�
 const canonical = (s: string) => s.normalize('NFKC').toLowerCase()
 const title = (c: Control) => [...(c.groups ?? []), c.label].join(' › ')
 
+export function isBlankEditor(doc: Control) {
+  return (
+    doc.kind === 'multiline' &&
+    !doc.disabled &&
+    doc.value === '' &&
+    doc.selected === undefined &&
+    ['TEXT', 'ENTRY', 'AXTextArea'].includes(doc.role) &&
+    editor.test(doc.label) &&
+    !doc.groups?.some((g) => !editor.test(g))
+  )
+}
+
 export function editorMenu({ menus, controls }: DesktopView): string | undefined {
   if (!menus || controls.length > 64) return
   // Count lookalikes as collisions without authorizing them in isolation.
@@ -52,12 +64,9 @@ export function editorMenu({ menus, controls }: DesktopView): string | undefined
   if (
     documents.length !== 1 ||
     !doc ||
-    doc.disabled ||
-    !['TEXT', 'ENTRY', 'AXTextArea'].includes(doc.role) ||
-    !editor.test(doc.label) ||
-    doc.groups?.some((g) => !editor.test(g)) ||
+    !isBlankEditor(doc) ||
     fields.some(
-      (c) => (c !== doc && c.kind !== 'text') || c.value !== '' || c.selected !== undefined,
+      (c) => c !== doc && (c.kind !== 'text' || c.value !== '' || c.selected !== undefined),
     )
   )
     return
