@@ -256,7 +256,7 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.62 可用 0.60 和 0.61 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.63 可用 0.60 至 0.62 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
 
 ### 自动生成跨软件设置报告
 
@@ -266,7 +266,9 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 npm run connect -- /usr/bin/mousepad --auto-document --linux-image "$STEP"
 ```
 
-输入 `OPEN`。窗口只有一个可编辑的空白文档且没有其他正文时才会推荐试写。核对名称和样本，再输入 `TRIAL`。这里不查看菜单。把生成的服务目录设为 `B`，核对两份 `report.json`，将各自的 `pin` 设为 `PIN_A`、`PIN_B`。
+输入 `OPEN`，检查唯一空白正文和样本，再用 `TRIAL` 同意试写。只开放 `desktop_read` 和正文写入，不看菜单。把生成的服务目录设为 `B`，核对两份 `report.json`，将各自的 `pin` 设为 `PIN_A`、`PIN_B`。
+
+也可将 `mousepad` 换成 `geany`，或换成 `featherpad` 并把本节两处 `"$STEP"` 都换成 [`"$QT"`](#qt-应用)。这类窗口还须核对 1 至 4 个空白单行框和状态行数。每轮先后试写一行和两行，重复两轮。仅当标题增加前导星号、辅助框不变、两次写入后的状态仅行数不同才接受。后续按正文行数复核状态，任何额外变化都会结束会话。试验证据见 `identity.documentEvidence`。
 
 ```sh
 settings_report() {

@@ -39,6 +39,7 @@ import { openChain, prepareComposition, type ComposeOptions } from './desktop-co
 type Create = Grant & {
   auto?: boolean
   autoDocument?: boolean
+  approveDocument?: string
   allowControl?: string[]
   allowTool?: string[]
   menus?: boolean
@@ -150,7 +151,8 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
-  if ((o.auto || o.autoDocument) && family !== 'desktop') throw Error('DESKTOP_AUTO_SCOPE')
+  if ((o.auto || o.autoDocument || o.approveDocument !== undefined) && family !== 'desktop')
+    throw Error('DESKTOP_AUTO_SCOPE')
   if (
     family !== 'desktop' &&
     (o.suggest !== undefined ||

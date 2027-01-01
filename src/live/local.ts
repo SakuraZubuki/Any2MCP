@@ -156,6 +156,7 @@ export const desktopSource = z
     settingsApproval: digest.optional(),
     stepperApproval: digest.optional(),
     choiceApproval: digest.optional(),
+    guardDocument: z.literal(true).optional(),
     discoverEffects: z.literal(true).optional(),
     suggestions: windowSuggestions.optional(),
     formResult: z
@@ -163,6 +164,28 @@ export const desktopSource = z
       .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
       .optional(),
   })
+  .refine(
+    (s) =>
+      !s.guardDocument ||
+      (s.linux &&
+        s.trials &&
+        s.approval &&
+        s.selected?.length === 1 &&
+        !s.controls.length &&
+        !s.menus &&
+        !s.suggestions &&
+        !s.formResult &&
+        !s.operationApproval &&
+        !s.settingsApproval &&
+        !s.choiceApproval &&
+        !s.stepperApproval &&
+        !s.retainedFrom &&
+        !s.discoverEffects &&
+        !s.task &&
+        !s.taskApproval &&
+        !s.discoverText &&
+        !s.learnText),
+  )
   .refine(
     (s) =>
       (!s.settingsApproval && !s.stepperApproval && !s.choiceApproval) ||
@@ -305,7 +328,11 @@ export const statePlan = z
     start: digest,
     blank: digest,
     prior: z
-      .strictObject({ engine: z.enum(['0.60.0', '0.61.0']), pin: digest, withPin: digest })
+      .strictObject({
+        engine: z.enum(['0.60.0', '0.61.0', '0.62.0']),
+        pin: digest,
+        withPin: digest,
+      })
       .optional(),
     discovery: z
       .strictObject({ approval: digest, projection: z.enum(['labels', 'text']) })

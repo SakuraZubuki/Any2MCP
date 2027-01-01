@@ -5,6 +5,12 @@ import {
   approvedSuggestions,
   verifySuggestions,
 } from './desktop-suggestions.js'
+import {
+  guardedEditor,
+  documentSample,
+  learnGuardedDocument,
+  type DocumentGuard,
+} from './desktop-document.js'
 import { editorMenu, isBlankEditor } from './desktop-editor-suggest.js'
 import { choiceActions, learnChoice, proposeChoice, type ChoiceProposal } from './desktop-choice.js'
 import { proposeStepper, learnStepper, type StepperProposal } from './desktop-stepper.js'
@@ -37,6 +43,7 @@ import {
 } from './desktop-host.js'
 import type { LiveApp, LiveTool } from './types.js'
 export { getDesktopSource } from './desktop-host.js'
+export { documentSample }
 
 const digest = (value: unknown) => hash(JSON.stringify(value))
 const names: Record<string, string> = {
@@ -220,7 +227,6 @@ async function perform(
   const after = await settle(host, first, observed)
   return { after, applied: observed(after) }
 }
-export const documentSample = 'A2m Sample'
 function sample(c: DesktopControl, index: number): Value | undefined {
   if (c.kind === 'multiline') return c.value === documentSample ? 'B7m Trial' : documentSample
   if (c.kind === 'text') return String(index + 2) === c.value ? '1' : String(index + 2)
@@ -292,7 +298,7 @@ type AutomaticPreview =
   | { discovery: { mode: 'settings'; menus: [] }; settingsProposal: SettingsProposal }
   | {
       discovery: { mode: 'document'; menus: string[] }
-      documentProposal: PreviewControl & { sample: typeof documentSample }
+      documentProposal: PreviewControl & { sample: typeof documentSample; guard?: DocumentGuard }
     }
   | { discovery: { mode: 'operations'; menus: string[] }; operationProposal: OperationProposal }
   | {
@@ -306,6 +312,7 @@ type SuggestionPreview =
   | { formProposal: FormProposal | null }
   | { suggestions: WindowSuggestions | null }
 type Request =
+  | { approveDocument: string; approval?: never }
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
   | { choice: true; approveChoice?: string; approval?: never }
@@ -422,14 +429,16 @@ function windowInventory(view: DesktopView, candidates = inspect(view)) {
   return inventory(candidates, effectCandidates(view, candidates))
 }
 
-function offerDocument(doc: Candidate, menus: string[]): AutomaticPreview {
+function offerDocument(doc: Candidate, menus: string[], guard?: DocumentGuard): AutomaticPreview {
   return {
     discovery: { mode: 'document', menus },
-    documentProposal: { ...previewControl(doc), sample: documentSample },
+    documentProposal: { ...previewControl(doc), sample: documentSample, ...(guard && { guard }) },
   }
 }
 
 export function documentPreview(view: DesktopView): AutomaticPreview {
+  const editor = guardedEditor(view)
+  if (editor) return offerDocument(editor.doc, [], editor.guard)
   const [doc] = view.controls
   if (
     view.menus !== undefined ||
@@ -543,6 +552,7 @@ export async function createDesktop(
   o: DesktopOptions & {
     auto?: boolean
     autoDocument?: boolean
+    approveDocument?: string
     suggest?: string[]
     applySuggestions?: string
     approveSuggestions?: string
@@ -572,11 +582,16 @@ export async function createDesktop(
   const choice = !!o.discoverChoice || o.approveChoice !== undefined
   const stepper = !!o.discoverStepper || o.approveStepper !== undefined
   const writing =
+    o.approveDocument !== undefined ||
     applying ||
     o.approveFields !== undefined ||
     o.approveSettings !== undefined ||
     o.approveStepper !== undefined ||
     o.approveChoice !== undefined
+  check(
+    o.approveDocument === undefined || (o.autoDocument && /^[a-f0-9]{64}$/.test(o.approveDocument)),
+    'DOCUMENT_APPROVAL',
+  )
   const automatic = o.auto || o.autoDocument
   const scopeError = automatic
     ? 'AUTO_SCOPE'
@@ -642,7 +657,14 @@ export async function createDesktop(
         o.autoDocument === true && o.model === undefined && o.endpoint === undefined && !o.readOnly,
         'AUTO_SCOPE',
       )
-      return openDesktop(await getDesktopSource(target, o), undefined, undefined, {
+      const source = await getDesktopSource(target, {
+        ...o,
+        confirmEdit: false,
+        confirmTrials: false,
+      })
+      if (o.approveDocument)
+        return openDesktop(source, undefined, undefined, { approveDocument: o.approveDocument })
+      return openDesktop(source, undefined, undefined, {
         async suggest(view) {
           return documentPreview(view)
         },
@@ -923,8 +945,26 @@ export async function openDesktop(
           code,
         )
     }
+    const approveDocument =
+      request && 'approveDocument' in request ? request.approveDocument : undefined
+    const editor = approveDocument || source.guardDocument ? guardedEditor(start) : undefined
+    if (approveDocument || source.guardDocument) {
+      check(editor && source.linux, 'DOCUMENT_SCOPE')
+      if (approveDocument) {
+        check(approveDocument === approval, 'DOCUMENT_APPROVAL')
+        source = desktopSource.parse({
+          ...source,
+          approval,
+          selected: [editor.doc.name],
+          trials: true,
+          guardDocument: true,
+        })
+      } else check(expected && same(source.selected, [editor.doc.name]), 'DOCUMENT_PROOF')
+    }
     const chosen = choose(source, start, candidates)
-    if (blankDocument !== undefined) {
+    if (blankDocument !== undefined && editor)
+      check(expected && !request && editor.doc.name === blankDocument, 'CHAIN_READBACK')
+    if (blankDocument !== undefined && !editor) {
       const c = start.controls[0]
       check(
         expected &&
@@ -953,7 +993,7 @@ export async function openDesktop(
     // scheduling margin before editing, preserving full-window comparisons.
     const waitForStatus =
       source.linux &&
-      (source.discoverEffects || source.formResult || source.suggestions || fields) &&
+      (editor || source.discoverEffects || source.formResult || source.suggestions || fields) &&
       start.lines.length > 0 &&
       (fields?.inputs ?? chosen).some((c) => c.control.kind === 'multiline')
     const next = async () => {
@@ -994,7 +1034,7 @@ export async function openDesktop(
           view,
           target,
           value,
-          settingsGrant || stepperGrant || choiceGrant ? true : undefined,
+          settingsGrant || stepperGrant || choiceGrant || editor ? true : undefined,
         ),
       read: () => settle(host),
       readings: (view) =>
@@ -1058,8 +1098,12 @@ export async function openDesktop(
       const app = await learn()
       return { ...app, source, identity: { ...identity, ...app.identity } }
     }
-    let trials: Trial[] = []
-    if (source.trials) {
+    if (editor && waitForStatus) await pause(2250)
+    const guarded = editor
+      ? await learnGuardedDocument(bindingFor(chosen), editor.guard, expected)
+      : undefined
+    let trials: Trial[] = guarded?.trials ?? []
+    if (source.trials && !guarded) {
       if (expected) {
         const shape = z
           .array(
@@ -1097,17 +1141,19 @@ export async function openDesktop(
     function read(view: DesktopView) {
       return {
         title: view.title,
-        text: view.lines.join('\n'),
-        controls: view.controls.map((c) => {
-          const entry = enabled.find((candidate) => locate(view, candidate.control) === c)
-          return {
-            kind: c.kind,
-            label: title(c),
-            ...(c.value === undefined ? {} : { value: c.value }),
-            ...(c.selected === undefined ? {} : { selected: c.selected }),
-            ...(c.disabled ? { disabled: true } : entry ? { tool: entry.name } : {}),
-          }
-        }),
+        text: guarded ? '' : view.lines.join('\n'),
+        controls: view.controls
+          .filter((c) => !guarded || c.kind === 'multiline')
+          .map((c) => {
+            const entry = enabled.find((candidate) => locate(view, candidate.control) === c)
+            return {
+              kind: c.kind,
+              label: title(c),
+              ...(c.value === undefined ? {} : { value: c.value }),
+              ...(c.selected === undefined ? {} : { selected: c.selected }),
+              ...(c.disabled ? { disabled: true } : entry ? { tool: entry.name } : {}),
+            }
+          }),
       }
     }
     let busy = false,
@@ -1117,6 +1163,7 @@ export async function openDesktop(
       busy = true
       try {
         const before = await settle(host)
+        guarded?.verify(before)
         if (!candidate) return read(before)
         // The state-to-document adapter may write only to the initial blank.
         // Also require a matching fresh observation inside the native bridge.
@@ -1132,8 +1179,13 @@ export async function openDesktop(
           before,
           target,
           value,
-          blankDocument !== undefined ? true : undefined,
+          guarded || blankDocument !== undefined ? true : undefined,
         )
+        if (guarded) {
+          check(applied, 'DOCUMENT_READBACK')
+          await guarded.commit(after, value)
+          return { applied, ...read(after) }
+        }
         const addedLines = after.lines.filter((line) => !before.lines.includes(line))
         return {
           applied,
@@ -1193,7 +1245,11 @@ export async function openDesktop(
           : proposal !== undefined
             ? { taskProposal: proposal }
             : undefined),
-      identity: { ...identity, trials },
+      identity: {
+        ...identity,
+        trials,
+        ...(guarded && { documentEvidence: guarded.documentEvidence }),
+      },
       close,
       tools: [
         {

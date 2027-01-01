@@ -2,7 +2,8 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { digest } from '../generate/project.js'
-import { desktopApproval, desktopInputSchema, documentSample, inspect } from './desktop.js'
+import { desktopApproval, desktopInputSchema, inspect } from './desktop.js'
+import { documentTrial } from './desktop-document.js'
 import { isBlankEditor } from './desktop-editor-suggest.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { windowCandidate } from './desktop-suggestions.js'
@@ -29,24 +30,15 @@ export type PairRefs = Pick<ChainSource, 'first' | 'second' | 'image' | 'withIma
 type Projection = NonNullable<StatePlan['discovery']>['projection']
 
 // No recordings, process launches or guessed tool names. Only accept a
-// previously exercised single document with no other targets or commands.
+// previously exercised document. Any auxiliary fields need a pinned proof.
 function approvedDocument(m: Manifest) {
   const { source, identity, actions } = m
   const parsed = z
     .object({
       initial: digest,
       bridgeDigest: digest,
-      candidates: z.tuple([windowCandidate]),
-      trials: z.tuple([
-        z.strictObject({
-          name: z.string(),
-          sample: z.literal(documentSample),
-          before: digest,
-          after: digest,
-          changed: z.literal(true),
-          revealed: z.tuple([]),
-        }),
-      ]),
+      candidates: z.array(windowCandidate).min(1).max(5),
+      trials: z.tuple([documentTrial]),
     })
     .safeParse(identity)
   check(
@@ -59,9 +51,12 @@ function approvedDocument(m: Manifest) {
       identity.menus === undefined,
     'COMPOSE_SOURCE',
   )
-  const [candidate] = parsed.data.candidates
-  const field = { ...candidate.control, disabled: false, value: '' }
-  const view = { title: '', controls: [field], lines: [] }
+  const { candidates } = parsed.data
+  const candidate = candidates.find((c) => c.control.kind === 'multiline')
+  check(candidate, 'COMPOSE_SOURCE')
+  const controls = candidates.map((c) => ({ ...c.control, disabled: false, value: '' }))
+  const field = controls[candidates.indexOf(candidate)]!
+  const view = { title: '', controls, lines: [] }
   check(
     isBlankEditor(field) &&
       same(inspect(view), parsed.data.candidates) &&

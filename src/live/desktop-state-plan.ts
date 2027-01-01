@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as same } from 'node:util'
+import { documentProof } from './desktop-document.js'
 import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { hash } from './local.js'
@@ -54,7 +55,10 @@ export async function stateExamples(
     'COMPOSE_EXAMPLES',
   )
   const prior = a.pin !== o.pin || a.withPin !== o.withPin
-  const engine = prior && current && earlierPin(current, '0.61.0') === a.pin ? '0.61.0' : '0.60.0'
+  const engine =
+    prior && current
+      ? ((['0.62.0', '0.61.0'] as const).find((v) => earlierPin(current, v) === a.pin) ?? '0.60.0')
+      : '0.60.0'
   const state: StatePlan = {
     start: stateStamp(a.start),
     blank: stateStamp(a.blank),
@@ -170,6 +174,7 @@ export function verifyStateSources(
       !to.formResult &&
       !to.operationApproval &&
       !to.discoverEffects &&
+      !(to.guardDocument && state.prior) &&
       same(to.selected, [document]) &&
       second.actions.length === 2 &&
       second.actions.some((a) => a.mutates && a.name === document),
@@ -183,12 +188,18 @@ export function verifyStateSources(
     after: string
     revealed: string[]
   }[]
+  if (to.guardDocument) documentProof(second.identity, document)
+  else
+    check(
+      second.identity.documentEvidence === undefined &&
+        Array.isArray(candidates) &&
+        candidates.length === 1 &&
+        candidates[0]?.name === document &&
+        candidates[0]?.control?.kind === 'multiline',
+      'COMPOSE_SOURCE',
+    )
   check(
-    Array.isArray(candidates) &&
-      candidates.length === 1 &&
-      candidates[0]?.name === document &&
-      candidates[0]?.control?.kind === 'multiline' &&
-      Array.isArray(trials) &&
+    Array.isArray(trials) &&
       trials.length === 1 &&
       trials[0]?.name === document &&
       trials[0].changed === true &&

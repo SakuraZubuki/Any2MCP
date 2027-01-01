@@ -2051,6 +2051,122 @@ test('connect desktop --auto-document refuses competing routes and cannot upgrad
   }
 })
 
+const auxiliary = (title, role) => ({
+  name: 'desktop_set_' + title.toLowerCase(),
+  title,
+  control: { kind: 'text', role, label: title },
+})
+const findField = auxiliary('Find', 'ENTRY')
+const replaceField = auxiliary('Replace', 'TEXT')
+const guardedWindow = {
+  initial,
+  approval,
+  candidates: [findField, localized.candidates[0], replaceField],
+}
+const guard = {
+  fields: [findField, replaceField].map(({ name, title }) => ({ name, title })),
+  statusLines: 2,
+  sample: 'A2m Sample\nLine 2',
+}
+const guardedPreview = {
+  discovery: { mode: 'document', menus: [] },
+  documentProposal: { ...autoDocument.documentProposal, guard },
+}
+const documentEvidence = {
+  guard,
+  repeats: 2,
+  second: '3'.repeat(64),
+  status: { slot: 17, pattern: '4'.repeat(64) },
+}
+const guardedIdentity = { ...guardedWindow, trials: [documentTrial], documentEvidence }
+const guardedService = { actions: documentService.actions, identity: guardedIdentity }
+const documentFlag = ['--auto-document']
+
+test('connect desktop --auto-document reviews both samples and never grants auxiliary fields', async (t) => {
+  const run = await desktopPreview(t, guardedWindow, {
+    preview: guardedPreview,
+    service: guardedService,
+  })
+  const cancelled = await run('OPEN\n\n', documentFlag)
+  assert.deepEqual(cancelled.grants, [documentFlag])
+  assert.match(
+    cancelled.stdout,
+    /两轮.*A2m Sample\\nLine 2[\s\S]*2 行状态.*不对外公开[\s\S]*Find[\s\S]*Replace[\s\S]*输入 TRIAL/,
+  )
+  const result = await run('OPEN\nTRIAL\n\n', documentFlag)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.grants, [
+    documentFlag,
+    ['--auto-document', '--approve-document', approval, '--confirm-edit', '--confirm-trials'],
+  ])
+  assert.match(result.stdout, /可用工具 desktop_read · desktop_set_text/)
+  assert.doesNotMatch(result.stdout, /输入控件编号|live:\/\/session/)
+})
+
+test('connect desktop --auto-document rejects inconsistent guards before asking to write', async (t) => {
+  const { documentProposal } = guardedPreview
+  for (const [identity, preview] of [
+    ...[
+      { fields: [] },
+      { fields: guard.fields.slice().reverse() },
+      { statusLines: 0 },
+      { statusLines: 5 },
+      { sample: 'Another sample' },
+      { extra: true },
+    ].map((patch) => [
+      guardedWindow,
+      {
+        ...guardedPreview,
+        documentProposal: { ...documentProposal, guard: { ...guard, ...patch } },
+      },
+    ]),
+    ...[{ role: 'BUTTON' }, { kind: 'multiline' }, { value: 'occupied' }].map((patch) => [
+      {
+        ...guardedWindow,
+        candidates: [
+          { ...findField, control: { ...findField.control, ...patch } },
+          ...guardedWindow.candidates.slice(1),
+        ],
+      },
+      guardedPreview,
+    ]),
+  ]) {
+    const run = await desktopPreview(t, identity, { preview })
+    const result = await run('OPEN\nTRIAL\n', documentFlag)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [documentFlag])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL/)
+  }
+})
+
+test('connect desktop --auto-document withdraws unverified status evidence and excess permissions', async (t) => {
+  const { status } = documentEvidence
+  for (const service of [
+    { ...guardedService, actions: [...guardedService.actions, findField.name] },
+    ...[
+      { trials: [{ ...documentTrial, revealed: ['Other'] }] },
+      { documentEvidence: undefined },
+      ...[
+        { repeats: 1 },
+        { guard: { ...guard, statusLines: 1 } },
+        { second: initial },
+        { second: documentTrial.after },
+        { second: 'invalid' },
+        { status: { ...status, slot: 4096 } },
+        { status: { ...status, slot: 1.5 } },
+        { status: { ...status, pattern: 'invalid' } },
+        { extra: true },
+      ].map((patch) => ({ documentEvidence: { ...documentEvidence, ...patch } })),
+    ].map((patch) => ({ ...guardedService, identity: { ...guardedIdentity, ...patch } })),
+  ]) {
+    const run = await desktopPreview(t, guardedWindow, { preview: guardedPreview, service })
+    const result = await run('OPEN\nTRIAL\n任务\n', documentFlag)
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+})
+
 test('connect desktop --auto only tries the exact blank document and publishes no menu or export', async (t) => {
   const run = await desktopPreview(t, documentView, {
     preview: autoDocument,

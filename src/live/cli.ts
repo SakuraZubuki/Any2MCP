@@ -314,9 +314,10 @@ export function liveCommands(program: Command) {
           '--auto',
           'preview desktop operations or field probes without a model. Reads menu headings and at most one editing branch. Never grants edits',
         )
+        .option('--auto-document', 'preview one blank document without reading menus')
         .option(
-          '--auto-document',
-          'preview a sole blank document without reading menus or granting edits',
+          '--approve-document <digest>',
+          'approve the guarded --auto-document preview and two repeated single-line and multiline trials',
         )
         .option(
           '--allow-control <label>',

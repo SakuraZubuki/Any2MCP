@@ -970,38 +970,77 @@ function matchesAdjustment(preview, { identity, edit, actions }, mode) {
   )
 }
 
+function documentGuard(candidates, documentName, statusLines) {
+  if (
+    !autoDocument ||
+    candidates.length < 2 ||
+    candidates.length > 5 ||
+    !Number.isInteger(statusLines) ||
+    statusLines < 1 ||
+    statusLines > 4
+  )
+    invalidSuggestion()
+  const fields = candidates
+    .filter((c) => c.name !== documentName)
+    .map((c) => {
+      const { name, title, control } = formField(c.name, candidates, true)
+      if (control.kind !== 'text' || !['TEXT', 'ENTRY'].includes(control.role)) invalidSuggestion()
+      return { name, title }
+    })
+  return { fields, statusLines, sample: 'A2m Sample\nLine 2' }
+}
+
 async function approveDocument({ identity, documentProposal }) {
   const fields = identity.candidates.filter((c) => c.control.kind !== 'menu')
   const { name, title, control } = formField(documentProposal.name, fields, true)
   const sample = 'A2m Sample'
+  const guard =
+    documentProposal.guard === undefined
+      ? undefined
+      : documentGuard(identity.candidates, name, documentProposal.guard?.statusLines)
   if (
-    fields.length !== 1 ||
+    (!guard && fields.length !== 1) ||
     control.kind !== 'multiline' ||
     !digest(identity.initial) ||
-    !isDeepStrictEqual(documentProposal, { name, title, sample })
+    !isDeepStrictEqual(documentProposal, { name, title, sample, ...(guard && { guard }) })
   )
     invalidSuggestion()
   console.log('仅试写空白文档', pretty(title), pretty(name), '样本', pretty(sample))
+  if (guard) {
+    console.log('共试写两轮，每轮依次写入上面的样本和第二份样本', pretty(guard.sample))
+    console.log('辅助框和', guard.statusLines, '行状态只做校验，不对外公开。')
+    for (const field of guard.fields) console.log('辅助框', pretty(field.title), pretty(field.name))
+  }
   console.log('将用新实例重复试写，不点菜单，不保存。仅在可安全试写时继续。')
   if (!(await confirmTrials())) return { scope: [] }
-  return {
-    scope: [
-      '--approve-visible',
-      identity.approval,
-      '--allow-tool',
-      name,
-      '--confirm-edit',
-      '--confirm-trials',
-    ],
-  }
+  const grant = guard
+    ? ['--auto-document', '--approve-document', identity.approval]
+    : ['--approve-visible', identity.approval, '--allow-tool', name]
+  return { scope: [...grant, '--confirm-edit', '--confirm-trials'] }
+}
+
+function matchesDocumentEvidence(guard, evidence, before, after) {
+  if (!guard) return evidence === undefined
+  const { second, status } = evidence ?? {}
+  const { slot, pattern } = status ?? {}
+  return (
+    digest(second) &&
+    second !== before &&
+    second !== after &&
+    Number.isInteger(slot) &&
+    slot >= 0 &&
+    slot <= 4095 &&
+    digest(pattern) &&
+    isDeepStrictEqual(evidence, { guard, repeats: 2, second, status: { slot, pattern } })
+  )
 }
 
 function matchesDocument(
-  { identity: preview, documentProposal: { name, sample } },
+  { identity: preview, documentProposal: { name, sample, guard } },
   { identity, edit, actions },
 ) {
   const { trials: ignored, ...window } = preview
-  const { trials, ...published } = identity
+  const { trials, documentEvidence, ...published } = identity
   const { before, after, revealed } = trials?.[0] ?? {}
   return (
     edit === true &&
@@ -1011,7 +1050,8 @@ function matchesDocument(
     digest(after) &&
     after !== before &&
     Array.isArray(revealed) &&
-    revealed.every((s) => typeof s === 'string') &&
+    (guard ? revealed.length === 0 : revealed.every((s) => typeof s === 'string')) &&
+    matchesDocumentEvidence(guard, documentEvidence, before, after) &&
     isDeepStrictEqual(trials, [{ name, sample, before, after, changed: true, revealed }])
   )
 }
