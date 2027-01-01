@@ -32,6 +32,10 @@ def desktop_entry(text, path):
             fields[key] = value.strip()
     name = fields.get("Name", "")
     command = fields.get("Exec", "").split()
+    # Recognize a title placeholder as metadata only. The session always
+    # launches the selected program directly, without any of these tokens.
+    if command[1:] == ["--qwindowtitle", "%c"]:
+        command = command[:1]
     if (0 < len(name.encode("utf-16-le")) <= 480 and "\0" not in text
             and not any(unicodedata.category(c) in ("Cc", "Cf") for c in name)
             and fields.get("Type") == "Application" and "Path" not in fields

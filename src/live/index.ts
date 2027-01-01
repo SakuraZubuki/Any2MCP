@@ -53,6 +53,8 @@ type Create = Grant & {
   endpoint?: string
   model?: string
   discoverEffects?: boolean
+  discoverSettings?: boolean
+  approveSettings?: string
   discoverFields?: boolean
   approveFields?: string
   discoverOperations?: boolean
@@ -161,6 +163,8 @@ export async function createLive(
       o.model !== undefined)
   )
     throw Error('DESKTOP_EFFECT_SCOPE')
+  if ((o.approveSettings !== undefined || o.discoverSettings) && family !== 'desktop')
+    throw Error('DESKTOP_SETTINGS_SCOPE')
   if ((o.approveFields !== undefined || o.discoverFields) && family !== 'desktop')
     throw Error('DESKTOP_FIELDS_SCOPE')
   if ((o.approveOperations !== undefined || o.discoverOperations) && family !== 'desktop')

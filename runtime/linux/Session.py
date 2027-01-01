@@ -409,10 +409,13 @@ class Snapshot:
             if "Action" not in interfaces or click(node) is None:
                 return
             control["kind"] = BUTTONS[role]
-            if control["kind"] != "press":
-                if states.contains(S.INDETERMINATE):
+            if role in ("TOGGLE_BUTTON", "CHECK_BOX", "RADIO_BUTTON"):
+                # Toggle state is readback only. Even a momentary key can
+                # report this role and must still take a parameterless press.
+                if not states.contains(S.INDETERMINATE):
+                    control["value"] = states.contains(S.CHECKED) or states.contains(S.PRESSED)
+                elif role != "TOGGLE_BUTTON":
                     return
-                control["value"] = states.contains(S.CHECKED) or states.contains(S.PRESSED)
         if name:
             require(len(self.targets) < 64, "LIMIT")
             control["label"] = name
@@ -536,11 +539,14 @@ class Session:
 
     def act(self, previous, request):
         target = request["target"]
-        require(isinstance(target, dict) and request.keys() <= {"target", "value"}, "INPUT")
+        require(isinstance(target, dict) and request.keys() <= {"target", "value", "strictView"}
+                and request.get("strictView", True) is True, "INPUT")
         old = previous.find(target)
         fresh = Snapshot(self)
         node = fresh.find(target)
         require(node == old and previous.caption == fresh.caption, "CONTROL")
+        if request.get("strictView"):
+            require(previous.window == fresh.window and previous.view == fresh.view, "CONTROL")
         self.owner(node)
         states = available(node)
         kind = target["kind"]

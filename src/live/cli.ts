@@ -336,6 +336,14 @@ export function liveCommands(program: Command) {
           repeat,
         )
         .option(
+          '--discover-settings',
+          'preview bounded numeric fields and stateful switches for reversible trials',
+        )
+        .option(
+          '--approve-settings <digest>',
+          'test only the reviewed settings, with --discover-settings, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--discover-fields',
           'preview synthetic samples for discovering which desktop fields affect one another',
         )

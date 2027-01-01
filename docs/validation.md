@@ -29,16 +29,17 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
   node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-suggest.test.mjs test/live-linux-goals.test.mjs test/live-linux-compose.test.mjs
 ```
 
-按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT` 后，可验证自动分流、计算、编辑和颜色转换。
+按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT` 后，可验证自动分流、计算、编辑、颜色转换和[独立设置](desktop/desktop-live.md#独立设置)。
 
 ```sh
-ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" \
+ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" \
   node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|FeatherPad|operation group for kcalc|discovers both color-picker' \
   test/live-linux-auto.test.mjs test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs
 ```
 
 | 回归入口 | 重点核对 |
 | --- | --- |
+| [自动分流](../test/live-linux-auto.test.mjs) | 核对预览只读、试验授权和重连。Gucharmap 验证字号、粗体和斜体互不改写，拒绝越界和错误类型。 |
 | [示范学习](../test/live-linux-task.test.mjs) | 从[安装说明](installation.md#只给输入和期望结果)提取示范，换值、打乱字段、加入干扰键、改变留出样例，检查授权、窗口和导出。 |
 | [模型推荐](../test/live-linux-suggest.test.mjs) | Gucharmap 放大字号，Gcolor3 将三个 [HSV 输入转为颜色代码](desktop/desktop-live.md#从表单生成多参数工具)。核对只读建议、单项影响、越界拒绝、换值及导出。推理地址和请求不进入服务清单。 |
 | [多目标接入](../test/live-linux-goals.test.mjs) | Gcolor3 先以[字段试写](desktop/desktop-live.md#从字段变化发现工具)发现两组换算，排除透明度。另给 Gcolor3、Pluma 和 Galculator 各两个目标。在同一连接交替调用，核对实测参数、独立回读和导出。预览文件移除后仍可连接。 |

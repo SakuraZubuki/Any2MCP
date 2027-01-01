@@ -124,7 +124,7 @@ J98,north
 
 Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。
 
-**快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
+**快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器和独立设置用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
 
 以下是分步操作。`--confirm-open` 启动应用，`--confirm-edit` 允许改变状态，`--confirm-trials` 会反复执行真实操作。直接启动本机程序可能访问文件或联网。只用可信、可丢弃且无外部影响的实例和合成数据。生成后先检查 `mcp.json` 再连接。
 
@@ -134,7 +134,9 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 也可以让本机模型选控件。第 1 步的预览命令加 `--endpoint http://127.0.0.1:18742 --model local-operator` 和一至四个 `--suggest "任务描述"`，不要加手选参数。若 `suggestions` 为空，保留只读服务。否则核对 `suggestions.plans`、控件和菜单路径。保持应用和镜像不变，另选输出目录，去掉推荐和模型选项，用 `--apply-suggestions <report.json路径> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials` 试验。
 
-对于输入后自动更新的表单，可改用 `"$CLI" live-desktop /usr/bin/gcolor3 --confirm-open --discover-fields --out view`。核对 `view/report.json` 的 `fieldProposal.inputs`、样本和 `outputs`。若有 `passive`，按名称和数量核对可能联动的同名文本框。它们不会作为工具输入或结果。确认可反复试写后，将输出改为 `probe` 并追加 `--approve-fields <fieldProposal.approval> --confirm-edit --confirm-trials`。探测记录在 `probe/report.json` 的 `fieldEvidence`，服务仍只读。核对 `suggestions` 后按上一段的最后一步试验，只使用探测报告和其中的建议摘要。没有候选时停止。
+查找开关和整数设置用 `"$CLI" live-desktop /usr/bin/gucharmap --confirm-open --discover-settings --out view`。镜像选 `forms` 阶段。核对 `view/report.json` 的 `settingsProposal.controls` 后，换新目录并追加 `--approve-settings <settingsProposal.approval> --confirm-edit --confirm-trials`。两轮试写和恢复记录见 `identity.settingsEvidence`。
+
+对于输入后自动更新的表单，可改用 `"$CLI" live-desktop /usr/bin/gcolor3 --confirm-open --discover-fields --out view`。核对 `view/report.json` 的 `fieldProposal.inputs`、样本和 `outputs`。若有 `passive`，按名称和数量核对可能联动的同名文本框。它们不会作为工具输入或结果。确认可反复试写后，将输出改为 `probe` 并追加 `--approve-fields <fieldProposal.approval> --confirm-edit --confirm-trials`。探测记录在 `probe/report.json` 的 `fieldEvidence`，服务仍只读。没有候选时停止。核对 `suggestions` 后，去掉字段探测和授权参数，换新目录，使用 `--apply-suggestions probe/report.json --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials` 试验。
 
 ### 无示范生成一组操作
 

@@ -26,7 +26,7 @@ const command = new Command()
   .name('any2mcp connect')
   .argument('<app-or-entry>', 'macOS .app、Linux /usr/bin 下的 ELF 程序或本机 HTML 入口')
   .option('--window', '使用窗口接入，macOS 跳过静态接口检查，Linux 默认启用')
-  .option('--auto', '只读查看桌面窗口，自动推荐操作或字段试验，确认后才试写')
+  .option('--auto', '只读查看桌面窗口，自动推荐操作、字段或设置试验，确认后才试写')
   .option('--linux-image <id>', '在本机可信镜像中启动 /usr/bin 下的应用，需完整 sha256 镜像 ID')
   .option('--menus', '列出桌面应用的顶层菜单名称，不展开菜单')
   .option('--menu <名称>', '读取指定顶层菜单的项目，可重复，最多 6 个', collect, [])
@@ -34,6 +34,7 @@ const command = new Command()
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
   .option('--discover-effects', '选择一个字段和 1 至 5 个按钮或菜单命令，试验同一字段的可重复变化')
   .option('--discover-fields', '无需模型，先核对试写样本，再从字段间的变化发现表单工具')
+  .option('--discover-settings', '只读预览整数和开关设置，确认后逐项试写并恢复初始值')
   .option(
     '--suggest <goal>',
     '从同一应用的 1 至 4 个目标生成一份 MCP，每项目标指定一次',
@@ -67,6 +68,7 @@ const {
   discoverText,
   discoverEffects,
   discoverFields,
+  discoverSettings,
   suggest: goals,
   suggestEffects,
   suggestForm,
@@ -86,7 +88,7 @@ const suggestionGoals = batch ? goals : [suggestForm ?? suggestEffects]
 const suggestionFlag = batch ? '--suggest' : form ? '--suggest-form' : '--suggest-effects'
 const suggesting = batch || form || suggestEffects !== undefined
 const effects = discoverEffects || suggestEffects !== undefined
-const usesPlans = batch || discoverFields || automatic
+const usesPlans = batch || discoverFields || discoverSettings || automatic
 const discovery = discoverOperations || effects || form || usesPlans
 const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
@@ -610,18 +612,10 @@ function automaticReport(
 
 // The router may nominate one existing approval flow. A route alone never
 // authorizes trials, an additional menu or manual selection.
-function automaticRoute(preview) {
+function reviewedRoute(preview) {
   const { discovery, identity, operationProposal } = preview
-  const { mode, menus } = discovery ?? {}
-  const editor = mode === 'document' || operationProposal?.kind === 'editor'
-  const proposal = new Map([
-    ['operations', 'operationProposal'],
-    ['fields', 'fieldProposal'],
-    ['document', 'documentProposal'],
-  ]).get(mode)
   if (
     !readOnly(preview) ||
-    !automaticReport(preview, ['discovery', proposal]) ||
     !digest(identity?.approval) ||
     identity.image !== linuxImage ||
     !Array.isArray(identity.candidates) ||
@@ -629,8 +623,32 @@ function automaticRoute(preview) {
     Object.keys(identity).some(
       (key) =>
         key.endsWith('Proposal') ||
-        ['operations', 'textOperations', 'batch', 'suggestions', 'discovery'].includes(key),
-    ) ||
+        [
+          'operations',
+          'textOperations',
+          'batch',
+          'suggestions',
+          'discovery',
+          'settingsEvidence',
+        ].includes(key),
+    )
+  )
+    invalidSuggestion()
+  if (discoverSettings) {
+    if (identity.menus !== undefined || !automaticReport(preview, ['settingsProposal']))
+      invalidSuggestion()
+    return { mode: 'settings', menus: [] }
+  }
+  const { mode, menus } = discovery ?? {}
+  const editor = mode === 'document' || operationProposal?.kind === 'editor'
+  const proposal = new Map([
+    ['operations', 'operationProposal'],
+    ['fields', 'fieldProposal'],
+    ['settings', 'settingsProposal'],
+    ['document', 'documentProposal'],
+  ]).get(mode)
+  if (
+    !automaticReport(preview, ['discovery', proposal]) ||
     !isDeepStrictEqual(discovery, { mode, menus }) ||
     (mode !== 'read' && (!proposal || !preview[proposal])) ||
     !Array.isArray(menus) ||
@@ -645,6 +663,118 @@ function automaticRoute(preview) {
   )
     invalidSuggestion()
   return discovery
+}
+
+function checkSetting(item, candidates) {
+  const { name, title, control } = suggestedControl(item?.name, candidates)
+  const { kind, initial, samples } = item
+  const press = control.kind === 'press'
+  const tool = press ? name.replace(/^desktop_press_/, 'desktop_set_') : name
+  if (
+    !/^desktop_set_[a-z0-9_]{1,51}$/.test(tool) ||
+    (press && (control.role !== 'TOGGLE_BUTTON' || candidates.some((c) => c.name === tool))) ||
+    control.disabled ||
+    control.selected !== undefined
+  )
+    invalidSuggestion()
+  const expected = { name, title, tool, kind, initial, samples }
+  if (kind === 'integer') {
+    const { min, max } = control
+    if (
+      control.kind !== 'range' ||
+      !Number.isSafeInteger(min) ||
+      !Number.isSafeInteger(max) ||
+      !Array.isArray(samples) ||
+      samples.length !== 2 ||
+      new Set([initial, ...samples]).size !== 3 ||
+      ![initial, ...samples].every((n) => Number.isSafeInteger(n) && n >= min && n <= max)
+    )
+      invalidSuggestion()
+    Object.assign(expected, { min, max })
+  } else if (
+    kind !== 'boolean' ||
+    (!press && control.kind !== 'check') ||
+    control.min !== undefined ||
+    control.max !== undefined ||
+    typeof initial !== 'boolean' ||
+    !isDeepStrictEqual(samples, [!initial])
+  )
+    invalidSuggestion()
+  if (!isDeepStrictEqual(item, expected)) invalidSuggestion()
+}
+
+async function approveSettings({ identity, settingsProposal }) {
+  if (settingsProposal === null) {
+    console.log('未找到可单独试验的设置，已保留只读服务。')
+    return { scope: [] }
+  }
+  const { approval, controls } = settingsProposal ?? {}
+  if (
+    !digest(identity.initial) ||
+    !digest(approval) ||
+    approval === identity.approval ||
+    !isDeepStrictEqual(settingsProposal, { approval, controls }) ||
+    !Array.isArray(controls) ||
+    !controls.length ||
+    controls.length > 8
+  )
+    invalidSuggestion()
+  for (const item of controls) checkSetting(item, identity.candidates)
+  if (!unique(controls.map((item) => item.tool))) invalidSuggestion()
+  for (const { title, tool, initial, samples, kind, min, max } of controls)
+    console.log(
+      '设置',
+      pretty(title),
+      '工具',
+      pretty(tool),
+      ...(kind === 'integer' ? ['整数范围', min, '至', max] : ['开关']),
+      '当前值',
+      initial,
+      '试验值',
+      pretty(samples),
+    )
+  console.log(
+    '会在新实例中逐项改变设置并恢复初始值，重复两轮。请确认各项都能安全试写，且无外部影响。',
+  )
+  if (!(await confirmTrials())) return { scope: [] }
+  return {
+    scope: [
+      '--discover-settings',
+      '--approve-settings',
+      approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  }
+}
+
+function matchesSettings({ identity: preview, settingsProposal }, { identity, edit, actions }) {
+  const { trials: ignored, ...window } = preview
+  const { settingsProposal: proposal, settingsEvidence, ...published } = identity
+  const { trials } = settingsEvidence ?? {}
+  const { controls } = settingsProposal
+  return (
+    edit === true &&
+    isDeepStrictEqual(window, published) &&
+    isDeepStrictEqual(proposal, settingsProposal) &&
+    isDeepStrictEqual(actions, ['desktop_read', ...controls.map((c) => c.tool)]) &&
+    isDeepStrictEqual(settingsEvidence, { repeats: 2, trials }) &&
+    Array.isArray(trials) &&
+    trials.length === controls.length &&
+    trials.every((trial, i) => {
+      const { tool, initial, samples } = controls[i]
+      const states = trial?.states
+      return (
+        isDeepStrictEqual(trial, { tool, initial, samples, states }) &&
+        Array.isArray(states) &&
+        states.length === samples.length + 2 &&
+        states.every(digest) &&
+        states[0] === window.initial &&
+        states.at(-1) === window.initial &&
+        new Set(states).size === states.length - 1
+      )
+    })
+  )
 }
 
 async function approveDocument({ identity, documentProposal }) {
@@ -946,6 +1076,7 @@ async function chooseControls(preview, linux, file, route) {
     )
     return { scope: [] }
   }
+  if (route?.mode === 'settings') return approveSettings(preview)
   if (route?.mode === 'document') return approveDocument(preview)
   if (discoverFields || route?.mode === 'fields') return approveFields(preview)
   if (batch) return approveBatch(preview, file)
@@ -1164,6 +1295,7 @@ async function run() {
       task ||
       textFlag ||
       discoverFields ||
+      discoverSettings ||
       discoverOperations ||
       discoverEffects ||
       suggesting ||
@@ -1172,8 +1304,9 @@ async function run() {
   )
     throw Error('--auto 仅用于桌面，不能同时指定窗口、菜单、模型选项或其他学习和探索模式。')
   if (
-    discoverFields &&
-    (suggesting ||
+    (discoverFields || discoverSettings) &&
+    ((discoverFields && discoverSettings) ||
+      suggesting ||
       endpoint !== undefined ||
       model !== undefined ||
       menu.length ||
@@ -1183,7 +1316,10 @@ async function run() {
       task ||
       textFlag)
   )
-    throw Error('--discover-fields 无需模型，不能与菜单、模型选项或其他学习和探索模式同时使用。')
+    throw Error(
+      (discoverSettings ? '--discover-settings' : '--discover-fields') +
+        ' 无需模型，不能与菜单、模型选项或其他学习和探索模式同时使用。',
+    )
   if (suggesting || endpoint !== undefined || model !== undefined) {
     if ([batch, form, suggestEffects !== undefined].filter(Boolean).length > 1)
       throw Error('--suggest、--suggest-form 和 --suggest-effects 只能选择一种。')
@@ -1271,6 +1407,10 @@ async function run() {
       console.log(
         '只读预览将列出可试写的字段与样本。无需模型，不读取菜单或点击按钮。另行授权后才会试写和生成工具。',
       )
+    if (discoverSettings)
+      console.log(
+        '只读预览将列出各项设置的当前值和试验值。无需模型，不读取菜单。另行确认后才会逐项试写并恢复。',
+      )
     if (suggesting) {
       console.log(
         '本机模型',
@@ -1315,6 +1455,7 @@ async function run() {
   const previewFlags = []
   if (automatic) previewFlags.push('--auto')
   if (discoverFields) previewFlags.push('--discover-fields')
+  if (discoverSettings) previewFlags.push('--discover-settings')
   if (discoverOperations) previewFlags.push('--discover-operations')
   if (discoverTask) previewFlags.push('--discover-task', discoverTask)
   if (suggesting)
@@ -1326,7 +1467,7 @@ async function run() {
       model,
     )
   const preview = create(dir, native ? mode : previewFlags)
-  const route = automatic ? automaticRoute(preview) : undefined
+  const route = automatic || discoverSettings ? reviewedRoute(preview) : undefined
   const fields = discoverFields || route?.mode === 'fields'
   const operations = discoverOperations || route?.mode === 'operations'
   let report = preview
@@ -1376,6 +1517,7 @@ async function run() {
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
+        (route?.mode === 'settings' && !matchesSettings(preview, report)) ||
         (route?.mode === 'document' && !matchesDocument(preview, report)) ||
         ((batch || fields) && !matchesBatch(approved, report)) ||
         (form && !matchesForm(preview.formProposal, report)) ||
@@ -1426,7 +1568,9 @@ async function run() {
     )
     console.log('结果来自', pretty(preview.formProposal.output.title))
   }
-  if (discovery && report.edit && route?.mode !== 'document')
+  if (route?.mode === 'settings' && report.edit)
+    console.log('已验证', report.actions.length - 1, '项设置，每项试验后窗口均恢复到初始状态。')
+  else if (discovery && report.edit && route?.mode !== 'document')
     console.log(
       '已验证',
       report.actions.length - 1,

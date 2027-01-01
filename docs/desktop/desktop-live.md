@@ -14,6 +14,7 @@ IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
 不知道该选哪种学习方式时，运行 `npm run connect -- /usr/bin/mousepad --auto --linux-image "$IMG"`。输入 `OPEN`，程序会在新实例中比对窗口，读取菜单标题，最多查看一个可确认的编辑菜单。无需模型或示范。也可在[安装目录](../installation.md#从-linux-窗口生成工具)用 `any2mcp connect`。
 
 - [计算器和编辑器](#无需示范的操作发现)会列出建议按键或命令。基础编辑器如 L3afpad 没有可识别的变换时，可单独试写唯一的空白文档。
+- [独立设置](#独立设置)会列出开关和有界整数。核对初始值、试验值及范围后，输入 `TRIAL` 逐项试写和复原。
 - [联动表单](#从字段变化发现工具)先展示样本，输入 `PROBE` 后才试写。核对候选工具后，输入 `TRIAL` 允许重复试验。没有建议或放弃试验时只提供读取。
 
 若想手选单个控件，可先试用 Mousepad。
@@ -23,7 +24,7 @@ node dist/cli.js analyze /usr/bin/mousepad --linux-image "$IMG"
 npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 ```
 
-1. `analyze` 只检查系统登记与程序摘要。支持 `/usr/bin` 下直接安装、由系统所有的 ELF 应用。只接受能直接启动的[桌面入口](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)，不执行登记文件中的命令行。
+1. `analyze` 只检查系统登记与程序摘要。支持 `/usr/bin` 下直接安装、由系统所有的 ELF 应用。只接受能直接启动的[桌面入口](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)，不执行登记文件中的命令行。允许登记时附带 [Qt 标题](https://doc.qt.io/qt-6/qguiapplication.html)占位符 `--qwindowtitle %c`，启动不传参数。
 2. `connect` 输入 `OPEN` 打开新实例，查看只读预览。核对 `Document` 后输入它的编号，再用 `TRIAL` 同意实际试写。按提示回车只生成服务。导入输出的 `mcp.json` 后，客户端可使用 `desktop_set_document` 填写空白文档，再用 `desktop_read` 核对。断开后文档丢弃。
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
@@ -31,7 +32,7 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 
 ### Qt 应用
 
-运行下方命令，用 `TRIAL` 试算。把 `kcalc` 换成 `featherpad` 或 `color-picker`，其余参数保持不变。
+运行下方命令，用 `TRIAL` 试算。将 `kcalc` 换成 `featherpad` 可试验编辑器操作。换成 `color-picker` 时，先用 `PROBE` 探测表单，核对两组建议后再输入 `TRIAL`。
 
 ```sh
 docker build --target qt -t any2mcp-qt:0.55 - < examples/desktop-live/Dockerfile
@@ -60,6 +61,14 @@ npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
 
 直接使用 `live-desktop` 时，先以 `--suggest`、模型参数和 `--confirm-open` 生成只读预览。核对 `report.json` 中 `suggestions.plans` 的顺序和 `identity.candidates` 中的完整标题。保持应用和镜像不变，改用新输出目录与 `--apply-suggestions <预览目录/report.json> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials`。此步不再使用模型。`identity.batch` 按目标顺序保存试验依据。
 
+## 独立设置
+
+准备 [FORMS 镜像](../validation.md#桌面软件)，运行 `npm run connect -- /usr/bin/gucharmap --auto --linux-image "$FORMS"`。输入 `OPEN` 预览。只想查找设置时，把 `--auto` 换成 `--discover-settings`。
+
+核对 Bold、Italic 和 Font Size 后输入 `TRIAL`。[生成器](../../src/live/desktop-settings.ts)在两个新实例中逐项改变设置、独立回读、恢复初值。最多试验八项。若其他可见状态改变或整组无法复原，停止发布。窗口恢复不能证明外部状态没有变化，仍需使用可丢弃的实例。
+
+连接 `mcp.json` 后，让 AI 把字号调到 34，开启粗体，保持斜体关闭。工具 `desktop_set_font_size` 接受 5 至 400 的整数，`desktop_set_bold` 和 `desktop_set_italic` 接受布尔值。用 `desktop_read` 核对三项。同值请求不会再次操作，重连时不重放试验。
+
 ## 从字段变化发现工具
 
 适用于改动输入后自动更新结果的窗口。先准备[含 Gcolor3 的 FORMS 镜像](../validation.md#桌面软件)，运行 `npm run connect -- /usr/bin/gcolor3 --linux-image "$FORMS" --discover-fields`。发现过程无需模型、示范或颜色换算规则。
@@ -85,7 +94,7 @@ npm run connect -- /usr/bin/geany --linux-image "$IMG" --menu Edit --discover-op
 | --- | --- |
 | 数字键盘 | 数字 0–9、可识别的运算键和唯一结束键。用 3 组输入试验候选按键，另用 1 组留出输入复验。`desktop_add`、`desktop_subtract`、`desktop_multiply`、`desktop_divide` 接收 `left`、`right` 两个最多六位的非负整数字符串。除数非零且必须整除。 |
 | RGB 数值框 | 三个 0 至 255 的 Red、Green、Blue 输入框。试验参数与字段的六种排列。`desktop_rgb_to_hex` 接收 `red`、`green`、`blue` 十进制整数字符串，在两个新进程核对显示值并独立验证颜色。Gcolor3 使用 [forms 镜像](../validation.md#桌面软件)。 |
-| 空白文本编辑器 | 只有显式指定 `--menu Edit` 时才在该英文分支中[推荐菜单](../../src/live/desktop-editor-suggest.ts)。按[编辑器验证规则](#从编辑器操作生成文本工具)试验，输入为 `value` 字符串。支持[跨窗口传值](#跨窗口原样传值)与[升级复验](#复验新版编辑器)。 |
+| 空白文本编辑器 | `--auto` 可自行检查 Edit 分支。手动使用 `--discover-operations` 时要指定 `--menu Edit` 才会在该英文分支中[推荐菜单](../../src/live/desktop-editor-suggest.ts)。按[编辑器验证规则](#从编辑器操作生成文本工具)试验，输入为 `value` 字符串。支持[跨窗口传值](#跨窗口原样传值)与[升级复验](#复验新版编辑器)。 |
 
 `identity.operationProposal` 保存本次审批范围。`identity.operations` 或 `identity.textOperations` 记录通过验证的路径。计算器和颜色工具要求整组任务都能唯一确定，失败时不发布。只能核验展示的结果，无法证明应用没有其他副作用。
 

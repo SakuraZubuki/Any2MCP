@@ -19,7 +19,7 @@ export type TaskBinding = {
   perform: (
     view: DesktopView,
     target: DesktopControl,
-    value?: string | number,
+    value?: string | number | boolean,
   ) => Promise<{ after: DesktopView; applied: boolean }>
   readings: (view: DesktopView) => Record<string, string>
 }

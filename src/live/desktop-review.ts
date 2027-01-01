@@ -38,7 +38,7 @@ type Mapped = {
 }
 type Change = { name: string; reason: string }
 
-export const batchEngines = ['0.52.0', '0.53.0', '0.54.0', '0.55.0', VERSION] as const
+export const batchEngines = ['0.52.0', '0.53.0', '0.54.0', '0.55.0', '0.56.0', VERSION] as const
 
 function priorTasks({ source, engine, identity: id, actions }: Snapshot): Path[] {
   const { plans } = source.suggestions!

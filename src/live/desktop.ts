@@ -6,6 +6,7 @@ import {
   verifySuggestions,
 } from './desktop-suggestions.js'
 import { editorMenu } from './desktop-editor-suggest.js'
+import { proposeSettings, learnSettings, type SettingsProposal } from './desktop-settings.js'
 import { discoverFields, proposeFields, type FieldPreview } from './desktop-fields.js'
 import { learnDesktopBatch } from './desktop-batch.js'
 import type { WindowSuggestions } from './local.js'
@@ -197,6 +198,7 @@ async function perform(
   before: DesktopView,
   target: DesktopControl,
   value?: Value,
+  strictView?: true,
 ) {
   const observed = (after: DesktopView) => {
     if (target.kind === 'menu') {
@@ -212,7 +214,7 @@ async function perform(
     const current = locate(after, spec(target))
     return current !== undefined && matches(current, value)
   }
-  const first = await host.act(target, value)
+  const first = await host.act(target, value, strictView)
   const after = await settle(host, first, observed)
   return { after, applied: observed(after) }
 }
@@ -283,6 +285,7 @@ type FormProposal = { inputs: PreviewControl[]; output: PreviewControl; button?:
 const previewControl = ({ name, title }: Candidate): PreviewControl => ({ name, title })
 const isField = (c: Candidate) => ['text', 'multiline', 'range'].includes(c.control.kind)
 type AutomaticPreview =
+  | { discovery: { mode: 'settings'; menus: [] }; settingsProposal: SettingsProposal }
   | {
       discovery: { mode: 'document'; menus: string[] }
       documentProposal: PreviewControl & { sample: typeof documentSample }
@@ -301,6 +304,7 @@ type SuggestionPreview =
 type Request =
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
+  | { settings: true; approval?: string }
   | { fields: true; approval?: never; approveFields?: string }
   | {
       approval?: never
@@ -446,6 +450,16 @@ export function automaticPreview(
       approval,
       pool,
     )
+    // A solitary numeric input alongside switches often controls its own
+    // state without computing a second field. Never probe a command key.
+    if (
+      !fieldProposal ||
+      (fieldProposal.inputs.length === 1 &&
+        view.controls.some((c) => typeof c.value === 'boolean' && c.kind !== 'radio'))
+    ) {
+      const settingsProposal = proposeSettings(view, approval, candidates)
+      if (settingsProposal) return { discovery: { mode: 'settings', menus: [] }, settingsProposal }
+    }
     if (fieldProposal) return { discovery: { mode: 'fields', menus: [] }, fieldProposal }
   }
   if (operation) return { discovery: { mode: 'operations', menus }, operationProposal: operation }
@@ -489,6 +503,7 @@ function previewGoals(
 export type DesktopPreview =
   | { taskProposal: TaskProposal | null }
   | { operationProposal: OperationProposal | null }
+  | { settingsProposal: SettingsProposal | null }
   | FieldPreview
   | SuggestionPreview
 
@@ -505,6 +520,8 @@ export async function createDesktop(
     model?: string
     approveTask?: string
     readOnly?: boolean
+    discoverSettings?: boolean
+    approveSettings?: string
     discoverFields?: boolean
     approveFields?: string
     discoverOperations?: boolean
@@ -515,18 +532,22 @@ export async function createDesktop(
   const applying = o.applySuggestions !== undefined || o.approveSuggestions !== undefined
   const goals = applying || o.suggest !== undefined
   const fields = !!o.discoverFields || o.approveFields !== undefined
-  const writing = applying || o.approveFields !== undefined
+  const settings = !!o.discoverSettings || o.approveSettings !== undefined
+  const writing = applying || o.approveFields !== undefined || o.approveSettings !== undefined
   const scopeError = o.auto
     ? 'AUTO_SCOPE'
-    : fields
-      ? 'FIELDS_SCOPE'
-      : goals
-        ? 'SUGGEST_SCOPE'
-        : form
-          ? 'FORM_SCOPE'
-          : 'EFFECT_SCOPE'
+    : settings
+      ? 'SETTINGS_SCOPE'
+      : fields
+        ? 'FIELDS_SCOPE'
+        : goals
+          ? 'SUGGEST_SCOPE'
+          : form
+            ? 'FORM_SCOPE'
+            : 'EFFECT_SCOPE'
   if (
     o.auto ||
+    settings ||
     fields ||
     goals ||
     o.suggestForm !== undefined ||
@@ -537,6 +558,7 @@ export async function createDesktop(
     check(
       [
         o.auto,
+        settings,
         o.suggestEffects !== undefined,
         o.suggestForm !== undefined,
         o.suggest !== undefined,
@@ -572,6 +594,22 @@ export async function createDesktop(
         },
         automaticPreview,
       )
+    }
+    if (settings) {
+      check(
+        o.discoverSettings === true &&
+          o.endpoint === undefined &&
+          o.model === undefined &&
+          !o.readOnly,
+        'SETTINGS_SCOPE',
+      )
+      if (writing)
+        check(
+          typeof o.approveSettings === 'string' && /^[a-f0-9]{64}$/.test(o.approveSettings),
+          'SETTINGS_APPROVAL',
+        )
+      const app = await getDesktopSource(target, { ...o, confirmEdit: false, confirmTrials: false })
+      return openDesktop(app, undefined, undefined, { settings: true, approval: o.approveSettings })
     }
     if (fields) {
       check(
@@ -721,7 +759,29 @@ export async function openDesktop(
     const operations = !!((request && 'operations' in request) || source.operationApproval)
     const proposal = task ? proposeTask(source, approval, candidates, task) : undefined
     const group = operations ? proposeOperations(source, approval, candidates, start) : undefined
-    const grant = request?.approval ?? source.taskApproval ?? source.operationApproval
+    const settings =
+      (request && 'settings' in request) || source.settingsApproval
+        ? proposeSettings(start, approval, candidates)
+        : undefined
+    const settingsGrant =
+      source.settingsApproval ?? (request && 'settings' in request ? request.approval : undefined)
+    if (settingsGrant) {
+      check(settings && settings.approval === settingsGrant, 'SETTINGS_APPROVAL')
+      const selected = settings.controls.map((c) => c.name)
+      if (request)
+        source = desktopSource.parse({
+          ...source,
+          approval,
+          selected,
+          trials: true,
+          settingsApproval: settingsGrant,
+        })
+      else check(expected && same(selected, source.selected), 'SETTINGS_PROOF')
+    }
+    const grant =
+      request && !('settings' in request)
+        ? request.approval
+        : (source.taskApproval ?? source.operationApproval)
     if (grant) {
       const reviewed = group ?? proposal
       const code = operations ? 'OPERATIONS_APPROVAL' : 'TASK_APPROVAL'
@@ -789,7 +849,10 @@ export async function openDesktop(
       next,
       close,
       locate: (view, i) => locate(view, controls[i]!.control),
-      perform: (view, target, value) => perform(host, view, target, value),
+      // For settings, check the entire last observation inside the bridge
+      // immediately before dispatch, including unrelated controls.
+      perform: (view, target, value) =>
+        perform(host, view, target, value, settingsGrant ? true : undefined),
       read: () => settle(host),
       readings: (view) =>
         Object.fromEntries([
@@ -800,6 +863,10 @@ export async function openDesktop(
           }),
         ]),
     })
+    if (settings && settingsGrant) {
+      const app = await learnSettings(bindingFor(chosen), settings, expected)
+      return { ...app, source, identity: { ...identity, ...app.identity } }
+    }
     const fieldPreview =
       fields && request && 'fields' in request
         ? await discoverFields(
@@ -956,6 +1023,7 @@ export async function openDesktop(
       source,
       preview:
         fieldPreview ??
+        (settings !== undefined ? { settingsProposal: settings } : undefined) ??
         suggestion ??
         (group !== undefined
           ? { operationProposal: group }

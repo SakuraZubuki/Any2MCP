@@ -55,7 +55,9 @@ try {
   assert.deepEqual(metadata.dependencies, pkg.dependencies)
   const cli = join(temp, 'node_modules', '.bin', 'any2mcp')
   assert.equal(run(temp, cli, '--version').trim(), pkg.version)
-  assert.match(run(temp, cli, 'connect', '--help'), /--auto\b/)
+  const connectHelp = run(temp, cli, 'connect', '--help')
+  assert.match(connectHelp, /--auto\b/)
+  assert.match(connectHelp, /--discover-settings\b/)
   assert.deepEqual((await readdir(join(installed, 'examples/live'))).sort(), [
     'ask.mjs',
     'connect.mjs',

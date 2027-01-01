@@ -9,6 +9,7 @@ import { createLive, withLive } from '../dist/live/index.js'
 // Require an explicit disposable image even when the test runner itself is Linux.
 const qt = process.env.ANY2MCP_ATSPI_QT_IMAGE
 const gtk = process.env.ANY2MCP_ATSPI_IMAGE
+const forms = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
 const isolated = (image) => ({
   skip: process.env.ANY2MCP_ATSPI_TEST !== '1' || !image,
   timeout: 360000,
@@ -42,12 +43,130 @@ async function preview(t, linuxImage, app, mode, menus = []) {
     const initial = await call(client, 'desktop_read', {})
     assert.ok(initial.controls.every((c) => !c.tool))
     const first =
-      view.documentProposal ?? view.operationProposal?.controls[0] ?? view.fieldProposal.inputs[0]
-    await assert.rejects(call(client, first.name, {}), /not found/)
+      view.documentProposal ??
+      view.operationProposal?.controls[0] ??
+      view.settingsProposal?.controls[0] ??
+      view.fieldProposal.inputs[0]
+    await assert.rejects(call(client, first.tool ?? first.name, {}), /not found/)
     assert.deepEqual(await call(client, 'desktop_read', {}), initial)
   })
   return { view, open, target, out: join(root, 'service') }
 }
+
+test(
+  'AT-SPI2 auto verifies independent Gucharmap settings and resets them on reconnect',
+  isolated(forms),
+  async (t) => {
+    const { view, open, target, out } = await preview(t, forms, 'gucharmap', 'settings')
+    assert.equal(view.identity.settingsEvidence, undefined)
+    const { approval, controls } = view.settingsProposal
+    assert.match(approval, /^[a-f0-9]{64}$/)
+    assert.notEqual(approval, view.identity.approval)
+    const bold = 'desktop_set_bold',
+      italic = 'desktop_set_italic',
+      size = 'desktop_set_font_size'
+    const labels = { [bold]: 'Bold', [italic]: 'Italic', [size]: 'Font Size' }
+    const names = Object.keys(labels).sort()
+    assert.deepEqual(controls.map((c) => c.tool).sort(), names)
+    for (const c of controls) {
+      assert.equal(c.title, labels[c.tool])
+      assert.equal(view.identity.candidates.find(({ name }) => name === c.name)?.title, c.title)
+      assert.equal(c.kind, c.tool === size ? 'integer' : 'boolean')
+      if (c.tool === size) assert.deepEqual([c.min, c.max], [5, 400])
+      assert.ok(c.samples.length > 0)
+    }
+    const initial = Object.fromEntries(controls.map((c) => [c.tool, c.initial]))
+    assert.ok(Number.isInteger(initial[size]) && initial[size] >= 5 && initial[size] <= 400)
+    for (const tool of [bold, italic]) assert.equal(typeof initial[tool], 'boolean')
+
+    const grant = { ...open, confirmEdit: true }
+    const trial = {
+      ...grant,
+      out,
+      confirmTrials: true,
+      discoverSettings: true,
+      approveSettings: approval,
+    }
+    for (const change of [
+      { approveSettings: undefined },
+      { confirmTrials: false },
+      { confirmEdit: false },
+      { approveSettings: view.identity.approval },
+      {
+        discoverSettings: false,
+        approveSettings: undefined,
+        discoverOperations: true,
+        approveOperations: approval,
+      },
+    ]) {
+      await assert.rejects(
+        createLive('desktop', target, { ...trial, ...change }),
+        /DESKTOP_(?:SETTINGS|OPERATIONS)_(?:SCOPE|APPROVAL)/,
+      )
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+    }
+    const service = await createLive('desktop', target, trial)
+    const published = ['desktop_read', ...names]
+    assert.deepEqual(service.actions.slice().sort(), published)
+    assert.deepEqual(service.identity.settingsProposal, view.settingsProposal)
+    const { repeats, trials } = service.identity.settingsEvidence
+    assert.equal(repeats, 2)
+    assert.deepEqual(trials.map((c) => c.tool).sort(), names)
+    for (const { tool, states, samples, initial: value } of trials) {
+      assert.equal(value, initial[tool])
+      assert.deepEqual(samples, controls.find((c) => c.tool === tool).samples)
+      assert.equal(states.length, samples.length + 2)
+      assert.equal(states[0], service.identity.initial)
+      assert.equal(states.at(-1), service.identity.initial)
+      assert.ok(states.every((s) => /^[a-f0-9]{64}$/.test(s)))
+      assert.ok(new Set(states).size > 1)
+    }
+
+    function values({ controls: current }) {
+      assert.deepEqual(current.map((c) => c.tool).sort(), names)
+      return Object.fromEntries(
+        current.map((c) => {
+          assert.equal(c.label, labels[c.tool])
+          assert.equal(c.kind, c.tool === size ? 'range' : 'check')
+          assert.equal(typeof c.value, c.tool === size ? 'string' : 'boolean')
+          return [c.tool, c.tool === size ? Number(c.value) : c.value]
+        }),
+      )
+    }
+    await assert.rejects(withLive(out, service.pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+    await withLive(out, service.pin, grant, async (client) => {
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((c) => c.name).sort(), published)
+      const read = async () => values(await call(client, 'desktop_read', {}))
+      const expected = { ...initial }
+      assert.deepEqual(await read(), initial)
+      for (const [tool, value] of [
+        [size, 34],
+        [bold, !initial[bold]],
+        [italic, !initial[italic]],
+        [bold, initial[bold]],
+        [size, 27],
+      ]) {
+        const result = await call(client, tool, { value })
+        assert.equal(result.applied, expected[tool] !== value)
+        expected[tool] = value
+        assert.deepEqual(values(result), expected)
+        const same = await call(client, tool, { value })
+        assert.equal(same.applied, false)
+        assert.notEqual(same.dispatched, true)
+        assert.deepEqual(values(same), expected)
+        assert.deepEqual(await read(), expected)
+      }
+      for (const value of [4, 401, 16.5, '34']) await assert.rejects(call(client, size, { value }))
+      await assert.rejects(call(client, italic, { value: 'true' }))
+      assert.deepEqual(await read(), expected)
+      assert.notDeepEqual(expected, initial)
+    })
+    await withLive(out, service.pin, grant, async (client) => {
+      assert.deepEqual(values(await call(client, 'desktop_read', {})), initial)
+    })
+  },
+)
 
 test(
   'AT-SPI2 auto identifies KCalc arithmetic without authorizing a key',

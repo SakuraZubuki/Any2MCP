@@ -25,6 +25,23 @@ def node(role, name="", *children, actions=(), hidden=False):
               get_state_set=lambda: NS(contains=flags.__contains__))
 
 
+class EntryTests(unittest.TestCase):
+    def test_title_placeholder_is_only_registration_metadata(self):
+        entry_spec = importlib.util.spec_from_file_location(
+            "entry", Path(bridge.__file__).with_name("Inspect.py"))
+        entry = importlib.util.module_from_spec(entry_spec)
+        entry_spec.loader.exec_module(entry)
+        def name(command):
+            return entry.desktop_entry("[Desktop Entry]\nType=Application\nName=Example\nExec=" +
+                                       command, "/usr/bin/demo")
+        for command in ("demo", "/usr/bin/demo %F", "demo --qwindowtitle %c"):
+            self.assertEqual(name(command), "Example")
+        for command in ("other --qwindowtitle %c", "demo --qwindowtitle literal",
+                        "demo --qwindowtitle %u", "demo --qwindowtitle %c --other",
+                        "demo --other %c", "demo --qwindowtitle %c\nTerminal=true"):
+            self.assertIsNone(name(command))
+
+
 class SessionTests(unittest.TestCase):
     def setUp(self):
         bridge.Atspi = Mock()
@@ -86,6 +103,50 @@ class SessionTests(unittest.TestCase):
         api.get_selection.return_value = NS(start_offset=1, end_offset=3)
         api.get_text.return_value = "x"
         self.assertIsNone(bridge.selection(None, text, 4))
+
+    def test_toggle_state_is_observed_but_never_a_press_argument(self):
+        toggle = node("TOGGLE_BUTTON", "Bold", actions=("click",))
+        button = node("PUSH_BUTTON", "Apply", actions=("click",))
+        button.flags.add(S.PRESSED)
+        frame = node("FRAME", "", toggle, button)
+        self.session.window = lambda: frame
+        snap = bridge.Snapshot(self.session)
+        before, plain = snap.view["controls"]
+        self.assertEqual(before["kind"], "press")
+        self.assertIs(before["value"], False)
+        self.assertNotIn("value", plain)
+        for target in [before, plain]:
+            with self.assertRaisesRegex(bridge.Failure, "INPUT"):
+                self.session.act(snap, {"target": target, "value": True})
+        for state in [S.CHECKED, S.PRESSED]:
+            toggle.flags.add(state)
+            self.assertIs(bridge.Snapshot(self.session).targets[0][0]["value"], True)
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+                self.session.act(snap, {"target": before})
+            toggle.flags.remove(state)
+        self.action.do_action.assert_not_called()
+        toggle.flags.update((S.INDETERMINATE, S.CHECKED))
+        snap = bridge.Snapshot(self.session)
+        ambiguous = snap.view["controls"][0]
+        self.assertNotIn("value", ambiguous)
+        self.assertEqual(ambiguous["kind"], "press")
+        self.session.act(snap, {"target": ambiguous})
+        self.action.do_action.assert_called_once_with(toggle, 0)
+
+    def test_strict_view_rechecks_untouched_controls_before_dispatch(self):
+        first = node("TOGGLE_BUTTON", "Bold", actions=("click",))
+        other = node("TOGGLE_BUTTON", "Italic", actions=("click",))
+        frame = node("FRAME", "", first, other)
+        self.session.window = lambda: frame
+        before = bridge.Snapshot(self.session)
+        target = before.view["controls"][0]
+        other.flags.add(S.CHECKED)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, {"target": target, "strictView": True})
+        self.action.do_action.assert_not_called()
+        other.flags.remove(S.CHECKED)
+        self.session.act(before, {"target": target, "strictView": True})
+        self.action.do_action.assert_called_once_with(first, 0)
 
     def test_hidden_or_ambiguous_menu_leaf_is_never_pressed(self):
         leaf = node("MENU_ITEM", "Édit", actions=("Press",), hidden=True)

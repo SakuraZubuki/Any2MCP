@@ -107,7 +107,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}},
       ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
-      ...(args.includes('--auto') ? preview : editing ? service : {})}))`,
+      ...(editing ? service : args.includes('--auto') || args.includes('--discover-settings') ? preview : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -2053,6 +2053,203 @@ test('connect desktop --auto refuses ambiguous documents and withdraws changed, 
   }
 })
 
+const settingsFlag = '--discover-settings'
+const settingsView = {
+  approval,
+  initial,
+  candidates: [
+    {
+      name: 'desktop_set_zoom',
+      title: 'Zoom',
+      control: { label: 'Zoom', kind: 'range', min: -2, max: 10 },
+    },
+    { name: 'desktop_set_lines', title: '行号', control: { label: '行号', kind: 'check' } },
+    {
+      name: 'desktop_press_grid',
+      title: 'View › Grid',
+      control: { label: 'Grid', groups: ['View'], kind: 'press', role: 'TOGGLE_BUTTON' },
+    },
+  ],
+}
+const [zoom, lines, grid] = suggestionItems(...settingsView.candidates)
+const settingsProposal = {
+  approval: '9'.repeat(64),
+  controls: [
+    { ...zoom, tool: zoom.name, kind: 'integer', min: -2, max: 10, initial: 4, samples: [-2, 10] },
+    { ...lines, tool: lines.name, kind: 'boolean', initial: false, samples: [true] },
+    { ...grid, tool: 'desktop_set_grid', kind: 'boolean', initial: true, samples: [false] },
+  ],
+}
+const settingsEvidence = {
+  repeats: 2,
+  trials: settingsProposal.controls.map(({ tool, initial: value, samples }, i) => ({
+    tool,
+    initial: value,
+    samples,
+    states: [initial, ...samples.map((_, j) => String(2 + i * 2 + j).repeat(64)), initial],
+  })),
+}
+const settingsActions = ['desktop_read', ...settingsProposal.controls.map((c) => c.tool)]
+const settingsService = {
+  actions: settingsActions,
+  identity: { ...settingsView, settingsProposal, settingsEvidence },
+}
+const settingsScope = [
+  settingsFlag,
+  '--approve-settings',
+  settingsProposal.approval,
+  '--confirm-edit',
+  '--confirm-trials',
+]
+
+test('connect desktop settings reviews values and restores each control via direct and --auto routes', async (t) => {
+  for (const flags of [[settingsFlag], automatic]) {
+    const preview =
+      flags === automatic
+        ? { discovery: { mode: 'settings', menus: [] }, settingsProposal }
+        : { settingsProposal }
+    const run = await desktopPreview(t, settingsView, { preview, service: settingsService })
+    assert.deepEqual((await run('\n', flags)).grants, [])
+    const denied = await run('OPEN\nPROBE\nTRIAL\n', flags)
+    assert.equal(denied.status, 0, denied.stderr)
+    assert.deepEqual(denied.grants, [flags])
+    assert.deepEqual(denied.agent, [])
+    const result = await run('OPEN\nTRIAL\n\n', flags)
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(result.published)
+    assert.deepEqual(result.grants, [flags, settingsScope])
+    const notice = result.stdout.split('输入 TRIAL')[0]
+    for (const { title, tool, initial, samples } of settingsProposal.controls) {
+      assert.ok(notice.includes(JSON.stringify(title)))
+      assert.ok(notice.includes(JSON.stringify(tool)))
+      assert.ok(notice.includes('当前值 ' + initial + ' 试验值 ' + JSON.stringify(samples)))
+    }
+    assert.match(notice, /改变设置.*恢复初始值.*两轮/)
+    assert.ok(result.stdout.includes('可用工具 ' + settingsActions.join(' · ')))
+    assert.doesNotMatch(result.stdout, /desktop_press_grid|live:\/\/session|控件编号|输入 PROBE/)
+  }
+})
+
+test('connect desktop settings stays read-only without a proposal and rejects incompatible scopes', async (t) => {
+  const run = await desktopPreview(t, {}, { preview: { settingsProposal: null } })
+  const read = await run('OPEN\nTRIAL\n目标\n', [...image, settingsFlag], '/usr/bin/Board')
+  assert.equal(read.status, 0, read.stderr)
+  assert.deepEqual(read.grants, [[...image, settingsFlag]])
+  assert.match(read.stdout, /只读服务[\s\S]*可用工具 desktop_read/)
+  assert.doesNotMatch(read.stdout, /输入 TRIAL|输入任务/)
+  assert.deepEqual(read.agent, [])
+  for (const extra of [
+    automatic,
+    [fields],
+    [discoverOps],
+    [effectFlag],
+    ['--menus'],
+    ['--menu', 'Edit'],
+    ['--model', 'local'],
+    suggestionFlags,
+    ['--discover-task', 'lesson.json'],
+    ['--learn-text'],
+    [],
+  ]) {
+    const bad = await run(
+      'OPEN\nTRIAL\n',
+      [settingsFlag, ...extra],
+      extra.length ? 'Board.app' : 'index.html',
+    )
+    assert.notEqual(bad.status, 0)
+    assert.deepEqual(bad.grants, [])
+    assert.doesNotMatch(bad.stdout, /输入 OPEN/)
+  }
+})
+
+test('connect desktop settings rejects wrong toggles, duplicate tools and invalid sample domains before TRIAL', async (t) => {
+  const [number, check, toggle] = settingsProposal.controls
+  const collision = {
+    ...grid,
+    name: 'desktop_press_lines',
+    control: settingsView.candidates[2].control,
+  }
+  const direct = (...controls) => ({ settingsProposal: { ...settingsProposal, controls } })
+  const other = (button) => ({
+    ...settingsView,
+    candidates: [...settingsView.candidates.slice(0, 2), button],
+  })
+  for (const [view, preview] of [
+    [settingsView, { settingsProposal: { ...settingsProposal, approval } }],
+    [settingsView, { settingsProposal, edit: true }],
+    [settingsView, { settingsProposal, operationProposal: keypad }],
+    [{ ...settingsView, menus: [] }, { settingsProposal }],
+    [other({ ...grid, control: { ...collision.control, role: 'PUSH_BUTTON' } }), direct(toggle)],
+    [other(collision), direct(check, { ...toggle, name: collision.name, tool: check.tool })],
+    [other(collision), direct({ ...toggle, name: collision.name, tool: check.tool })],
+    [settingsView, direct(check, check)],
+    [settingsView, direct()],
+    [settingsView, direct(...Array(9).fill(check))],
+    ...[
+      { title: 'Changed' },
+      { min: 0 },
+      { max: 11 },
+      { initial: 11 },
+      { kind: 'boolean' },
+      { tool: 'desktop_set_other' },
+      ...[[1], [1, 1], [1, 4], [1, -3], [1, 11], [1, 2.5], ['1', 2]].map((samples) => ({
+        samples,
+      })),
+    ].map((patch) => [settingsView, direct({ ...number, ...patch })]),
+    ...[{ min: 0 }, { samples: [false] }, { samples: [1] }, { initial: 0 }, { extra: true }].map(
+      (patch) => [settingsView, direct({ ...check, ...patch })],
+    ),
+  ]) {
+    const run = await desktopPreview(t, view, { preview })
+    const result = await run('OPEN\nTRIAL\n', [settingsFlag])
+    assert.notEqual(result.status, 0, JSON.stringify(preview))
+    assert.deepEqual(result.grants, [[settingsFlag]])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL|当前值 4/)
+  }
+})
+
+test('connect desktop settings withdraws unverified tools on trial, window or restoration drift', async (t) => {
+  const { trials } = settingsEvidence
+  const [first, next] = trials
+  const [start, a, b] = first.states
+  const changed = (patch) => ({
+    ...settingsService,
+    identity: { ...settingsService.identity, ...patch },
+  })
+  for (const service of [
+    { ...settingsService, actions: [...settingsActions, grid.name] },
+    { ...settingsService, actions: settingsActions.slice(0, -1) },
+    changed({ initial: a }),
+    changed({ trials: [] }),
+    changed({ settingsProposal: null }),
+    changed({ settingsEvidence: { ...settingsEvidence, repeats: 1 } }),
+    ...[
+      trials.slice(1),
+      trials.toReversed(),
+      ...[
+        { tool: next.tool },
+        { initial: 3 },
+        { samples: [1, 2] },
+        ...[
+          [start, a, b, a],
+          [a, b, a, start],
+          [start, a, a, start],
+          [start, a, start, start],
+          [start, b, start],
+          [start, a, 'bad', start],
+        ].map((states) => ({ states })),
+      ].map((patch) => trials.with(0, { ...first, ...patch })),
+    ].map((trials) => changed({ settingsEvidence: { repeats: 2, trials } })),
+  ]) {
+    const run = await desktopPreview(t, settingsView, { preview: { settingsProposal }, service })
+    const result = await run('OPEN\nTRIAL\n目标\n', [settingsFlag])
+    assert.deepEqual(result.grants, [[settingsFlag], settingsScope])
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+})
+
 test('connect desktop --auto rejects contradictory routes, menu roots and read-only grants before trials', async (t) => {
   const pad = { candidates: keys }
   for (const [identity, preview] of [
@@ -2065,6 +2262,8 @@ test('connect desktop --auto rejects contradictory routes, menu roots and read-o
     [pad, { ...autoPad, operationProposal: null }],
     [pad, { ...autoPad, fieldProposal }],
     [fieldIdentity, { ...autoFields, fieldProposal: null }],
+    [settingsView, { discovery: { mode: 'settings', menus: [] }, settingsProposal: null }],
+    [settingsView, { discovery: { mode: 'settings', menus: ['Edit'] }, settingsProposal }],
     [fieldIdentity, { ...autoFields, suggestions: discovered.proposal }],
     [
       { ...pad, menus: ['Edit'] },

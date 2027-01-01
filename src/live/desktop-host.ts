@@ -269,6 +269,7 @@ export const control = z
         Number(c.value) <= c.max
       )
     if (c.min !== undefined || c.max !== undefined) return false
+    if (c.role === 'TOGGLE_BUTTON') return c.value === undefined || typeof c.value === 'boolean'
     if (c.kind === 'check' || c.kind === 'radio') return typeof c.value === 'boolean'
     if (c.kind === 'text' || c.kind === 'multiline') return typeof c.value === 'string'
     return c.value === undefined && (c.kind !== 'menu' || c.groups !== undefined)
@@ -373,7 +374,11 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
       await rm(root, { recursive: true, force: true, maxRetries: 3 })
     }
     const close = () => (stopped ??= stop())
-    async function request(input?: { target?: DesktopControl; value?: unknown }) {
+    async function request(input?: {
+      target?: DesktopControl
+      value?: unknown
+      strictView?: true
+    }) {
       ensureDesktop(!pending && !invalid && !exited && !stopped, 'CLOSED')
       pending = true
       let timer: NodeJS.Timeout | undefined
@@ -433,8 +438,8 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         view,
         close,
         read: async () => (await request({})).view,
-        act: async (target: DesktopControl, value?: unknown) =>
-          (await request({ target, value })).view,
+        act: async (target: DesktopControl, value?: unknown, strictView?: true) =>
+          (await request({ target, value, strictView })).view,
       }
     } catch (e) {
       await close()

@@ -419,7 +419,7 @@ final class Session {
       guard CFEqual(previous.node, current.node), CFEqual(fresh.window, view.window),
         fresh.title == view.title
       else { throw Failure.control }
-      if kind == "menu" {
+      if kind == "menu" || msg["strictView"] != nil {
         guard (view.payload as NSDictionary).isEqual(to: fresh.payload) else {
           throw Failure.control
         }
