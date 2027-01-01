@@ -29,6 +29,12 @@ const command = new Command()
   .option('--learn-text', '配合 --menu 从空白编辑器和所选菜单命令学习文本变换')
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
   .option('--discover-effects', '选择一个字段和 1 至 5 个按钮或菜单命令，试验同一字段的可重复变化')
+  .option(
+    '--suggest <goal>',
+    '从同一应用的 1 至 4 个目标生成一份 MCP，每项目标指定一次',
+    collect,
+    [],
+  )
   .option('--suggest-effects <goal>', '让本机模型按目标建议字段和命令，经人工确认后再试验')
   .option('--suggest-form <goal>', '让本机模型建议表单输入、独立结果字段和可选按钮，确认后试验')
   .option('--endpoint <origin>', '本机模型地址 http://127.0.0.1:端口，用于获取建议及后续任务')
@@ -53,6 +59,7 @@ const {
   learnText,
   discoverText,
   discoverEffects,
+  suggest: goals,
   suggestEffects,
   suggestForm,
   endpoint,
@@ -65,12 +72,13 @@ const textFlag = learnText ? '--learn-text' : discoverText ? '--discover-text' :
 const taskFile = discoverTask ?? learnTask
 const taskFlag = discoverTask !== undefined ? '--discover-task' : '--learn-task'
 const task = taskFile !== undefined
+const batch = goals.length > 0
 const form = suggestForm !== undefined
-const suggestionGoal = suggestForm ?? suggestEffects
-const suggestionFlag = form ? '--suggest-form' : '--suggest-effects'
-const suggesting = suggestionGoal !== undefined
+const suggestionGoals = batch ? goals : [suggestForm ?? suggestEffects]
+const suggestionFlag = batch ? '--suggest' : form ? '--suggest-form' : '--suggest-effects'
+const suggesting = batch || form || suggestEffects !== undefined
 const effects = discoverEffects || suggestEffects !== undefined
-const discovery = discoverOperations || effects || form
+const discovery = discoverOperations || effects || form || batch
 const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
   typeof s === 'string' && s && s.trim() === s && s.length <= 120 && !/[\p{Cc}\p{Cf}]/u.test(s)
@@ -281,6 +289,24 @@ function matchesEffects(limit, { identity, actions, edit }) {
   )
 }
 
+function matchesBatch(suggestions, { identity, actions, edit }) {
+  const names = suggestions.plans.map((p) => p.name)
+  return (
+    edit === true &&
+    isDeepStrictEqual(suggestions, identity?.suggestions) &&
+    Array.isArray(actions) &&
+    isDeepStrictEqual([...actions].sort(), ['desktop_read', ...names].sort()) &&
+    Array.isArray(identity.batch) &&
+    identity.batch.length === names.length &&
+    identity.batch.every((proof, i) => {
+      const { kind, name } = suggestions.plans[i]
+      if (kind === 'form') return proof?.form?.name === name
+      const operations = kind === 'effect' ? proof?.effects?.operations : proof?.operations
+      return Array.isArray(operations) && operations.length === 1 && operations[0]?.name === name
+    })
+  )
+}
+
 function matchesForm({ inputs, output, button }, { identity, actions, edit }) {
   const result = identity?.form
   if (
@@ -331,12 +357,12 @@ function invalidSuggestion() {
   throw Error('模型建议与只读预览不符，已停止。请重新预览。')
 }
 function suggestedControl(item, candidates) {
-  const candidate = candidates.find((c) => c.name === item?.name)
+  const candidate = candidates.find((c) => c.name === (batch ? item : item?.name))
   if (!candidate) invalidSuggestion()
   const { name, title, control } = candidate
   const { groups = [], label } = control
   if (
-    !isDeepStrictEqual(item, { name, title }) ||
+    (!batch && !isDeepStrictEqual(item, { name, title })) ||
     !/^desktop_[a-z0-9_]{1,55}$/.test(name) ||
     name === 'desktop_read' ||
     !Array.isArray(groups) ||
@@ -392,19 +418,121 @@ function suggestedForm(proposal, candidates) {
   return { chosen, channel }
 }
 
-async function chooseControls(preview, linux) {
+const keypadOperators = new Map([
+  ['desktop_add', /^(?:\+|add|plus|加)$/i],
+  ['desktop_subtract', /^(?:−|-|subtract|minus|减)$/i],
+  ['desktop_multiply', /^(?:×|\*|multiply|乘以?)$/i],
+  ['desktop_divide', /^(?:÷|\/|divide|除以)$/i],
+])
+function reviewPlan(plan, candidates) {
+  const { kind, tools, name, result } = plan ?? {}
+  if (
+    !Array.isArray(tools) ||
+    tools.length > 12 ||
+    !tools.every((t) => typeof t === 'string') ||
+    !unique(tools) ||
+    typeof name !== 'string' ||
+    !isDeepStrictEqual(plan, { kind, tools, name, ...(kind === 'form' && { result }) })
+  )
+    invalidSuggestion()
+  const last = candidates.find((c) => c.name === tools.at(-1))?.control
+  if (kind === 'form' && /^desktop_form_[a-z0-9_]{1,50}$/.test(name)) {
+    const fields =
+      last?.kind === 'press'
+        ? { inputs: tools.slice(0, -1), button: tools.at(-1) }
+        : { inputs: tools }
+    return suggestedForm({ ...fields, output: result }, candidates)
+  }
+  if (kind === 'effect' && /^desktop_effect_[a-z0-9_]{1,48}$/.test(name)) {
+    const root = last?.kind === 'menu' ? last.groups?.[0] : null
+    if (root === null && tools.length !== 2) invalidSuggestion()
+    return { chosen: suggestedControls({ controls: tools, menu: root }, candidates), root }
+  }
+  if (kind !== 'keypad' || tools.length !== 12) invalidSuggestion()
+  const chosen = tools.map((t) => suggestedControl(t, candidates))
+  if (
+    !chosen.every(
+      ({ control: c }, i) =>
+        c.kind === 'press' &&
+        c.role === chosen[0].control.role &&
+        !c.groups?.length &&
+        (i < 10
+          ? c.label === String(i)
+          : i === 10
+            ? keypadOperators.get(name)?.test(c.label)
+            : /^(?:=|equals|result)$/i.test(c.label)),
+    )
+  )
+    invalidSuggestion()
+  return { chosen }
+}
+
+async function approveBatch({ suggestions, identity }, file) {
+  const { approval, menus, plans } = suggestions
+  if (
+    !digest(identity.approval) ||
+    !digest(approval) ||
+    approval === identity.approval ||
+    !isDeepStrictEqual(suggestions, { approval, menus, plans }) ||
+    !Array.isArray(plans) ||
+    plans.length !== goals.length ||
+    (!menus.length && identity.menus !== undefined)
+  )
+    invalidSuggestion()
+  const reviewed = plans.map((plan) => reviewPlan(plan, identity.candidates))
+  const used = [...new Set(reviewed.map((r) => r.root).filter(Boolean))]
+  if (
+    !isDeepStrictEqual(used, menus) ||
+    !unique(plans.map((p) => p.name)) ||
+    new Set(plans.flatMap((p) => p.tools)).size > 16
+  )
+    invalidSuggestion()
+  reviewed.forEach(({ chosen, channel, root }, i) => {
+    console.log('目标', i + 1, pretty(goals[i]), '拟生成', pretty(plans[i].name))
+    if (channel) showForm(chosen, channel)
+    else if (plans[i].kind === 'effect') showEffect(chosen, root)
+    else
+      console.log(
+        '可用数字键、运算键和等号',
+        pretty(chosen.map((c) => c.title)),
+        '按等号后读取显示结果。',
+      )
+  })
+  console.log(
+    '仅在全部操作都可反复执行且无外部影响时继续。将用合成输入逐项试验，结果可重复不能保证业务含义正确。',
+  )
+  if (!(await confirmTrials())) return { scope: [] }
+  return {
+    scope: [
+      '--apply-suggestions',
+      file,
+      '--approve-suggestions',
+      approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  }
+}
+
+async function chooseControls(preview, linux, file) {
   const { identity, taskProposal, operationProposal, effectProposal, formProposal } = preview
   const { approval, candidates, menus: roots } = identity
   if (suggesting) {
     if (preview.edit !== false || !isDeepStrictEqual(preview.actions, ['desktop_read']))
       throw Error('模型建议需要只读预览，已停止。')
-    if (form ? effectProposal !== undefined || roots !== undefined : formProposal !== undefined)
+    if (
+      (form && roots !== undefined) ||
+      [preview.suggestions, effectProposal, formProposal].filter((p) => p !== undefined).length !==
+        1
+    )
       invalidSuggestion()
-    if ((form ? formProposal : effectProposal) === null) {
+    const proposed = batch ? preview.suggestions : form ? formProposal : effectProposal
+    if (proposed === null) {
       console.log('未找到符合目标的控件，已保留只读服务。')
       return { scope: [] }
     }
     if (
+      !batch &&
       !form &&
       (!effectProposal ||
         !isDeepStrictEqual(effectProposal, {
@@ -415,7 +543,16 @@ async function chooseControls(preview, linux) {
     )
       throw Error('模型建议格式无效，已停止。')
   }
-  const requested = suggesting && effectProposal?.menu ? [effectProposal.menu] : menu
+  const requested = batch
+    ? preview.suggestions?.menus
+    : suggesting && effectProposal?.menu
+      ? [effectProposal.menu]
+      : menu
+  if (
+    batch &&
+    (!Array.isArray(requested) || !requested.every(suggestionLabel) || !unique(requested))
+  )
+    invalidSuggestion()
   if (
     (menus || requested.length) &&
     (!Array.isArray(roots) || !unique(roots) || requested.some((s) => !roots.includes(s)))
@@ -436,6 +573,7 @@ async function chooseControls(preview, linux) {
     if (!requested.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
       throw Error('菜单项目与授权路径不符。')
   }
+  if (batch) return approveBatch(preview, file)
   if (form) {
     const { chosen, channel } = suggestedForm(formProposal, candidates)
     return approveControls(approval, chosen, linux, { channel })
@@ -538,6 +676,28 @@ function showSuggestedControl(role, { title, name, control }) {
   )
 }
 
+function showForm(chosen, channel) {
+  chosen.forEach((item, i) =>
+    showSuggestedControl(item.control.kind === 'press' ? '最后按下' : '写入字段 ' + (i + 1), item),
+  )
+  showSuggestedControl('本项只读结果字段', channel)
+}
+
+function showEffect(chosen, root) {
+  if (root) console.log('读取菜单', pretty(root))
+  chosen.forEach((item, i) =>
+    showSuggestedControl(
+      i === 0 ? '字段' : i === chosen.length - 1 ? '目标命令' : '候选全选命令',
+      item,
+    ),
+  )
+  console.log('结果回读同一字段', pretty(chosen[0].title))
+}
+
+async function confirmTrials() {
+  return (await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) === 'TRIAL'
+}
+
 async function approveControls(approval, chosen, linux, { auto, suggestedMenu, channel }) {
   if (!digest(approval)) throw Error('缺少窗口预览摘要。只读预览已保留。')
   if (effects) {
@@ -580,25 +740,11 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu, c
           '每次试验和后续任务调用都使用新的应用进程。',
       )
     } else if (form) {
-      chosen.forEach((item, i) =>
-        showSuggestedControl(
-          item.control.kind === 'press' ? '最后按下' : '写入字段 ' + (i + 1),
-          item,
-        ),
-      )
-      showSuggestedControl('只读结果字段', channel)
+      showForm(chosen, channel)
       console.log('将按上述顺序反复试验合成输入，结果字段只读。请确认写入和按键均无外部影响。')
       console.log('试验只验证结果可重复，不能保证业务计算正确。')
     } else if (effects) {
-      if (suggesting) {
-        if (suggestedMenu) console.log('读取菜单', pretty(suggestedMenu))
-        chosen.forEach((item, i) =>
-          showSuggestedControl(
-            i === 0 ? '字段' : i === chosen.length - 1 ? '目标命令' : '候选全选命令',
-            item,
-          ),
-        )
-      }
+      if (suggesting) showEffect(chosen, suggestedMenu)
       console.log(
         '将反复填入合成样本，执行所选命令并回读同一字段。只选无外部影响、可反复执行的命令。',
       )
@@ -618,8 +764,7 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu, c
         '请仅在获准试用且无外部影响的应用中继续。所选动作',
         pretty(chosen.map((c) => c.title || c.control.label)),
       )
-    if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL')
-      return suggesting ? { scope: [] } : undefined
+    if (!(await confirmTrials())) return suggesting ? { scope: [] } : undefined
     scope.push('--confirm-trials')
     if (form) scope.push('--discover-form', channel.name)
     if (effects) scope.push('--discover-effects')
@@ -636,12 +781,15 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu, c
 async function run() {
   const input = command.args[0]
   if (suggesting || endpoint !== undefined || model !== undefined) {
-    if (form && suggestEffects !== undefined)
-      throw Error('--suggest-form 与 --suggest-effects 不能同时使用。')
-    if (![suggestionGoal, endpoint, model].every((s) => s?.trim()))
-      throw Error(
-        '--suggest-effects 或 --suggest-form 必须搭配 --endpoint 和 --model，且不能为空。',
-      )
+    if ([batch, form, suggestEffects !== undefined].filter(Boolean).length > 1)
+      throw Error('--suggest、--suggest-form 和 --suggest-effects 只能选择一种。')
+    if (
+      goals.length > 4 ||
+      !unique(goals.map((g) => g.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ')))
+    )
+      throw Error('--suggest 最多指定 4 项不同的目标。')
+    if (![...suggestionGoals, endpoint, model].every((s) => s?.trim()))
+      throw Error('请同时提供非空的目标、--endpoint 和 --model。')
     const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/?$/.exec(endpoint)
     if (!port || Number(port[1]) > 65535) throw Error('--endpoint 仅支持 http://127.0.0.1:端口。')
     if (menu.length || menus || discoverEffects || discoverOperations || task || textFlag)
@@ -712,11 +860,21 @@ async function run() {
     if (discoverEffects)
       console.log('无需示范文件。只读预览后请核对字段与命令，另行确认后才会反复试验。')
     if (suggesting) {
-      console.log('本机模型', pretty(model), pretty(endpoint), '目标', pretty(suggestionGoal))
+      console.log(
+        '本机模型',
+        pretty(model),
+        pretty(endpoint),
+        '目标',
+        pretty(batch ? goals : suggestionGoals[0]),
+      )
       if (form)
         console.log('只读预览会把目标、控件标签、类型和数值范围发送给本机模型，不读取菜单。')
       else {
-        console.log('只读预览将打开应用，读取可见菜单目录，选择至多一个菜单查看项目。')
+        console.log(
+          batch
+            ? '只读预览可能读取可见菜单目录，每项目标至多查看一个菜单。'
+            : '只读预览将打开应用，读取可见菜单目录，选择至多一个菜单查看项目。',
+        )
         console.log('目标、菜单名称和控件标签会发送给上述本机模型。')
       }
       console.log('请勿使用敏感数据，确认建议后才会试验。')
@@ -746,12 +904,20 @@ async function run() {
   if (discoverOperations) previewFlags.push('--discover-operations')
   if (discoverTask) previewFlags.push('--discover-task', discoverTask)
   if (suggesting)
-    previewFlags.push(suggestionFlag, suggestionGoal, '--endpoint', endpoint, '--model', model)
+    previewFlags.push(
+      ...suggestionGoals.flatMap((goal) => [suggestionFlag, goal]),
+      '--endpoint',
+      endpoint,
+      '--model',
+      model,
+    )
   const preview = create(dir, native ? mode : previewFlags)
   let report = preview
   if (!native) {
     console.log('预览报告', join(dir, 'report.json'))
-    const permission = desktop ? await chooseControls(preview, linux) : { scope: [] }
+    const permission = desktop
+      ? await chooseControls(preview, linux, join(dir, 'report.json'))
+      : { scope: [] }
     if (!permission) return
     const { scope, taskApproval, effectLimit } = permission
     if (!desktop) {
@@ -774,6 +940,7 @@ async function run() {
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
+        (batch && !matchesBatch(preview.suggestions, report)) ||
         (form && !matchesForm(preview.formProposal, report)) ||
         (effects && !matchesEffects(effectLimit, report)) ||
         (discoverOperations && !matchesOperations(preview.operationProposal, report))

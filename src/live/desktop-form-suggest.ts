@@ -25,6 +25,37 @@ function options(items: Candidate[], prefix: string) {
   }))
 }
 
+export function planningFields(inputs: Candidate[], outputs: Candidate[], buttons: Candidate[]) {
+  if (
+    !inputs.every(field) ||
+    !outputs.every(field) ||
+    !buttons.every((b) => b.control.kind === 'press') ||
+    !validCandidates(inputs) ||
+    !validCandidates(outputs, 'read') ||
+    !validCandidates(buttons)
+  )
+    return null
+
+  // A readable field can also be writable. Deduplicate the preview across
+  // pools only when it describes exactly the same control.
+  const all = new Map<string, Candidate>()
+  for (const item of [...inputs, ...outputs, ...buttons]) {
+    const prior = all.get(item.name)
+    if (prior && !same(item, prior)) return null
+    all.set(item.name, item)
+  }
+  if (!validCandidates([...all.values()], 'read')) return null
+
+  // Exclude labels associated with sensitive data or external actions
+  // before sending the remaining candidate labels to the local model.
+  const eligible = (c: Candidate) => suitableForTrial(c.title)
+  inputs = inputs.filter(eligible)
+  outputs = outputs.filter((c) => suitableForTrial(c.title, 'read'))
+  buttons = buttons.filter((c) => eligible(c) && !/\bmenu\b|菜单|選單/iu.test(c.control.label))
+  const canForm = inputs.some((i) => outputs.some((o) => o.name !== i.name))
+  return { inputs, outputs, buttons, canForm }
+}
+
 export function formPlanner(goal: string, endpoint: string | undefined, model: string | undefined) {
   const ask = plannerRequest(goal, endpoint, model, context)
   return async (
@@ -32,40 +63,11 @@ export function formPlanner(goal: string, endpoint: string | undefined, model: s
     outputs: Candidate[],
     buttons: Candidate[],
   ): Promise<Form | null> => {
-    if (
-      !inputs.length ||
-      !outputs.length ||
-      !inputs.every(field) ||
-      !outputs.every(field) ||
-      !buttons.every((b) => b.control.kind === 'press') ||
-      !validCandidates(inputs) ||
-      !validCandidates(outputs, 'read') ||
-      !validCandidates(buttons)
-    )
-      return null
-
-    // A readable field can also be writable. Deduplicate the preview across
-    // pools only when it describes exactly the same control.
-    const all = new Map<string, Candidate>()
-    for (const item of [...inputs, ...outputs, ...buttons]) {
-      const prior = all.get(item.name)
-      if (prior && !same(item, prior)) return null
-      all.set(item.name, item)
-    }
-    if (!validCandidates([...all.values()], 'read')) return null
-
-    // Exclude labels associated with sensitive data or external actions
-    // before sending the remaining candidate labels to the local model.
-    const eligible = (c: Candidate) => suitableForTrial(c.title)
-    inputs = inputs.filter(eligible)
-    outputs = outputs.filter((c) => suitableForTrial(c.title, 'read'))
-    buttons = buttons.filter((c) => eligible(c) && !/\bmenu\b|菜单|選單/iu.test(c.control.label))
-    if (
-      !inputs.length ||
-      !outputs.length ||
-      !inputs.some((i) => outputs.some((o) => o.name !== i.name))
-    )
-      return null
+    const pools = planningFields(inputs, outputs, buttons)
+    if (!pools?.canForm) return null
+    inputs = pools.inputs
+    outputs = pools.outputs
+    buttons = pools.buttons
     const data = {
       inputs: options(inputs, 'i'),
       outputs: options(outputs, 'o'),

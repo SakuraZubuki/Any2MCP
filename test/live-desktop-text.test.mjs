@@ -328,7 +328,15 @@ test('explicit handoff binds the original value and checked result outside the m
       t,
       [...views, result(observed), result(observed.toUpperCase())],
       [plan],
-      [first, second].map((name) => ({ name, annotations: { readOnlyHint: false } })),
+      [first, second].map((name) => ({
+        name,
+        annotations: { readOnlyHint: false },
+        inputSchema: {
+          type: 'object',
+          properties: { value: { type: 'string' } },
+          required: ['value'],
+        },
+      })),
     )
     const run = (read = observed) =>
       pipeEditors(
@@ -377,14 +385,17 @@ const multiply = {
 }
 const firstText = 'first_desktop_trim'
 const secondTask = 'second_desktop_stamp'
+const alternate = { first: 'first_desktop_alternate', second: 'second_desktop_alternate' }
 async function resultPipe(
   t,
   {
+    selection,
     plan = multiply,
     text = '338',
     schema = {},
     observed = {},
     sourceText,
+    extraSource,
     target,
     extraTarget,
     targetKind = 'result',
@@ -408,8 +419,10 @@ async function resultPipe(
     sourceText === undefined
       ? tool(multiply.first, ['left', 'right'], schema)
       : tool(firstText, ['value'])
+  const sources = [source]
+  if (extraSource) sources.push(tool(alternate.first, [], extraSource))
   const targets = target ? [tool(secondTask, [], target)] : [tool(multiply.second, ['value'])]
-  if (extraTarget) targets.push(tool('second_desktop_alternate', [], extraTarget))
+  if (extraTarget) targets.push(tool(alternate.second, [], extraTarget))
   const sim = await simulate(
     t,
     [
@@ -418,7 +431,7 @@ async function resultPipe(
         text: '',
         controls: [
           sourceText === undefined ? { kind: 'result', label: 'Display', value: '' } : field,
-          { kind: 'operation', label: source.name, tool: source.name },
+          ...sources.map(({ name }) => ({ kind: 'operation', label: name, tool: name })),
         ],
       },
       {
@@ -432,8 +445,8 @@ async function resultPipe(
       output.first,
       output.second,
     ],
-    [plan],
-    [source, ...targets],
+    selection === undefined ? [plan] : [selection, plan],
+    [...sources, ...targets],
   )
   const reads = []
   const run = () =>
@@ -635,7 +648,7 @@ test('invalid markers, unknown parameters and invalid unbound domains stop befor
   assert.equal(old.calls.length, 2)
 })
 
-test('the receiving task must offer a common required string shape and a result view', async (t) => {
+test('every offered task needs its own required string shape and a result view', async (t) => {
   for (const change of [
     { targetKind: 'multiline' },
     { target: { properties: {}, required: [] } },
@@ -647,13 +660,143 @@ test('the receiving task must offer a common required string shape and a result 
         required: [...stamp.required, 'x'],
       },
     },
-    { extraTarget: { properties: { label: { type: 'string' } }, required: ['label'] } },
+    { extraTarget: { properties: { label: { type: 'string' } }, required: [] } },
+    { extraSource: { properties: { code: { type: 'number' } }, required: ['code'] } },
+    { extraSource: { properties: { code: { type: 'string' } }, required: ['code', 'code'] } },
+    { extraSource: { properties: { prototype: { type: 'string' } }, required: ['prototype'] } },
   ]) {
     const sim = await resultPipe(t, { target: stamp, plan: stamped, ...change })
     await assert.rejects(sim.run(), /LIVE_PIPE_VIEW/)
     assert.equal(sim.requests.length, 0)
     assert.equal(sim.calls.length, 2)
   }
+})
+
+const mixed = {
+  target: stamp,
+  extraSource: { properties: { code: { type: 'string' } }, required: ['code'] },
+  extraTarget: { properties: { label: { type: 'string' } }, required: ['label'] },
+  selection: alternate,
+  plan: { ...alternate, input: { code: 'a29' }, secondInput: { label: '$result' } },
+}
+
+test('heterogeneous catalogs select both tools before asking for just their fields', async (t) => {
+  const text = '  北岸 \t🟩\nPrivate-338  '
+  const sim = await resultPipe(t, { ...mixed, text })
+  const session = await sim.run()
+  assert.equal(sim.requests.length, 2)
+  const [select, fill] = sim.requests.map((r) => r.response_format.json_schema.schema)
+  assert.deepEqual(select.required, ['first', 'second'])
+  assert.equal(select.additionalProperties, false)
+  assert.deepEqual(select.properties.first.enum, [multiply.first, alternate.first, 'stop'])
+  assert.deepEqual(select.properties.second.enum, [secondTask, alternate.second, 'stop'])
+  assert.deepEqual(fill.required, ['first', 'second', 'input', 'secondInput'])
+  assert.deepEqual(fill.properties.first.enum, [alternate.first])
+  assert.deepEqual(fill.properties.second.enum, [alternate.second])
+  assert.deepEqual(fill.properties.input.required, ['code'])
+  assert.deepEqual(fill.properties.secondInput.required, ['label'])
+  assert.doesNotMatch(
+    JSON.stringify(sim.requests[1]),
+    /first_desktop_multiply|second_desktop_stamp|scale/,
+  )
+  assert.doesNotMatch(JSON.stringify(sim.requests), /北岸|🟩|Private-338|Stamped/)
+  assert.deepEqual(sim.calls.slice(2), [
+    { tool: alternate.first, input: mixed.plan.input },
+    { tool: alternate.second, input: { label: text } },
+  ])
+  assert.deepEqual(sim.reads, [
+    ['first', 3],
+    ['second', 4],
+  ])
+  assert.deepEqual(session.binding.target, { field: 'label', argsSha256: hash('[]') })
+  assert.equal(session.binding.handoffSha256, hash(text))
+  assert.equal(session.answer, 'Stamped')
+})
+
+test('one heterogeneous side locks both names and retains the other side’s input contract', async (t) => {
+  const { first, second } = stamped
+  for (const extra of [{ extraTarget: mixed.extraTarget }, { extraSource: mixed.extraSource }]) {
+    const sim = await resultPipe(t, {
+      ...extra,
+      target: stamp,
+      selection: { first, second },
+      plan: stamped,
+    })
+    await sim.run()
+    assert.equal(sim.requests.length, 2)
+    const { properties } = sim.requests[1].response_format.json_schema.schema
+    assert.deepEqual(properties.first.enum, [first])
+    assert.deepEqual(properties.second.enum, [second])
+    assert.deepEqual(properties.input.required, ['left', 'right'])
+    assert.deepEqual(properties.secondInput.required, ['label', 'scale', 'text'])
+    assert.deepEqual(sim.calls.at(-1).input, { ...stamped.secondInput, text: '338' })
+  }
+  const asSource = await resultPipe(t, {
+    extraSource: mixed.extraSource,
+    selection: { first, second: multiply.second },
+  })
+  await asSource.run()
+  assert.deepEqual(asSource.requests[1].response_format.json_schema.schema.required, [
+    'first',
+    'second',
+    'input',
+  ])
+  assert.deepEqual(asSource.calls.at(-1).input, { value: '338' })
+  const asTarget = await resultPipe(t, {
+    ...mixed,
+    extraSource: undefined,
+    sourceText: '  Private-999 ',
+    text: 'Private-999',
+    selection: { first: firstText, second: alternate.second },
+    plan: { first: firstText, second: alternate.second, secondInput: mixed.plan.secondInput },
+  })
+  await asTarget.run()
+  assert.deepEqual(asTarget.requests[1].response_format.json_schema.schema.required, [
+    'first',
+    'second',
+    'secondInput',
+  ])
+  assert.doesNotMatch(JSON.stringify(asTarget.requests), /Private-999/)
+  assert.deepEqual(asTarget.calls.at(-1).input, { label: 'Private-999' })
+})
+
+test('name substitution, wrong bindings and unbound domain failures reject before either write', async (t) => {
+  const rejected = async (change, requests) => {
+    const sim = await resultPipe(t, { ...mixed, ...change })
+    await assert.rejects(sim.run(), /LIVE_PIPE_PLAN/)
+    assert.equal(sim.requests.length, requests)
+    assert.equal(sim.calls.length, 2)
+    assert.deepEqual(sim.reads, [])
+  }
+  for (const selection of [
+    { ...alternate, first: 'stop' },
+    { ...alternate, second: 'second_desktop_hidden' },
+    { first: alternate.second, second: alternate.first },
+    { ...alternate, input: mixed.plan.input },
+    { first: alternate.first },
+  ])
+    await rejected({ selection }, 1)
+  for (const change of [
+    { first: multiply.first, input: multiply.input },
+    { second: secondTask, secondInput: stamped.secondInput },
+    { second: 'stop' },
+    { input: multiply.input },
+    { secondInput: stamped.secondInput },
+    { input: { code: '$result' } },
+    { input: { code: '$result' }, secondInput: { label: 'a29' } },
+    { secondInput: { label: 'a29' } },
+    { secondInput: { label: '$result', text: '$result' } },
+    { input: { code: 29 } },
+    { unexpected: 'extra' },
+  ])
+    await rejected({ plan: { ...mixed.plan, ...change } }, 2)
+  await rejected(
+    {
+      selection: { first: stamped.first, second: stamped.second },
+      plan: { ...stamped, secondInput: { ...stamped.secondInput, scale: '03' } },
+    },
+    2,
+  )
 })
 
 test('an invalid or stale observed value stops after the first write and before the task', async (t) => {

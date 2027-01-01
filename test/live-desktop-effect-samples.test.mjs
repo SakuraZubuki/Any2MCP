@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectSamples } from '../dist/live/desktop-effect-samples.js'
+import { z } from 'zod'
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import { effectArgument, effectSamples } from '../dist/live/desktop-effect-samples.js'
 
 const field = (kind, value = '') => ({ kind, value, disabled: false })
 const range = (min, max, value) => ({ ...field('range', value), min, max })
@@ -91,4 +93,35 @@ test('refuse disabled, selected, occupied, non-integer or narrow controls', () =
     [0, Number.MAX_SAFE_INTEGER + 1],
   ])
     rejected(range(min, max, '2'))
+})
+
+test('the published integer domain rejects invalid downstream fields before any write', () => {
+  const limit = Number.MAX_SAFE_INTEGER
+  const validator = new AjvJsonSchemaValidator()
+  for (const [min, max] of [
+    [0, 255],
+    [5, 400],
+    [-42, 0],
+    [-910, -86],
+    [-5, 13],
+    [89, 101],
+    [-limit, limit],
+    [limit - 17, limit],
+    [-limit, -limit + 23],
+  ]) {
+    const field = effectArgument(range(min, max, String(min)))
+    const validate = validator.getValidator(
+      z.toJSONSchema(z.strictObject({ value: field }), { io: 'input' }),
+    )
+    for (const value of ['-0', '01', '1.0', '1e1', '+1', ' 5', '', '2\n'])
+      assert.equal(validate({ value }).valid, false)
+    const inputs = new Set([min - 1, min, min + 1, max - 1, max, max + 1, -limit, limit, 0])
+    for (let n = -920; n <= 415; n++) inputs.add(n)
+    for (const n of inputs)
+      assert.equal(
+        validate({ value: String(n) }).valid,
+        n >= min && n <= max,
+        JSON.stringify({ min, max, n }),
+      )
+  }
 })

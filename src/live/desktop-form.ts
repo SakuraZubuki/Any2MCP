@@ -1,9 +1,9 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
-import { effectSamples } from './desktop-effect-samples.js'
+import { effectArgument, effectSamples } from './desktop-effect-samples.js'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
-import { taskSession, type TaskBinding } from './desktop-task.js'
+import { sessionTask, taskSession, type TaskBinding } from './desktop-task.js'
 import type { Plan } from './desktop-trace.js'
 import { desktopSelection, hash, taskOutput, taskString } from './local.js'
 
@@ -37,23 +37,14 @@ function matches(c: DesktopControl, actual: string, requested: string) {
     : actual === requested
 }
 
-function argument(c: DesktopControl) {
-  if (c.kind === 'text') return taskString.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
-  if (c.kind === 'multiline') return taskString
-  return taskString
-    .max(17)
-    .regex(/^(?:0|-?[1-9][0-9]*)$/)
-    .refine((s) => Number.isSafeInteger(Number(s)) && Number(s) >= c.min! && Number(s) <= c.max!)
-    .describe('Integer string within ' + c.min + ' to ' + c.max)
-}
-
 // The write order and the distinct result field are fixed before any trial.
 // Other fields can legitimately move together, so compare complete views
 // across identical runs rather than requiring unrelated fields to stay still.
-export async function learnDesktopForm(
+export async function calibrateForm(
   b: TaskBinding,
   channel: string,
   expected?: Record<string, unknown>,
+  approvedName?: string,
 ) {
   const { start, actions, locate } = b
   check(
@@ -92,8 +83,9 @@ export async function learnDesktopForm(
   }
   if (button) plan.steps.push({ kind: 'fixed', tool: actions.at(-1)! })
   const base = 'desktop_form_' + channel.slice('desktop_set_'.length)
-  const name = base.length <= 63 ? base : base.slice(0, 50) + '_' + hash(base).slice(0, 12)
-  const inputSchema = Object.fromEntries(keys.map((k, i) => [k, argument(fields[i]!)]))
+  const name =
+    approvedName ?? (base.length <= 63 ? base : base.slice(0, 50) + '_' + hash(base).slice(0, 12))
+  const inputSchema = Object.fromEntries(keys.map((k, i) => [k, effectArgument(fields[i]!)]))
   const schema = z.strictObject(inputSchema)
   function prepare(raw: unknown) {
     const parsed = schema.safeParse(raw)
@@ -189,37 +181,40 @@ export async function learnDesktopForm(
   else check(stamp(await b.next()) === initial, 'TASK_RESET')
 
   let challenge = !!expected
-  return taskSession<Trial['input']>(
-    b,
-    [
-      {
-        label: name,
-        description:
-          'Fill ' +
-          keys.join(', ') +
-          (button ? ' and press the approved button' : '') +
-          '. Read ' +
-          channel +
-          ' as text. Repeats in two new instances to check consistency only.',
-        proof: form,
-        inputSchema,
-        prepare,
-        async execute(input) {
-          if (challenge) {
-            const held = trials.at(-1)!
-            check(same((await run(held.input)).proof, held), 'TASK_CHALLENGE')
-            challenge = false
-          }
-          const one = await run(input)
-          const known = trials.find((t) => same(t.input, input))
-          check(!known || same(one.proof, known), 'TASK_RESULT')
-          const two = await run(input)
-          check(same(one.proof, two.proof) && one.text === two.text, 'TASK_REPEAT')
-          return { text: two.text, final: two.final, verification: 'repeat' }
-        },
-      },
-    ],
-    { form },
-    !!expected,
-  )
+  const task = sessionTask<Trial['input']>({
+    label: name,
+    description:
+      'Fill ' +
+      keys.join(', ') +
+      (button ? ' and press the approved button' : '') +
+      '. Read ' +
+      channel +
+      ' as text. Repeats in two new instances to check consistency only.',
+    proof: form,
+    inputSchema,
+    prepare,
+    async execute(input) {
+      if (challenge) {
+        const held = trials.at(-1)!
+        check(same((await run(held.input)).proof, held), 'TASK_CHALLENGE')
+        challenge = false
+      }
+      const one = await run(input)
+      const known = trials.find((t) => same(t.input, input))
+      check(!known || same(one.proof, known), 'TASK_RESULT')
+      const two = await run(input)
+      check(same(one.proof, two.proof) && one.text === two.text, 'TASK_REPEAT')
+      return { text: two.text, final: two.final, verification: 'repeat' }
+    },
+  })
+  return { tasks: [task], identity: { form } }
+}
+
+export async function learnDesktopForm(
+  b: TaskBinding,
+  channel: string,
+  expected?: Record<string, unknown>,
+) {
+  const { tasks, identity } = await calibrateForm(b, channel, expected)
+  return taskSession(b, tasks, identity, !!expected)
 }

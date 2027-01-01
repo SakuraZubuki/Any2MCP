@@ -8,12 +8,15 @@ import { parseJson } from '../strict-json.js'
 import { inputSha256 } from './desktop-params.js'
 import { hash, regular, taskOutput, taskString } from './local.js'
 
+type ResultChange = { initial: string; selected: string; tools: string[] }
 export type DesktopExample = {
   pin: string
   withPin: string
   mode: 'task' | 'text'
   first: string
   second: string
+  firstChange?: ResultChange
+  secondChange?: ResultChange
   input: Record<string, string>
   target?: { field: string; args: Record<string, string> }
   handoff: string
@@ -105,7 +108,15 @@ function operation(
       tools.some((t) => prefix + t === tool),
   )
   const controls = final.controls.map((c) => (c.tool ? { ...c, tool: prefix + c.tool } : c))
-  check(same(before.controls, [{ ...controls[0], value: '' }, ...controls.slice(1)]))
+  const name = tool.slice(prefix.length)
+  const initial = before.controls[0].label
+  // A task session labels its blank result with the first operation's
+  // channel. Keep a transition provisional until both pinned apps are checked.
+  const change = initial !== main.label ? { initial, selected: main.label, tools } : undefined
+  if (change) check(task && tools.indexOf(name) > 0)
+  check(
+    same(before.controls, [{ ...controls[0], label: initial, value: '' }, ...controls.slice(1)]),
+  )
   const { applied, states, changed, verification, ...observed } = output
   check(same(observed, { ...final, controls }))
   if (task) {
@@ -119,7 +130,7 @@ function operation(
     // transform can be a fixed point. Keypads, in contrast, can repeat states.
     check(states[0] !== states[1] && (!changed || states[1] !== states.at(-1)))
   }
-  return tool.slice(prefix.length)
+  return { name, change }
 }
 
 export async function readDesktopExample(dir: string): Promise<DesktopExample> {
@@ -184,8 +195,10 @@ export async function readDesktopExample(dir: string): Promise<DesktopExample> {
       pin,
       withPin,
       mode,
-      first,
-      second,
+      first: first.name,
+      second: second.name,
+      ...(first.change && { firstChange: first.change }),
+      ...(second.change && { secondChange: second.change }),
       input,
       handoff,
       output,

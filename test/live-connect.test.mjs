@@ -61,7 +61,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
-    const { proposal, published = proposal, windowApproval = '${approval}', extra, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
+    const { proposal, published = proposal, windowApproval = '${approval}', extra, evidence, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
     const operationMode = args.includes('--discover-operations')
     const approved = operationMode && args.includes('--approve-operations')
     const operations = approved && proposal.kind !== 'editor'
@@ -75,6 +75,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     const effects = args.includes('--discover-effects')
       ? {operations:effectNames.map(name=>({name}))} : undefined
     const form = args.includes('--discover-form') ? published : undefined
+    const applying = args.includes('--apply-suggestions')
     const editing = args.includes('--confirm-edit')
     if (editing) fs.mkdirSync(args[4], { recursive: true })
     const auto = args.includes('--approve-task')
@@ -90,14 +91,17 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     if (operations) actions.push(...operations.map(o=>o.name))
     if (effects) actions.push(...effectNames)
     if (form) actions.push(form.name)
+    if (applying) actions.push(...proposal.plans.map(p=>p.name))
     if (editing && extra) actions.push(extra)
     console.log(JSON.stringify({pin:'${approval}', edit:editing, actions,
       ...(!editing && args.includes('--suggest-effects') ? {effectProposal:proposal,...preview} : {}),
       ...(!editing && args.includes('--suggest-form') ? {formProposal:proposal,...preview} : {}),
+      ...(!editing && args.includes('--suggest') ? {suggestions:proposal,...preview} : {}),
       taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
       operationProposal: !editing && operationMode ? proposal : undefined,
       identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
         operations, effects, form, operationProposal: approved ? published : undefined,
+        ...(applying ? {batch:evidence, suggestions:published} : {}),
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
   )
@@ -1334,6 +1338,221 @@ const keypad = {
   ...operationProposal('keypad', keys, '输入试算数字'),
   finish: keys.at(-1).name,
 }
+
+const batchFlags = (...goals) => [
+  ...goals.flatMap((goal) => ['--suggest', goal]),
+  ...suggestionFlags.slice(2),
+]
+const batchView = { ...editPreview, candidates: [...formCandidates, ...textCandidates.slice(1)] }
+const upper = {
+  kind: 'effect',
+  name: 'desktop_effect_menu_upper',
+  tools: editSuggestion.controls.map((c) => c.name),
+}
+const quote = {
+  kind: 'form',
+  name: 'desktop_form_result_from_size_note_next',
+  tools: [size.name, note.name, calculate.name],
+  result: total.name,
+}
+const add = {
+  kind: 'keypad',
+  name: 'desktop_add',
+  tools: keys.filter((c) => c.title !== 'minus').map((c) => c.name),
+}
+const batchPlans = { approval: 'd'.repeat(64), menus: ['Edit'], plans: [quote, upper] }
+const proofs = ({ plans }) =>
+  plans.map(({ kind, name }) =>
+    kind === 'form'
+      ? { form: { name } }
+      : kind === 'effect'
+        ? { effects: { operations: [{ name }] } }
+        : { operations: [{ name }] },
+  )
+
+test('connect desktop batch reviews every ordered plan and applies the report once without sending goals again', async (t) => {
+  const proposal = {
+    ...batchPlans,
+    plans: [
+      quote,
+      upper,
+      {
+        kind: 'effect',
+        name: 'desktop_effect_menu_lower',
+        tools: [editor.name, textCandidates[3].name],
+      },
+      { kind: 'effect', name: 'desktop_effect_press_next', tools: [size.name, calculate.name] },
+    ],
+  }
+  const run = await desktopPreview(t, batchView, { proposal, evidence: proofs(proposal) })
+  const flags = [...image, ...batchFlags('报价', '转大写', '转小写', '加大尺寸')]
+  const result = await run('OPEN\nTRIAL\n将 blue river 转大写\n', flags, '/usr/bin/Board')
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.published)
+  assert.deepEqual(result.grants, [
+    flags,
+    [
+      ...image,
+      '--apply-suggestions',
+      resolve(result.service, '../view/report.json'),
+      '--approve-suggestions',
+      proposal.approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  ])
+  assert.equal(result.stdout.match(/输入 TRIAL/g)?.length, 1)
+  const review = result.stdout.split('输入 TRIAL')[0]
+  assert.match(review, /每项目标至多查看一个菜单.*\n[\s\S]*输入 OPEN/)
+  assert.match(
+    review,
+    /目标 1 "报价"[\s\S]*"Size"[\s\S]*"Note"[\s\S]*"Next"[\s\S]*只读结果字段 "Total"/,
+  )
+  assert.match(
+    review,
+    /目标 2 "转大写"[\s\S]*"Editor"[\s\S]*Edit › Select All[\s\S]*Edit › Uppercase[\s\S]*同一字段 "Editor"[\s\S]*目标 3 "转小写"[\s\S]*目标 4 "加大尺寸"/,
+  )
+  assert.doesNotMatch(review, /initial-only|Indent|选择编号/)
+  assert.deepEqual(result.agent.slice(0, 6), ['live-agent', result.service, ...flags.slice(-4)])
+  assert.equal(result.agent[result.agent.indexOf('--goal') + 1], '将 blue river 转大写')
+})
+
+test('connect desktop batch allows shared keypad buttons and leaves absent or declined suggestions read-only', async (t) => {
+  const proposal = {
+    ...batchPlans,
+    menus: [],
+    plans: [add, { ...add, name: 'desktop_subtract', tools: add.tools.with(10, keys[11].name) }],
+  }
+  const flags = batchFlags('整数加法', '整数减法')
+  const run = await desktopPreview(
+    t,
+    { candidates: keys },
+    { proposal, evidence: proofs(proposal) },
+  )
+  const ok = await run('OPEN\nTRIAL\n\n', flags)
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.ok(ok.published)
+  assert.match(
+    ok.stdout,
+    /plus.*equals[\s\S]*minus.*equals[\s\S]*desktop_read · desktop_add · desktop_subtract/,
+  )
+  assert.deepEqual(ok.agent, [])
+  const single = { ...proposal, plans: [quote] }
+  const form = await desktopPreview(
+    t,
+    { candidates: formCandidates },
+    { proposal: single, evidence: proofs(single) },
+  )
+  const alone = await form('OPEN\nTRIAL\n\n', batchFlags('报价'))
+  assert.equal(alone.status, 0, alone.stderr)
+  assert.ok(alone.published)
+  const none = await desktopPreview(t, { candidates: keys }, { proposal: null })
+  for (const result of [
+    await none('OPEN\nTRIAL\n任务\n', flags),
+    await run('OPEN\nTEST\n任务\n', flags),
+  ]) {
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [flags])
+    assert.deepEqual(result.agent, [])
+    assert.doesNotMatch(result.stdout, /编号|输入任务/)
+  }
+})
+
+test('connect desktop batch rejects incomplete or conflicting requests before opening', async (t) => {
+  const run = await desktopPreview(t)
+  const one = batchFlags('目标')
+  for (const flags of [
+    one.slice(0, 2),
+    batchFlags('  '),
+    batchFlags('1', '2', '3', '4', '5'),
+    batchFlags('算 A', '算  ａ'),
+    ...[
+      ['--suggest-form', '目标'],
+      ['--suggest-effects', '目标'],
+      ['--menus'],
+      ['--menu', 'Edit'],
+      ['--learn-task', 'case.json'],
+      ['--discover-effects'],
+      ['--discover-operations'],
+    ].map((other) => [...one, ...other]),
+  ]) {
+    const invalid = await run('OPEN\nTRIAL\n', flags)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [])
+    assert.doesNotMatch(invalid.stdout, /输入 OPEN/)
+  }
+})
+
+test('connect desktop batch refuses malformed scopes, channels and key sequences before TRIAL', async (t) => {
+  const other = {
+    name: 'desktop_menu_zoom',
+    title: 'View › Zoom',
+    control: { kind: 'menu', groups: ['View'], label: 'Zoom' },
+  }
+  const zoom = {
+    kind: 'effect',
+    name: 'desktop_effect_menu_zoom',
+    tools: [editor.name, other.name],
+  }
+  const both = { ...batchView, candidates: [...batchView.candidates, other] }
+  for (const [view, change, count = 2] of [
+    [batchView, { approval: 'X'.repeat(64) }],
+    [batchView, { plans: [quote] }],
+    [batchView, { plans: [upper, upper] }],
+    [batchView, { plans: [{ ...quote, result: size.name }, upper] }],
+    [batchView, { plans: [{ ...quote, tools: [calculate.name, size.name] }, upper] }],
+    [batchView, { plans: [quote, { ...upper, tools: [editor.name, 'desktop_menu_missing'] }] }],
+    [batchView, { plans: [quote, { ...upper, result: total.name }] }],
+    [
+      batchView,
+      { plans: [quote, { ...upper, tools: [editor.name, calculate.name, upper.tools[2]] }] },
+    ],
+    [both, { menus: ['View', 'Edit'], plans: [upper, zoom] }],
+    [
+      both,
+      {
+        menus: ['Edit', 'View'],
+        plans: [upper, { ...zoom, tools: [editor.name, upper.tools[1], other.name] }],
+      },
+    ],
+    ...[add.tools.with(10, keys[11].name), add.tools.toReversed(), add.tools.slice(1)].map(
+      (tools) => [{ candidates: keys }, { menus: [], plans: [{ ...add, tools }] }, 1],
+    ),
+  ]) {
+    const run = await desktopPreview(t, view, { proposal: { ...batchPlans, ...change } })
+    const flags = batchFlags(...['一', '二'].slice(0, count))
+    const invalid = await run('OPEN\nTRIAL\n任务\n', flags)
+    assert.notEqual(invalid.status, 0)
+    assert.deepEqual(invalid.grants, [flags])
+    assert.doesNotMatch(invalid.stdout, /输入 TRIAL/)
+  }
+})
+
+test('connect desktop batch withdraws the whole service on report, proof, permission or action drift', async (t) => {
+  const evidence = proofs(batchPlans)
+  for (const change of [
+    { published: { ...batchPlans, approval: 'c'.repeat(64) } },
+    { published: { ...batchPlans, plans: [upper, quote] } },
+    { windowApproval: 'f'.repeat(64) },
+    { extra: 'desktop_press_next' },
+    { evidence: [] },
+    { evidence: evidence.toReversed() },
+    {
+      evidence: [
+        evidence[0],
+        { effects: { operations: [{ name: upper.name }, { name: upper.name }] } },
+      ],
+    },
+  ]) {
+    const run = await desktopPreview(t, batchView, { proposal: batchPlans, evidence, ...change })
+    const drift = await run('OPEN\nTRIAL\n任务\n', batchFlags('报价', '转大写'))
+    assert.notEqual(drift.status, 0)
+    assert.match(drift.stderr, /撤下/)
+    assert.equal(drift.published, false)
+    assert.deepEqual(drift.agent, [])
+  }
+})
+
 const autoScope = [
   discoverOps,
   '--approve-operations',

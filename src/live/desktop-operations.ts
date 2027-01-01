@@ -76,6 +76,19 @@ function keypad(candidates: Candidate[]): Group | undefined {
   return { kind: 'keypad', controls, finish: byKey.get('=')!.name }
 }
 
+// A goal can authorize one operator without granting all the other keys.
+export function keypadPlans(candidates: Candidate[]) {
+  const group = keypad(candidates)
+  if (!group) return []
+  const digits = group.controls.slice(0, 10).map((c) => c.name)
+  return binary.flatMap(([symbol, name, label]) => {
+    const op = group.controls.slice(10, -1).find((c) => operatorForLabel(c.title) === symbol)
+    return op
+      ? [{ name: 'desktop_' + name, label, tools: [...digits, op.name, group.finish!] }]
+      : []
+  })
+}
+
 function color(candidates: Candidate[]): Group | undefined {
   const controls: Group['controls'] = []
   for (const channel of channels) {

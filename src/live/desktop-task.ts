@@ -363,10 +363,10 @@ export async function learnDesktopTask(
   expected?: Record<string, unknown>,
 ) {
   const task = await calibrate(b, lesson, expected)
-  return taskSession(b, [task], { task: task.proof }, !!expected)
+  return taskSession(b, [sessionTask(task)], { task: task.proof }, !!expected)
 }
 
-export async function learnOperations(
+export async function calibrateOperations(
   b: TaskBinding,
   operations: Operation[],
   expected?: Record<string, unknown>,
@@ -382,7 +382,16 @@ export async function learnOperations(
     tasks.push(await calibrate(b, op.lesson, prior, op, probes))
   }
   probes?.clear()
-  return taskSession(b, tasks, { operations: tasks.map((t) => t.proof) }, !!expected)
+  return { tasks: tasks.map(sessionTask), identity: { operations: tasks.map((t) => t.proof) } }
+}
+
+export async function learnOperations(
+  b: TaskBinding,
+  operations: Operation[],
+  expected?: Record<string, unknown>,
+) {
+  const { tasks, identity } = await calibrateOperations(b, operations, expected)
+  return taskSession(b, tasks, identity, !!expected)
 }
 
 // All tools for a single window share the last verified result, export and
@@ -401,9 +410,22 @@ export type CheckedOperation<P> = {
   }>
 }
 
-export function taskSession<P>(
+// Validate before taking the session lock. Keep the prepared arguments in
+// the same closure as their executor, including in heterogeneous batches.
+export function sessionTask<P>({ prepare, execute, ...details }: CheckedOperation<P>) {
+  return {
+    ...details,
+    prepare(args: unknown) {
+      const prepared = prepare(args)
+      return () => execute(prepared)
+    },
+  }
+}
+type SessionTask = ReturnType<typeof sessionTask>
+
+export function taskSession(
   b: TaskBinding,
-  tasks: CheckedOperation<P>[],
+  tasks: SessionTask[],
   identity: Record<string, unknown>,
   reconnected: boolean,
 ): LiveApp {
@@ -440,16 +462,15 @@ export function taskSession<P>(
         : {}),
     }
   }
-  async function run(request?: { task: CheckedOperation<P>; prepared: P }) {
+  async function run(request?: { channel: string; execute: ReturnType<SessionTask['prepare']> }) {
     check(!busy && !closed, 'SESSION')
     busy = true
     try {
       if (!request) return result(await b.read())
       if (reconnected && !last) check(stamp(await b.read()) === initial, 'TASK_RESET')
       last = undefined
-      const { task, prepared } = request
-      const { text, final, verification } = await task.execute(prepared)
-      last = { text, state: stamp(final.view), channel: task.proof.channel }
+      const { text, final, verification } = await request.execute()
+      last = { text, state: stamp(final.view), channel: request.channel }
       return { ...result(final.view), applied: true, states: final.states, verification }
     } catch (e) {
       await close()
@@ -488,7 +509,8 @@ export function taskSession<P>(
         mutates: true,
         inputSchema: task.inputSchema,
         ...(task.direction && { direction: task.direction }),
-        run: async (args: Record<string, unknown>) => run({ task, prepared: task.prepare(args) }),
+        run: async (args: Record<string, unknown>) =>
+          run({ channel: task.proof.channel, execute: task.prepare(args) }),
       })),
     ],
   }

@@ -1,3 +1,12 @@
+import { goalPlanner } from './desktop-goals.js'
+import {
+  inventory,
+  suggestionFor,
+  approvedSuggestions,
+  verifySuggestions,
+} from './desktop-suggestions.js'
+import { learnDesktopBatch } from './desktop-batch.js'
+import type { WindowSuggestions } from './local.js'
 import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
 import { learnDesktopTask, learnOperations, type TaskBinding } from './desktop-task.js'
 import { learnDesktopEffects } from './desktop-effects.js'
@@ -270,6 +279,10 @@ type EffectProposal = { menu: string | null; controls: PreviewControl[] }
 type FormProposal = { inputs: PreviewControl[]; output: PreviewControl; button?: PreviewControl }
 const previewControl = ({ name, title }: Candidate): PreviewControl => ({ name, title })
 const isField = (c: Candidate) => ['text', 'multiline', 'range'].includes(c.control.kind)
+type SuggestionPreview =
+  | { effectProposal: EffectProposal | null }
+  | { formProposal: FormProposal | null }
+  | { suggestions: WindowSuggestions | null }
 type Request =
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
@@ -279,9 +292,8 @@ type Request =
         view: DesktopView,
         bundle: string,
         bridgeDigest: string,
-      ) => Promise<
-        { effectProposal: EffectProposal | null } | { formProposal: FormProposal | null }
-      >
+        approval: string,
+      ) => Promise<SuggestionPreview>
     }
 
 // Match the trial requirements locally. Field contents and enabled state
@@ -322,9 +334,13 @@ async function previewForm(source: DesktopSource, planner: ReturnType<typeof for
   })
 }
 
-async function previewEffects(source: DesktopSource, planner: ReturnType<typeof effectPlanner>) {
-  // Inspect headings without expanding them. Close the app before asking
-  // which branch to read in a fresh instance of the same verified source.
+async function previewWithMenus(
+  source: DesktopSource,
+  headings: (view: DesktopView) => Promise<string[]>,
+  suggest: (view: DesktopView, approval: string) => Promise<SuggestionPreview>,
+) {
+  // Read only the headings first. Close the app before asking which
+  // branches to inspect in a fresh instance of the same verified source.
   const bridge = await script(!!source.linux)
   const host = await startApp(source, bridge)
   let initial: DesktopView
@@ -334,35 +350,93 @@ async function previewEffects(source: DesktopSource, planner: ReturnType<typeof 
     await host.close()
   }
   const { menus = [], ...baseline } = initial
-  const menu = await planner.menu(menus, effectCandidates(initial))
-  check(menu == null || menus.includes(menu), 'EFFECT_SCOPE')
-  // With a button-only plan the approved follow-up must also omit menus.
+  const requested = await headings(initial)
+  check(
+    requested.every((menu) => menus.includes(menu)),
+    'EFFECT_SCOPE',
+  )
   const { menus: _, ...plain } = source
-  const scoped = menu == null ? plain : desktopSource.parse({ ...plain, menus: [menu] })
+  const scoped = requested.length ? desktopSource.parse({ ...plain, menus: requested }) : plain
   return openDesktop(scoped, undefined, undefined, {
-    async suggest({ menus: roots, controls, ...view }, bundle, bridgeDigest) {
+    async suggest(current, bundle, bridgeDigest, approval) {
+      const { menus: roots, controls, ...view } = current
       check(
         host.bundle === bundle &&
           hash(bridge) === bridgeDigest &&
-          (menu == null || same(menus, roots)) &&
+          (!requested.length || same(menus, roots)) &&
           same(baseline, { ...view, controls: controls.filter((c) => c.kind !== 'menu') }),
         'CHANGED',
       )
-      if (menu === undefined) return { effectProposal: null }
-      const chosen = await planner.controls(effectCandidates({ ...view, controls }))
-      return { effectProposal: chosen && { menu, controls: chosen.map(previewControl) } }
+      return suggest(current, approval)
     },
   })
 }
+
+async function previewEffects(source: DesktopSource, planner: ReturnType<typeof effectPlanner>) {
+  let menu: string | null | undefined
+  return previewWithMenus(
+    source,
+    async (view) => {
+      menu = await planner.menu(view.menus ?? [], effectCandidates(view))
+      return menu == null ? [] : [menu]
+    },
+    async (view) => {
+      if (menu === undefined) return { effectProposal: null }
+      const chosen = await planner.controls(effectCandidates(view))
+      return { effectProposal: chosen && { menu, controls: chosen.map(previewControl) } }
+    },
+  )
+}
+
+function windowInventory(view: DesktopView, candidates = inspect(view)) {
+  return inventory(candidates, effectCandidates(view, candidates))
+}
+
+function previewGoals(
+  source: DesktopSource,
+  planner: ReturnType<typeof goalPlanner>,
+  count: number,
+) {
+  let menus: string[] | null
+  return previewWithMenus(
+    source,
+    async (view) => {
+      const { inputs, outputs, buttons, keypad } = windowInventory(view)
+      menus = await planner.menus(
+        view.menus ?? [],
+        inputs,
+        outputs,
+        buttons,
+        keypad.length ? keypad.map(({ name, label }) => ({ name, label })) : undefined,
+      )
+      return menus ?? []
+    },
+    async (view, approval) => {
+      if (!menus) return { suggestions: null }
+      const candidates = inspect(view)
+      const pool = windowInventory(view, candidates)
+      const choices = await planner.plans(pool.inputs, pool.outputs, pool.buttons, pool.menuItems)
+      return {
+        suggestions:
+          choices?.length === count
+            ? suggestionFor(approval, candidates, pool, menus, choices)
+            : null,
+      }
+    },
+  )
+}
+
 export type DesktopPreview =
   | { taskProposal: TaskProposal | null }
   | { operationProposal: OperationProposal | null }
-  | { effectProposal: EffectProposal | null }
-  | { formProposal: FormProposal | null }
+  | SuggestionPreview
 
 export async function createDesktop(
   target: string,
   o: DesktopOptions & {
+    suggest?: string[]
+    applySuggestions?: string
+    approveSuggestions?: string
     suggestForm?: string
     suggestEffects?: string
     endpoint?: string
@@ -374,15 +448,23 @@ export async function createDesktop(
   },
 ) {
   const form = o.suggestForm !== undefined || o.discoverForm !== undefined
-  const scopeError = form ? 'FORM_SCOPE' : 'EFFECT_SCOPE'
+  const applying = o.applySuggestions !== undefined || o.approveSuggestions !== undefined
+  const goals = applying || o.suggest !== undefined
+  const scopeError = goals ? 'SUGGEST_SCOPE' : form ? 'FORM_SCOPE' : 'EFFECT_SCOPE'
   if (
+    goals ||
     o.suggestForm !== undefined ||
     o.suggestEffects !== undefined ||
     o.endpoint !== undefined ||
     o.model !== undefined
   ) {
     check(
-      (o.suggestEffects !== undefined) !== (o.suggestForm !== undefined) &&
+      [
+        o.suggestEffects !== undefined,
+        o.suggestForm !== undefined,
+        o.suggest !== undefined,
+        applying,
+      ].filter(Boolean).length === 1 &&
         o.discoverForm === undefined &&
         !o.menus &&
         !o.menu?.length &&
@@ -398,10 +480,33 @@ export async function createDesktop(
         o.approveVisible === undefined &&
         !o.allowTool?.length &&
         !o.allowControl?.length &&
-        !o.confirmEdit &&
-        !o.confirmTrials,
+        !!o.confirmEdit === applying &&
+        !!o.confirmTrials === applying,
       scopeError,
     )
+    if (applying) {
+      check(
+        o.model === undefined &&
+          o.endpoint === undefined &&
+          !o.readOnly &&
+          typeof o.applySuggestions === 'string' &&
+          !!o.applySuggestions.trim() &&
+          typeof o.approveSuggestions === 'string' &&
+          /^[a-f0-9]{64}$/.test(o.approveSuggestions),
+        'SUGGEST_SCOPE',
+      )
+      const approved = await approvedSuggestions(o.applySuggestions, o.approveSuggestions)
+      const app = await getDesktopSource(target, { ...o, confirmEdit: false, confirmTrials: false })
+      return openDesktop(desktopSource.parse({ ...app, ...approved }))
+    }
+    if (o.suggest !== undefined) {
+      const planner = goalPlanner(o.suggest, o.endpoint, o.model)
+      return previewGoals(
+        await getDesktopSource(target, { ...o, menus: true }),
+        planner,
+        o.suggest.length,
+      )
+    }
     if (o.suggestForm !== undefined) {
       const planner = formPlanner(o.suggestForm, o.endpoint, o.model)
       return previewForm(await getDesktopSource(target, o), planner)
@@ -500,7 +605,7 @@ export async function openDesktop(
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
     const suggestion =
       request && 'suggest' in request
-        ? await request.suggest(start, bundle, bridgeDigest)
+        ? await request.suggest(start, bundle, bridgeDigest, approval)
         : undefined
     const task =
       request && 'task' in request
@@ -533,6 +638,8 @@ export async function openDesktop(
         )
     }
     const chosen = choose(source, start, candidates)
+    if (source.suggestions)
+      verifySuggestions(source, candidates, windowInventory(start, candidates))
     if (source.formResult) {
       const result = candidates.find((c) => c.name === source.formResult)
       check(result && isField(result) && !chosen.includes(result), 'FORM_SCOPE')
@@ -543,7 +650,7 @@ export async function openDesktop(
     // scheduling margin before editing, preserving full-window comparisons.
     const waitForStatus =
       source.linux &&
-      (source.discoverEffects || source.formResult) &&
+      (source.discoverEffects || source.formResult || source.suggestions) &&
       start.lines.length > 0 &&
       chosen.some((c) => c.control.kind === 'multiline')
     const next = async () => {
@@ -564,11 +671,13 @@ export async function openDesktop(
       approval,
       candidates,
       ...(start.menus ? { menus: start.menus } : {}),
+      ...(source.suggestions ? { suggestions: source.suggestions } : {}),
       ...(source.taskApproval ? { taskProposal: proposal } : {}),
       ...(source.operationApproval ? { operationProposal: group } : {}),
     }
 
     if (
+      source.suggestions ||
       source.discoverEffects ||
       source.formResult ||
       source.learnText ||
@@ -594,22 +703,24 @@ export async function openDesktop(
             }),
           ]),
       }
-      const app = source.formResult
-        ? await learnDesktopForm(binding, source.formResult, expected)
-        : source.discoverEffects
-          ? await learnDesktopEffects(binding, expected)
-          : source.task
-            ? await learnDesktopTask(binding, source.task, expected)
-            : group && group.kind !== 'editor'
-              ? await learnOperations(binding, operationTests(group, chosen), expected)
-              : await learnDesktopText(
-                  {
-                    ...binding,
-                    discover: !!source.discoverText,
-                    retained: !!source.retainedFrom,
-                  },
-                  expected,
-                )
+      async function learn() {
+        if (source.suggestions)
+          return learnDesktopBatch(binding, source.suggestions.plans, candidates, expected)
+        if (source.formResult) return learnDesktopForm(binding, source.formResult, expected)
+        if (source.discoverEffects) return learnDesktopEffects(binding, expected)
+        if (source.task) return learnDesktopTask(binding, source.task, expected)
+        if (group && group.kind !== 'editor')
+          return learnOperations(binding, operationTests(group, chosen), expected)
+        return learnDesktopText(
+          {
+            ...binding,
+            discover: !!source.discoverText,
+            retained: !!source.retainedFrom,
+          },
+          expected,
+        )
+      }
+      const app = await learn()
       return { ...app, source, identity: { ...identity, ...app.identity } }
     }
     let trials: Trial[] = []

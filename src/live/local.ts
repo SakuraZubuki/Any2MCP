@@ -107,6 +107,34 @@ export type DesktopLesson = z.infer<typeof desktopLesson>
 export const taskExamples = desktopLesson.extend({ training: z.array(example).min(2).max(7) })
 const desktopTask = z.union([desktopLesson, taskExamples.extend({ discover: z.literal(true) })])
 export type DesktopTask = z.infer<typeof desktopTask>
+const windowPlan = z
+  .strictObject({
+    kind: z.enum(['form', 'effect', 'keypad']),
+    name: identifier,
+    tools: desktopSelection,
+    result: z
+      .string()
+      .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
+      .optional(),
+  })
+  .refine((p) =>
+    p.kind === 'form'
+      ? !!p.result && !p.tools.includes(p.result) && p.tools.length <= 4
+      : !p.result &&
+        (p.kind === 'effect' ? p.tools.length >= 2 && p.tools.length <= 3 : p.tools.length === 12),
+  )
+export type WindowPlan = z.infer<typeof windowPlan>
+export const windowSuggestions = z.strictObject({
+  approval: digest,
+  menus: desktopMenus,
+  plans: z
+    .array(windowPlan)
+    .min(1)
+    .max(4)
+    .refine((a) => new Set(a.map((p) => p.name)).size === a.length),
+})
+export type WindowSuggestions = z.infer<typeof windowSuggestions>
+
 export const desktopSource = z
   .strictObject({
     type: z.literal('desktop'),
@@ -126,11 +154,27 @@ export const desktopSource = z
     taskApproval: digest.optional(),
     operationApproval: digest.optional(),
     discoverEffects: z.literal(true).optional(),
+    suggestions: windowSuggestions.optional(),
     formResult: z
       .string()
       .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
       .optional(),
   })
+  .refine(
+    (s) =>
+      !s.suggestions ||
+      (s.trials &&
+        s.approval &&
+        s.selected &&
+        s.selected.length <= 16 &&
+        !s.controls.length &&
+        !s.formResult &&
+        !s.discoverEffects &&
+        !s.task &&
+        !s.operationApproval &&
+        !s.learnText &&
+        !s.discoverText),
+  )
   .refine(
     (s) =>
       !s.formResult ||

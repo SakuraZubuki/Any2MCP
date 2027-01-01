@@ -1,8 +1,13 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
-import { effectSamples } from './desktop-effect-samples.js'
-import { taskSession, type TaskBinding, type CheckedOperation } from './desktop-task.js'
+import { effectArgument, effectSamples } from './desktop-effect-samples.js'
+import {
+  sessionTask,
+  taskSession,
+  type TaskBinding,
+  type CheckedOperation,
+} from './desktop-task.js'
 import { desktopSelection, hash, taskString, taskOutput } from './local.js'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -18,14 +23,14 @@ type Trial = z.infer<typeof evidence>
 const stamp = (view: DesktopView) => hash(JSON.stringify(view))
 const caption = (c: DesktopControl) => [...(c.groups ?? []), c.label].join(' › ')
 
-function effectName(command: string) {
+export function effectName(command: string) {
   const name = 'desktop_effect_' + command.slice('desktop_'.length)
   return name.length <= 63 ? name : name.slice(0, 50) + '_' + hash(name).slice(0, 12)
 }
 
 // A command is named after its approved path, not a guessed business rule.
 // Its only output channel is the field the user allowed us to change.
-export async function learnDesktopEffects(b: TaskBinding, expected?: Record<string, unknown>) {
+export async function calibrateEffects(b: TaskBinding, expected?: Record<string, unknown>) {
   const { start, actions, locate } = b
   check(
     desktopSelection.safeParse(actions).success && actions.length >= 2 && actions.length <= 6,
@@ -46,27 +51,12 @@ export async function learnDesktopEffects(b: TaskBinding, expected?: Record<stri
   const channel = actions[field]!
   const initial = stamp(start)
   const numeric = source.kind === 'range'
-  let value = taskString
-  if (numeric)
-    value = value
-      .max(17)
-      .regex(/^(?:0|-?[1-9][0-9]*)$/)
-      .describe('Integer string within ' + source.min + ' to ' + source.max)
-  if (source.kind === 'text') value = value.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
-  const inputSchema = { value }
+  const inputSchema = { value: effectArgument(source) }
   const schema = z.strictObject(inputSchema)
   function prepare(args: unknown) {
     const parsed = schema.safeParse(args)
     check(parsed.success, 'TASK_INPUT')
-    const text = parsed.data.value
-    if (numeric)
-      check(
-        Number.isSafeInteger(Number(text)) &&
-          Number(text) >= source.min! &&
-          Number(text) <= source.max!,
-        'TASK_INPUT',
-      )
-    return text
+    return parsed.data.value
   }
 
   const otherFields = (view: DesktopView, main: DesktopControl) =>
@@ -267,5 +257,10 @@ export async function learnDesktopEffects(b: TaskBinding, expected?: Record<stri
   const effects = { trials, operations }
   if (expected) check(same(expected.effects, effects), 'EFFECT_PROOF')
   else check(stamp(await b.next()) === initial, 'TASK_RESET')
-  return taskSession(b, tasks, { effects }, !!expected)
+  return { tasks: tasks.map(sessionTask), identity: { effects } }
+}
+
+export async function learnDesktopEffects(b: TaskBinding, expected?: Record<string, unknown>) {
+  const { tasks, identity } = await calibrateEffects(b, expected)
+  return taskSession(b, tasks, identity, !!expected)
 }

@@ -1,6 +1,7 @@
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { isDeepStrictEqual as same } from 'node:util'
 import { call } from '../client.js'
+import { identifier } from '../primitives.js'
 import type { WorkflowPeer } from '../workflows/index.js'
 import { desktopState } from './agent.js'
 import { completion, record, type ObjectValue } from './agent-model.js'
@@ -54,49 +55,93 @@ export async function pipeEditors(
     if (!actions.length) throw Error('LIVE_PIPE_VIEW')
     return actions.map(({ name, description }) => ({ name, description }))
   }
-  const first = await choices('first')
-  const second = await choices('second')
-  const field = (actions: typeof first) => ({
-    type: 'string',
-    enum: [...actions.map((a) => a.name), 'stop'],
-  })
-  // A learned desktop task exposes a single required set of scalar
-  // inputs, even when several operations share the same keypad.
-  function taskShape(actions: typeof first) {
-    let inputShape
-    for (const action of actions) {
-      const schema = catalog.get(action.name)!.inputSchema
-      const fields = Object.entries(schema?.properties ?? {})
-      const keys = fields.map(([name]) => name).sort()
-      if (
-        schema?.type !== 'object' ||
-        !record(schema.properties) ||
-        !keys.length ||
-        keys.length > 3 ||
-        !fields.every(([, value]) => record(value) && value.type === 'string') ||
-        !Array.isArray(schema?.required) ||
-        !same(keys, [...schema.required].sort())
-      )
-        throw Error('LIVE_PIPE_VIEW')
-      const shape = {
-        type: 'object',
-        properties: Object.fromEntries(keys.map((k) => [k, { type: 'string' }])),
-        required: keys,
-        additionalProperties: false,
-      }
-      if (inputShape && !same(shape, inputShape)) throw Error('LIVE_PIPE_VIEW')
-      inputShape = shape
+  let first = await choices('first')
+  let second = await choices('second')
+
+  // Validate every offered operation, including alternatives the model
+  // may never choose. A text editor accepts only the client-bound value.
+  function shape(name: string) {
+    const schema = catalog.get(name)!.inputSchema
+    const fields = Object.entries(schema?.properties ?? {})
+    const keys = fields.map(([key]) => key).sort()
+    if (
+      schema?.type !== 'object' ||
+      !record(schema.properties) ||
+      !keys.length ||
+      keys.length > 3 ||
+      !fields.every(
+        ([key, value]) =>
+          identifier.safeParse(key).success && record(value) && value.type === 'string',
+      ) ||
+      !Array.isArray(schema.required) ||
+      !same(keys, [...schema.required].sort()) ||
+      (!task(name.startsWith('first_') ? 'first' : 'second') && !same(keys, ['value']))
+    )
+      throw Error('LIVE_PIPE_VIEW')
+    return {
+      type: 'object',
+      properties: Object.fromEntries(keys.map((k) => [k, { type: 'string' }])),
+      required: keys,
+      additionalProperties: false,
     }
-    return inputShape!
   }
-  const inputShape = options.pipeResult ? taskShape(first) : undefined
-  const secondShape = options.targetTask ? taskShape(second) : undefined
-  const properties = {
-    first: field(first),
-    second: field(second),
-    ...(inputShape ? { input: inputShape } : {}),
-    ...(secondShape ? { secondInput: secondShape } : {}),
+  const shapes = new Map([...first, ...second].map(({ name }) => [name, shape(name)]))
+  const inputOf = (action: (typeof first)[number]) => shapes.get(action.name)!
+  const split = [first, second].some((actions) =>
+    actions.some((action) => !same(inputOf(action), inputOf(actions[0]!))),
+  )
+
+  async function request(prompt: string, argumentsSchema?: ObjectValue) {
+    const selecting = argumentsSchema === undefined
+    const locked = split && !selecting
+    const field = (actions: typeof first) => ({
+      type: 'string',
+      enum: [...actions.map((a) => a.name), ...(locked ? [] : ['stop'])],
+    })
+    const properties = { first: field(first), second: field(second), ...argumentsSchema }
+    const describe = (actions: typeof first) =>
+      selecting ? actions.map((a) => ({ ...a, required: inputOf(a).required })) : actions
+    const reply = await completion(
+      options.port,
+      options.model,
+      [
+        {
+          role: 'system',
+          content: prompt + JSON.stringify({ first: describe(first), second: describe(second) }),
+        },
+        { role: 'user', content: options.goal },
+      ],
+      {
+        type: 'object',
+        properties,
+        required: Object.keys(properties),
+        additionalProperties: false,
+      },
+    )
+    if (
+      !record(reply) ||
+      !same(Object.keys(reply).sort(), Object.keys(properties).sort()) ||
+      typeof reply.first !== 'string' ||
+      typeof reply.second !== 'string' ||
+      !first.some((a) => a.name === reply.first) ||
+      !second.some((a) => a.name === reply.second)
+    )
+      throw Error('LIVE_PIPE_PLAN')
+    return reply as ObjectValue & { first: string; second: string }
   }
+
+  // A common shape still needs just one request. Otherwise select names
+  // before exposing a grammar for the selected pair's arguments.
+  if (split) {
+    const selected = await request(
+      'Choose exactly one tool per application in order. Identify the requested final output first. Tools with identical inputs may read different outputs. Match the second tool to that output, then select the first tool to supply one of its inputs verbatim. Return only first and second tool names, without arguments. Choose stop if unclear. Available tools: ',
+    )
+    first = first.filter((a) => a.name === selected.first)
+    second = second.filter((a) => a.name === selected.second)
+  }
+  const inputShape = options.pipeResult ? inputOf(first[0]!) : undefined
+  const secondShape = options.targetTask ? inputOf(second[0]!) : undefined
+  const fixed = split ? 'Keep the fixed first and second tool names.' : undefined
   const prompt = secondShape
     ? 'Choose one tool per application, in order. Return JSON with first, second, ' +
       (inputShape
@@ -106,36 +151,18 @@ export async function pipeEditors(
         : 'and secondInput. The client supplies the first editor text. ') +
       'Set secondInput to an object with these exact keys: ' +
       secondShape.required.join(', ') +
-      '. Use the literal string "$result" for exactly ONE field of secondInput. The client fills it with the first result. Do not calculate that result. Use strings from the goal for all other fields. Choose stop if unclear. Available tools: '
+      '. Use the literal string "$result" for exactly ONE field of secondInput. The client fills it with the first result. Do not calculate that result. Use strings from the goal for all other fields. ' +
+      (fixed ?? 'Choose stop if unclear.') +
+      ' Available tools: '
     : options.pipeResult
-      ? 'Choose exactly one task from the first application and the single requested text transformation from the second. Provide the first task arguments as strings in input. The client passes the entire observed result directly to the second operation. Do not calculate it or provide editor text. Choose stop if either choice is unclear. Return first, second and input as JSON. Available tools: '
+      ? 'Choose exactly one task from the first application and the single requested text transformation from the second. Provide the first task arguments as strings in input. The client passes the entire observed result directly to the second operation. Do not calculate it or provide editor text. ' +
+        (fixed ?? 'Choose stop if either choice is unclear.') +
+        ' Return first, second and input as JSON. Available tools: '
       : 'Select exactly one operation for each editor in order. The client supplies the original text and passes the entire first result to the second. Choose stop if either operation is missing or unclear. Return only the two tool names as JSON. Available tools: '
-  const plan = await completion(
-    options.port,
-    options.model,
-    [
-      {
-        role: 'system',
-        content: prompt + JSON.stringify({ first, second }),
-      },
-      { role: 'user', content: options.goal },
-    ],
-    {
-      type: 'object',
-      properties,
-      required: Object.keys(properties),
-      additionalProperties: false,
-    },
-  )
-  if (
-    !record(plan) ||
-    !same(Object.keys(plan).sort(), Object.keys(properties).sort()) ||
-    typeof plan.first !== 'string' ||
-    typeof plan.second !== 'string' ||
-    !first.some((a) => a.name === plan.first) ||
-    !second.some((a) => a.name === plan.second)
-  )
-    throw Error('LIVE_PIPE_PLAN')
+  const plan = await request(prompt, {
+    ...(inputShape ? { input: inputShape } : {}),
+    ...(secondShape ? { secondInput: secondShape } : {}),
+  })
 
   // During planning only the bound field may bypass its domain. Check all
   // other fields before either write, then recheck the complete bound input.
@@ -159,6 +186,7 @@ export async function pipeEditors(
   const args = options.pipeResult
     ? validateTask(plan.first, plan.input, 'LIVE_PIPE_PLAN')
     : { value: options.value }
+  if (options.pipeResult && Object.values(args).includes('$result')) throw Error('LIVE_PIPE_PLAN')
   let target: { field: string; argsSha256: string } | undefined
   let remaining: Record<string, string> = {}
   if (secondShape) {

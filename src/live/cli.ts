@@ -327,6 +327,19 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--suggest <goal>',
+          'read-only preview of up to four tasks in one desktop service (repeatable). Requires --endpoint and --model',
+          repeat,
+        )
+        .option(
+          '--apply-suggestions <report>',
+          'trial the reviewed tasks from the read-only preview report.json',
+        )
+        .option(
+          '--approve-suggestions <digest>',
+          'approve the exact preview with --apply-suggestions, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--suggest-form <goal>',
           'read-only preview of form inputs, an optional button and a separate result field. Requires --endpoint and --model',
         )
@@ -342,7 +355,7 @@ export function liveCommands(program: Command) {
           '--endpoint <origin>',
           'local llama-server origin for suggestions, http://127.0.0.1:PORT',
         )
-        .option('--model <name>', 'local model for --suggest-form or --suggest-effects')
+        .option('--model <name>', 'local model for --suggest, --suggest-form or --suggest-effects')
         .option(
           '--discover-effects',
           'test one approved empty text field or bounded integer control with 1 to 5 repeatable menu items or buttons. Requires --approve-visible, --allow-tool, --confirm-edit and --confirm-trials',

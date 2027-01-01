@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { isDeepStrictEqual as same } from 'node:util'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { call } from '../client.js'
 import { chainDesktop } from './desktop-chain.js'
@@ -51,6 +52,44 @@ function witness(e: DesktopExample, target: ChainSource['plan']['target']) {
     handoffSha256: hash(e.handoff),
     outputSha256: hash(e.output),
   }
+}
+
+const operation = z.object({ name: z.string(), channel: z.string().min(1).max(80) })
+const batchProof = {
+  form: z.strictObject({ form: operation }).transform((v) => v.form),
+  effect: z
+    .strictObject({ effects: z.object({ operations: z.tuple([operation]) }) })
+    .transform((v) => v.effects.operations[0]),
+  keypad: z.strictObject({ operations: z.tuple([operation]) }).transform((v) => v.operations[0]),
+}
+
+// Derive the only possible result-label change from the pinned operation
+// order and calibrated channels, never from agreement between two examples.
+function resultChange(m: Manifest, name: string) {
+  if (m.source.type !== 'desktop' || !m.source.suggestions) return
+  const { plans } = m.source.suggestions
+  const batch = m.identity.batch
+  const tools = plans.map((p) => p.name)
+  check(
+    Array.isArray(batch) &&
+      batch.length === plans.length &&
+      tools.includes(name) &&
+      same(
+        tools,
+        m.actions.filter((t) => t.mutates).map((t) => t.name),
+      ),
+    'COMPOSE_SOURCE',
+  )
+  const channels = plans.map((plan, i) => {
+    const item = batchProof[plan.kind].safeParse(batch[i])
+    check(item.success && item.data.name === plan.name, 'COMPOSE_SOURCE')
+    const channel = item.data.channel
+    if (plan.kind !== 'keypad') check(channel === (plan.result ?? plan.tools[0]), 'COMPOSE_SOURCE')
+    return channel
+  })
+  const initial = channels[0]!
+  const selected = channels[tools.indexOf(name)]!
+  return initial === selected ? undefined : { initial, selected, tools }
 }
 
 // The paths come from the user's explicit selection, never from a demonstration
@@ -159,6 +198,8 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
     validator.getValidator(schema as Parameters<typeof validator.getValidator>[0])
   const left = validate(apps.first.schema)
   const right = validate(apps.second.schema)
+  const firstChange = resultChange(apps.first.m, first)
+  const secondChange = resultChange(apps.second.m, second)
   for (const e of [demo, held]) {
     check(
       e.pin === o.pin &&
@@ -166,6 +207,8 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
         e.first === first &&
         e.second === second &&
         e.mode === mode &&
+        same(e.firstChange, firstChange) &&
+        same(e.secondChange, secondChange) &&
         left(e.input).valid &&
         right({ ...e.target?.args, [target?.field ?? 'value']: e.handoff }).valid,
       'COMPOSE_EXAMPLES',

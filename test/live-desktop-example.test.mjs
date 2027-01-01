@@ -4,8 +4,11 @@ import { link, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { VERSION } from '../dist/version.js'
+import { prepareComposition } from '../dist/live/desktop-compose.js'
 import { readDesktopExample } from '../dist/live/desktop-example.js'
 import { inputSha256 } from '../dist/live/desktop-params.js'
+import { manifest, seal } from '../dist/live/manifest.js'
 
 const hash = (s) => createHash('sha256').update(s).digest('hex')
 const failure = { message: 'DESKTOP_EXAMPLE' }
@@ -152,6 +155,16 @@ test('an applied text operation may leave already normalized text unchanged', as
   await assert.rejects(readDesktopExample(dir), failure)
 })
 
+test('a result label cannot move on a single task or a multiline editor', async (t) => {
+  const dir = await directory(t)
+  for (const side of ['first', 'second']) {
+    const s = sample()
+    s.initial[side + '_desktop_read'].controls[0].label = 'changed'
+    await save(dir, s)
+    await assert.rejects(readDesktopExample(dir), failure)
+  }
+})
+
 test('a task target keeps its unbound arguments separate from the first input and commits the exact destination', async (t) => {
   const dir = await directory(t)
   async function read(field, args, firstTask = true) {
@@ -277,4 +290,137 @@ test('read only the five bounded local files and verify both independent JSON an
   await rm(path)
   await link(backup, path)
   await assert.rejects(readDesktopExample(dir), failure)
+})
+
+// No app is opened during composition preview. The two manifests expose
+// the same operations in opposite orders so each side changes channels.
+test('both demonstrations must follow the result transitions of the two pinned batches', async (t) => {
+  const field = 'desktop_set_value'
+  const output = 'desktop_set_stamp'
+  const form = {
+    kind: 'form',
+    name: 'desktop_form_stamp_from_value',
+    tools: [field],
+    result: output,
+  }
+  const effect = {
+    kind: 'effect',
+    name: 'desktop_effect_press_mark',
+    tools: [field, 'desktop_press_mark'],
+  }
+  const channel = (p) => p.result ?? p.tools[0]
+  async function service(plans) {
+    const dir = await directory(t)
+    const suggestions = { plans, menus: [], approval: hash('batch') }
+    const batch = plans.map((p) => {
+      const op = { name: p.name, channel: channel(p) }
+      return p === form ? { form: op } : { effects: { operations: [op] } }
+    })
+    const m = manifest.parse({
+      version: 1,
+      engine: VERSION,
+      visible: false,
+      edit: true,
+      identity: { suggestions, batch },
+      source: {
+        type: 'desktop',
+        file: join(dir, 'Sample.app'),
+        digest: hash(dir),
+        controls: [],
+        approval: hash('preview'),
+        trials: true,
+        selected: effect.tools,
+        suggestions,
+      },
+      actions: ['desktop_read', ...plans.map((p) => p.name)].map((name, i) => ({
+        name,
+        description: name,
+        mutates: i > 0,
+        inputSchema: {
+          type: 'object',
+          properties: i ? { value: { type: 'string' } } : {},
+          required: i ? ['value'] : [],
+          additionalProperties: false,
+        },
+      })),
+    })
+    await writeFile(join(dir, 'live.json'), JSON.stringify(m))
+    return { dir, plans, pin: seal(m), m }
+  }
+  const left = await service([form, effect]),
+    right = await service([effect, form])
+  function recorded(side, { plans }, value, text) {
+    const [first, chosen] = plans
+    const row = capture(side, chosen.name.slice('desktop_'.length), { value }, text, 'result')
+    for (const v of [row.initial, row.step.output, row.final]) {
+      v.controls[0].label = channel(v === row.initial ? first : chosen)
+      v.controls.splice(1, 0, {
+        kind: 'operation',
+        label: first.name,
+        tool: (v === row.final ? '' : side + '_') + first.name,
+      })
+    }
+    return row
+  }
+  const opts = {
+    pin: left.pin,
+    with: right.dir,
+    withPin: right.pin,
+    demo: await directory(t),
+    check: await directory(t),
+  }
+  async function record(dir, value, mutate = () => {}) {
+    const a = recorded('first', left, value, value + '!')
+    const b = recorded('second', right, a.final.text, '[' + a.final.text + ']')
+    mutate(a, b)
+    await save(dir, {
+      version: 1,
+      pin: left.pin,
+      withPin: right.pin,
+      initial: { first_desktop_read: a.initial, second_desktop_read: b.initial },
+      steps: [a.step, b.step],
+      final: a.final,
+      other: b.final,
+      answer: b.final.text,
+      binding: {
+        inputSha256: hash(JSON.stringify(a.step.input)),
+        handoffSha256: hash(a.final.text),
+        target: { field: 'value', argsSha256: inputSha256({}) },
+      },
+    })
+  }
+  await record(opts.demo, '北')
+  await record(opts.check, '南')
+  const { preview } = await prepareComposition(left.dir, opts)
+  assert.equal(preview.plan.first, effect.name)
+  assert.equal(preview.plan.second, form.name)
+  for (const alter of [
+    (a) => (a.initial.controls[0].label = 'line:0'),
+    (_, b) =>
+      (b.final.controls[0].label = b.step.output.controls[0].label = 'desktop_set_unrelated'),
+    (a) => (a.initial.controls[0].label = a.final.controls[0].label),
+    (_, b) => (b.initial.controls[1].label = 'changed'),
+    (a) => (a.step.output.controls[0].label = 'changed'),
+    (_, b) => {
+      for (const v of [b.initial, b.step.output, b.final])
+        v.controls[1].tool = v.controls[1].tool.replace('mark', 'extra')
+    },
+  ]) {
+    await record(opts.check, '南', alter)
+    await assert.rejects(prepareComposition(left.dir, opts), /DESKTOP_(EXAMPLE|COMPOSE_EXAMPLES)/)
+  }
+  // Agreement between examples alone cannot authorize a transition.
+  const forge = (a) => {
+    a.initial.controls[0].label = 'line:0'
+  }
+  await record(opts.demo, '北', forge)
+  await record(opts.check, '南', forge)
+  await assert.rejects(prepareComposition(left.dir, opts), /DESKTOP_COMPOSE_EXAMPLES/)
+  // A newly pinned manifest must also have matching evidence in plan order.
+  left.m.identity.batch.reverse()
+  await writeFile(join(left.dir, 'live.json'), JSON.stringify(left.m))
+  opts.pin = left.pin = seal(left.m)
+  await record(opts.demo, '北')
+  await record(opts.check, '南')
+  await assert.rejects(prepareComposition(left.dir, opts), /DESKTOP_COMPOSE_SOURCE/)
 })

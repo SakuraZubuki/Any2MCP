@@ -18,6 +18,8 @@ node dist/cli.js analyze /System/Applications/TextEdit.app
 
 交互接入可以运行 `npm run connect -- /path/to/MyApp.app`。工具会先列出可试验的内置接口，你可以按编号选择，也可以切换到窗口接入。
 
+要让 AI 从同一软件学习多项操作，试试[按目标生成多个工具](docs/desktop/desktop-live.md#按目标生成多个工具)。例如给 Pluma 两个目标“全文转大写”和“全文转小写”，核对建议后生成一个服务，AI 可在同一连接中切换工具。
+
 已准备好[Linux 虚拟桌面](docs/desktop/desktop-live.md#linux-虚拟桌面)时，试试 `npm run connect -- /usr/bin/mate-calc --linux-image "$IMG" --discover-operations`。输入 `OPEN` 查看建议，核对按键后输入 `TRIAL`。程序用合成数据试算，成功后 AI 可以直接选用加、减、乘、整除工具。[适用范围与核验](docs/desktop/desktop-live.md#无需示范的操作发现)。
 
 若已安装可信的 LibreOffice，下面的命令会在临时目录试用 Writer 和 Calc 的导出接口。请换成实际安装路径。

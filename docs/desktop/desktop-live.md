@@ -24,6 +24,25 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 
 [手选控件](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
 
+## 按目标生成多个工具
+
+先准备上面的 `IMG` 和[本机模型](live-agent.md#1-启动本机模型)。每个 `--suggest` 描述一项任务，最多四项。无需指定菜单、字段名或学习方式。
+
+```sh
+npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
+  --suggest '把整篇文档的英文字母全部转为大写' \
+  --suggest '把整篇文档的英文字母全部转为小写' \
+  --endpoint http://127.0.0.1:18742 --model local-operator
+```
+
+1. 输入 `OPEN`。模型只收到目标、可用控件的标签、类型、数值范围、运算说明和菜单名。每个目标至多进一步查看一个菜单分支。预览不传字段值，未匹配整组目标时只开放 `desktop_read`。
+2. 两项都应先填入 `Document`、选择 `Edit › Select All`，再分别执行 `Change Case › All Upper Case` 和 `All Lower Case`。确认所有动作都可在临时窗口中反复执行后输入 `TRIAL`。若有不符，直接回车保留只读服务。
+3. 生成后可输入“把英文全文 Spring tide 改为全部大写”，让同一模型选工具，核对回读 `SPRING TIDE`。此时模型可见调用参数和界面结果。直接回车则仅生成配置。通过 `mcp.json` 连接后，工具运行和切换无需模型。`desktop_read` 和 `live://session/export/txt` 只返回最近一项已核验结果。
+
+同一入口可识别独立结果字段、原字段变化和计算器的两数运算。比如在 [Gcolor3](#从表单生成多参数工具) 分别要求 HSV、RGB 转颜色代码，两项可以共享输出、接受不同参数。这里的表单工具名还会标识输入字段，预览看 `suggestions.plans[].name`，生成后以 `actions` 为准。计算器每项只授权数字、一个运算符和等号。最多试用 16 个不同控件。任一项试验未通过，整组不发布。通过重复试验的动作仍须另行验证业务含义。
+
+直接使用 `live-desktop` 时，先以 `--suggest`、模型参数和 `--confirm-open` 生成只读预览。核对 `report.json` 中 `suggestions.plans` 的顺序和 `identity.candidates` 中的完整标题。保持应用和镜像不变，改用新输出目录与 `--apply-suggestions <预览目录/report.json> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials`。此步不再使用模型。`identity.batch` 按目标顺序保存试验依据。
+
 ## 无需示范的操作发现
 
 `--discover-operations` 从可见控件推荐试验范围，不需要填写示范、操作步骤或控件编号。输入 `OPEN` 后核对每个完整标题和理由。确认所有建议控件可安全反复试验，再输入 `TRIAL`。没有建议或直接回车时保留只读服务。非交互方式见[安装版命令](../installation.md#无示范生成一组操作)。
@@ -110,7 +129,7 @@ npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
 2. 核对 `Document`、`Edit › Select All`、`Edit › Change Case › Title Case`。全部符合预期且可反复试验时输入 `TRIAL`，程序按[字段变化规则](#试验未知命令对字段的影响)试验。直接回车或没有建议时保留只读服务。
 3. 生成后回车即可使用 `mcp.json`，服务运行无需模型。也可输入新任务，例如“把 raven creek 转换成标题大小写”，程序将界面数据、工具和结果交给同一模型，用 MCP 操作应用，检查实际回读是否为 `Raven Creek`。
 
-直接调用 `live-desktop` 时，三个推荐选项仅用于只读预览。`report.json` 中的 `effectProposal` 记录所选菜单、字段及命令，可能为空。核对后另用 `--discover-effects`，按建议保留 `--menu`（如有）、逐个 `--allow-tool`，并提供 `--approve-visible` 窗口摘要以及启动、试验和编辑授权。推荐可能选错菜单或方向，不能自动视作授权。
+直接调用 `live-desktop` 时，`--suggest-effects` 仅用于只读预览。`report.json` 中的 `effectProposal` 记录所选菜单、字段及命令，可能为空。核对后另用 `--discover-effects`，按建议保留 `--menu`（如有）、逐个 `--allow-tool`，并提供 `--approve-visible` 窗口摘要以及启动、试验和编辑授权。推荐可能选错菜单或方向，不能自动视作授权。
 
 ### 试验未知命令对字段的影响
 
@@ -153,7 +172,7 @@ Bay 3'
 
 第二步也可以是带参数的任务。例如把 `B` 换成 Gcolor3，指定“把 28 和 47 相加，结果作为红色分量，绿色取 92，蓝色取 203，转换成十六进制颜色”。用[两个镜像](../validation.md#桌面软件)时，录制、组合和手动启动服务都要加 `--linux-image "$IMG" --with-linux-image "$FORMS"`，顺序与应用一致。生成的 `mcp.json` 已包含这两项。
 
-模型一次选定两个操作和一个接收字段。客户端先校验其余参数，再将窗口、操作结果和导出文件一致的全文填入该字段。第二步输入不合规时停止。编辑器只接受 1 至 512 个 UTF-16 码元。交接原文不会发回模型，本地记录含明文。未指定模式时模型可以自由追加步骤。
+使用 `--suggest` 生成的服务作为第一步时用 `--pipe-result`。同一服务中若有多套参数，模型先选定两项工具，再按选中的参数填写，第二步用 `$result` 标记唯一接收字段。客户端先校验其余参数，再将窗口、操作结果和导出文件一致的全文填入该字段。第二步输入不合规时停止。编辑器只接受 1 至 512 个 UTF-16 码元。交接原文不会发回模型，本地记录含明文。未指定模式时模型可以自由追加步骤。
 
 ### 把两次传值合成一个工具
 
