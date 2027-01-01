@@ -87,33 +87,35 @@ export async function withDeadlines(action) {
   const flags = ['rc.urgency.age.coefficient=0', 'rc.urgency.due.coefficient=0']
   return withDatabase(flags, ({ recipe, all, flags: options }) => {
     const inputs = [
-      { title: 'Order paper', dueAt: '2030-05-06T07:08:00Z' },
-      { title: 'Close inventory', dueAt: '2030-12-31T23:59:59Z' },
-      { title: 'Open ledger', dueAt: '2031-01-01T00:00:00Z' },
-      { title: 'Check leap day sample', dueAt: '2032-02-29T12:34:56Z' },
-      { title: '核对三月样品', dueAt: '2032-03-01T00:00:01Z' },
+      { title: 'Order paper', tag: 'Desk', dueAt: '2030-05-06T07:08:00Z' },
+      { title: 'Close inventory', tag: 'Stock', dueAt: '2030-12-31T23:59:59Z' },
+      { title: 'Open ledger', tag: 'Books', dueAt: '2031-01-01T00:00:00Z' },
+      { title: 'Check leap day sample', tag: 'Review', dueAt: '2032-02-29T12:34:56Z' },
+      { title: '核对三月样品', tag: 'Samples', dueAt: '2032-03-01T00:00:01Z' },
     ]
-    const write = ({ title, dueAt }) => [
+    const write = ({ title, tag, dueAt }) => [
       ...options,
       'add',
+      'tags:' + tag,
       'due:' + dueAt.replace(/[-:]/g, ''),
       '--',
       title,
     ]
     const draft = recipe(
       inputs,
-      { title: 'text', dueAt: 'utc' },
+      { title: 'text', tag: 'id', dueAt: 'utc' },
       {
         id: 'add_due_task',
-        description: 'Add a task with a title and a UTC deadline.',
+        description: 'Add a task with a title, one tag and a UTC deadline.',
         argv: (_, sample) => write(sample),
       },
     )
+    draft.readback = { single: ['tags'], count: [...options, 'count'] }
     draft.timeWindow = { from: '2030-01-01T00:00:00Z', until: '2033-01-01T00:00:00Z' }
     draft.lookup = {
       name: 'find_due_task',
-      description: 'Find tasks by title and UTC deadline.',
-      fields: ['title', 'dueAt'],
+      description: 'Find tasks by title, tag and UTC deadline.',
+      fields: ['title', 'tag', 'dueAt'],
     }
 
     // Read the full native export independently of the generated adapter.
@@ -122,13 +124,14 @@ export async function withDeadlines(action) {
       const rows = await all()
       assert.deepEqual(rows.slice(0, previous.length), previous)
       previous = rows
-      return rows.map(({ uuid, description, due }) => {
+      return rows.map(({ uuid, description, due, tags }) => {
+        assert.equal(tags.length, 1)
         const parts = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(due)
         assert.ok(parts)
         const [, year, month, day, hour, minute, second] = parts
         const dueAt = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`
         assert.equal(new Date(dueAt).toISOString(), dueAt.slice(0, -1) + '.000Z')
-        return { recordId: uuid, fields: { title: description, dueAt } }
+        return { recordId: uuid, fields: { title: description, tag: tags[0], dueAt } }
       })
     }
     return action({ recipe: draft, inputs, list, write })
@@ -177,7 +180,7 @@ export async function withProjects(action) {
   })
 }
 
-// Verify the stored intervals without using the translator or its export command.
+// Verify the stored intervals without using the export command.
 export async function withIntervals(action) {
   const inputs = [
     ['planning', '01T09:10', '35'],
@@ -201,10 +204,16 @@ export async function withIntervals(action) {
   const recipe = {
     app: 'timew',
     revision: '1.7.1',
-    executable: '/opt/interval.mjs',
+    executable: '/usr/bin/timew',
     read: ['export', 'from', '20250401T000000Z', 'to', '20250501T000000Z', ':yes'],
     format: 'json',
     idField: 'start',
+    readback: {
+      keyInput: 'start',
+      single: ['tags'],
+      ordinal: { column: 'id', order: 'descending' },
+      count: ['get', 'dom.tracked.count', ':yes'],
+    },
     timeWindow: {
       from: '2025-04-01T00:00:00Z',
       until: '2025-05-01T00:00:00Z',
@@ -242,19 +251,19 @@ export async function withIntervals(action) {
         }
       })
   }
-  await action({ recipe, inputs, list, write })
-
-  // A tag array of length two must never be flattened to its first element.
-  const cwd = await mkdtemp('/tmp/timew-shape-')
-  const opts = {
-    cwd,
-    env: { HOME: cwd, TZ: 'UTC', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
-    timeout: 4000,
+  // Introduce a real two-tag interval after approval, outside the pending slot.
+  async function addTwoTags(state) {
+    const file = state + '/.local/share/timewarrior/data/2025-04.data'
+    const before = await readFile(file, 'utf8')
+    const extra = { ...inputs[0], start: '2025-04-26T09:10:00Z' }
+    await run(recipe.executable, [...write(extra), 'writing'], {
+      cwd: state,
+      env: { HOME: state, TZ: 'UTC', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+      timeout: 4000,
+    })
+    const after = before + 'inc 20250426T091000Z - 20250426T094500Z # planning writing\n'
+    assert.equal(await readFile(file, 'utf8'), after)
+    return async () => assert.equal(await readFile(file, 'utf8'), after)
   }
-  try {
-    await run('/usr/bin/timew', [...write(inputs[0]), 'writing'], opts)
-    await assert.rejects(run(recipe.executable, recipe.read, opts))
-  } finally {
-    await rm(cwd, { recursive: true, force: true })
-  }
+  await action({ recipe, inputs, list, write, addTwoTags })
 }

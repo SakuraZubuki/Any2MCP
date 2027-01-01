@@ -27,7 +27,7 @@ WORKDIR /tmp
 RUN node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "22")' && \
     /usr/bin/todoman --version && /usr/bin/khal --version && /usr/bin/khal new --help >/dev/null && /usr/bin/khal list --help | grep -F -- --json
 
-# Two reviewed local translators. Build with just this file and the two .mjs files.
+# Timewarrior uses its native CLI. Only Audacious requires the queue.mjs translator.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS desktop-tools
 RUN --mount=type=cache,id=any2mcp-desktop-tools,target=/var/cache/apt/archives,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
@@ -41,7 +41,7 @@ USER node
 WORKDIR /tmp
 
 FROM desktop-tools AS bridges
-COPY --chown=0:0 --chmod=0555 queue.mjs interval.mjs /opt/
+COPY --chown=0:0 --chmod=0555 queue.mjs /opt/
 
 FROM node22 AS collection
 RUN --mount=type=cache,id=any2mcp-book67,target=/var/cache/apt/archives,sharing=locked \

@@ -18,6 +18,7 @@ import {
   derive,
   idColumn,
   maxRows,
+  naturalKey,
   type Binary,
   type Mapping,
   type Learned,
@@ -31,7 +32,7 @@ type Snapshot = Map<string, Item>
 type Args = Record<string, string>
 
 export async function executable(
-  r: Pick<Recipe, 'executable'> & Partial<Pick<Recipe, 'read' | 'examples' | 'edit'>>,
+  r: Pick<Recipe, 'executable'> & Partial<Pick<Recipe, 'read' | 'examples' | 'edit' | 'readback'>>,
   configFile?: string,
 ): Promise<Binary> {
   const path = await realpath(r.executable)
@@ -44,6 +45,7 @@ export async function executable(
     check(
       r.read?.includes(config) &&
         r.examples?.every(({ argv }) => argv.includes(config)) &&
+        (!r.readback?.count || r.readback.count.includes(config)) &&
         (!r.edit || r.edit.examples.every(({ argv }) => argv.includes(config))) &&
         (await realpath(config)) === config &&
         !((await lstat(config)).mode & 0o022),
@@ -88,13 +90,36 @@ function parseRows(r: Recipe, bytes: Buffer) {
 export function collection(r: Recipe, bytes: Buffer): Snapshot {
   const rows: Item[] = parseRows(r, bytes)
   const snapshot: Snapshot = new Map()
+  const { single, ordinal, keyInput } = r.readback ?? {}
+  let previous = ''
   for (const row of rows) {
     const raw = row[idColumn(r)]
+    if (keyInput || ordinal) check(typeof raw === 'string', 'IDENTITY')
     const id = typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? String(raw) : raw
     check(
       typeof id === 'string' && observation.shape.id.safeParse(id).success && !snapshot.has(id),
       'IDENTITY',
     )
+    // These transformations are invertible. A scalar is never accepted in
+    // place of a singleton. An ordinal is reconstructed from every sorted key.
+    for (const column of single ?? []) {
+      const value = row[column]
+      check(
+        Array.isArray(value) &&
+          value.length === 1 &&
+          typeof value[0] === 'string' &&
+          value[0].length > 0,
+        'SINGLE',
+      )
+      row[column] = value[0]
+    }
+    if (ordinal) {
+      const expected =
+        ordinal.order === 'ascending' ? snapshot.size + 1 : rows.length - snapshot.size
+      check(id > previous && row[ordinal.column] === expected, 'ORDINAL')
+      previous = id
+      delete row[ordinal.column]
+    }
     snapshot.set(id, row)
   }
   return snapshot
@@ -221,6 +246,7 @@ function commands(root: string, r: Recipe, binary: Binary) {
   const queries = scope
     ? scope.reads.map((q) => q.argv)
     : [r.read.filter((t) => typeof t === 'string')]
+  const count = r.readback?.count
   async function scan() {
     const lists: Snapshot[] = []
     let bytes = 0
@@ -229,6 +255,15 @@ function commands(root: string, r: Recipe, binary: Binary) {
       bytes += data.length
       check(bytes <= 512 * 1024, 'LIMIT')
       lists.push(collection(r, data))
+    }
+    if (count) {
+      const total = await command(count)
+      check(bytes + total.length <= 512 * 1024, 'LIMIT')
+      const expected = String(lists[0]!.size)
+      check(
+        ['', '\n', '\r\n'].some((end) => total.equals(Buffer.from(expected + end))),
+        'COUNT',
+      )
     }
     return scope ? combineLists(r, scope, lists) : lists[0]!
   }
@@ -243,7 +278,7 @@ function commands(root: string, r: Recipe, binary: Binary) {
   }
   async function append(before: Snapshot, args: string[], values: Args) {
     check(before.size < maxRows, 'LIMIT')
-    check(!queries.some((q) => same(q, args)), 'COMMAND')
+    check(!queries.some((q) => same(q, args)) && !same(count, args), 'COMMAND')
     await command(args)
     const after = await read()
     return {
@@ -281,15 +316,25 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
   for (const example of recipe.examples) {
     const before = await read()
     const previous = trials.at(-1)
-    if (!previous && recipe.timeWindow?.rejectOverlap) check(!before.size, 'TIME_BASELINE')
+    if (!previous) {
+      if (recipe.timeWindow?.rejectOverlap) check(!before.size, 'TIME_BASELINE')
+      // A CLI may upsert. Reject a conflict anywhere in the batch before issuing any writes.
+      if (recipe.readback?.keyInput)
+        for (const { args } of recipe.examples)
+          check(!before.has(naturalKey(recipe, args)!), 'IDENTITY')
+    }
     check(!previous || previous.after === fingerprint(before, recipe), 'UNSTABLE')
     const { proof, id, item } = await append(before, example.argv, example.args)
+    if (recipe.readback?.keyInput) check(id === naturalKey(recipe, example.args), 'IDENTITY')
     ids.push(id)
     const values = witnesses(recipe.action.fields, recipe.timeWindow, example.args)
     const added: Witness['added'] = {}
     const seen = new Set<string>()
     for (const [key, value] of Object.entries(item)) {
-      if (key === idColumn(recipe) || (typeof value !== 'string' && typeof value !== 'number'))
+      if (
+        (key === idColumn(recipe) && !recipe.readback?.keyInput) ||
+        (typeof value !== 'string' && typeof value !== 'number')
+      )
         continue
       const fields = values.get(value)
       if (!fields) continue
@@ -364,6 +409,7 @@ export async function prepareAppend(root: string, learned: Learned, args: Args) 
   const matches = (row: Item) =>
     Object.entries(mapping.columns).every(([key, column]) => row[column] === values[key])
   const before = await read()
+  const key = naturalKey(recipe, values)
   const prior: string[] = []
   let conflict = false
   for (const [id, raw] of before) {
@@ -373,6 +419,7 @@ export async function prepareAppend(root: string, learned: Learned, args: Args) 
       'COLUMN',
     )
     if (matches(row)) prior.push(id)
+    else if (key === id) throw Error('APP_KIT_IDENTITY')
     else if (
       range &&
       recipe.timeWindow?.rejectOverlap &&
@@ -391,7 +438,4 @@ export async function prepareAppend(root: string, learned: Learned, args: Args) 
       return { status: 'verified', id }
     },
   }
-}
-export async function applyRecording(root: string, learned: Learned, args: Args) {
-  return (await prepareAppend(root, learned, args)).apply()
 }

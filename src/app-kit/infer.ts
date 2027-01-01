@@ -103,6 +103,7 @@ export function infer(
   examples: Sample[],
   idField: string,
   window?: Recipe['timeWindow'],
+  keyInput?: string,
 ): Mapping {
   const argv = inferArguments(fields, examples, window)
   check(safe(idField), 'FIELDS')
@@ -110,15 +111,17 @@ export function infer(
   const first = train[0]!
   const names = Object.keys(fields).sort()
   // Infer readback independently. An argv transformation is not evidence of a column format.
-  const keys = Object.keys(first.added).filter((key) => key !== idField)
+  const keys = Object.keys(first.added)
   const columns: Mapping['columns'] = {}
   const candidates = projections(fields, window, 'readback')
   const readAs: NonNullable<Mapping['readAs']> = {}
   for (const name of names) {
+    // Only the designated natural key may use the ID as evidence, and it must do so.
+    const eligible = keys.filter((key) => (name === keyInput ? key === idField : key !== idField))
     const matches = candidates
       .filter((p) => p.field === name)
       .flatMap((p) =>
-        keys
+        eligible
           .filter((key) =>
             train.every((s) => {
               const value = encode(p, s.args)

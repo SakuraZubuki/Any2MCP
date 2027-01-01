@@ -84,7 +84,7 @@ async function renameBooks(config, root, { lookup, edit }, records, renames) {
 }
 
 async function exercise(
-  { recipe, inputs, list, renames, baseline = [], pinFile, write },
+  { recipe, inputs, list, renames, baseline = [], pinFile, write, addTwoTags },
   name,
   aliases,
   locked,
@@ -117,6 +117,7 @@ async function exercise(
     const flags = ['--approve', preview.approval, '--confirm-trials']
     if (recipe.lookup) flags.push('--confirm-lookup')
     const recorded = await cli(...command, ...flags)
+    assert.deepEqual(recorded.evidence.readback, recipe.readback)
     const scope = preview.scope
     assert.equal(Boolean(scope), Boolean(locked))
     if (scope) {
@@ -148,6 +149,7 @@ async function exercise(
     const { config, reader } = await connect(recorded.author, 'author', async (call) => {
       const { catalog, recording } = await call('a2m_catalog')
       assert.equal(recording.trace, recorded.evidence.trace)
+      assert.deepEqual(recording.readback, recipe.readback)
       assert.equal(recording.scopeField, scope?.field)
       const inputs = catalog.actions[0].demos.map(({ args }) => project(args))
       const lesson = {
@@ -207,6 +209,7 @@ async function exercise(
         const grant = await cli('review', root, p.request)
         assert.deepEqual(grant.args, inputs[i + 3])
         assert.deepEqual(grant.read, recipe.read)
+        assert.deepEqual(grant.readback, recipe.readback)
         assert.deepEqual(grant.scope, scope)
         assert.equal(grant.action, recipe.action.id)
         if (recipe.timeWindow) {
@@ -351,6 +354,20 @@ async function exercise(
       })
       await checkRows()
     }
+    if (addTwoTags) {
+      await connect(config, 'app', async (call) => {
+        const pending = {
+          ...project({ ...inputs[0], start: '2025-04-25T09:10:00Z' }),
+          requestId: 'appkit-drift-001',
+        }
+        const preview = await call(name, pending)
+        await cli('review', root, preview.request, '--confirm-write')
+        const unchanged = await addTwoTags(join(root, 'state'))
+        await assert.rejects(call(recipe.lookup.name), /APP_KIT_SINGLE/)
+        await assert.rejects(call(name, pending), /APP_KIT_SINGLE/)
+        await unchanged()
+      })
+    }
     const edits = recipe.edit && (await renameBooks(config, root, recipe, records, renames))
     console.log(
       JSON.stringify({
@@ -452,7 +469,9 @@ if (process.argv[2] === 'calendar-studio') {
     'todoman',
   )
 } else if (process.argv[2] === 'deadlines') {
-  await withDeadlines((opts) => exercise(opts, 'add_deadline', { title: 'task', dueAt: 'due' }))
+  await withDeadlines((opts) =>
+    exercise(opts, 'add_deadline', { title: 'task', tag: 'label', dueAt: 'due' }),
+  )
 } else if (process.argv[2] === 'studio') {
   await withPlaylists(studio)
 } else if (process.argv[2] === 'playlists') {

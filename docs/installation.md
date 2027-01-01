@@ -46,6 +46,27 @@ CLI=./node_modules/.bin/any2mcp
 
 新增示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
 
+**核对原生 JSON**　如果程序返回单个 JSON 数组，记录 ID 取自业务字段，或程序会给旧记录重新编号，可在 `idField` 旁声明 `readback`。下例直接读取 Timewarrior 的导出。示范中的 `start` 是 UTC 输入，实际 ID 取自紧凑时间戳列 `start`。
+
+```json
+{
+  "idField": "start",
+  "readback": {
+    "keyInput": "start",
+    "single": ["tags"],
+    "ordinal": { "column": "id", "order": "descending" },
+    "count": ["get", "dom.tracked.count", ":yes"]
+  }
+}
+```
+
+四项可按需选用，限 `format: "json"`，不能同时分组查询或修改已有记录。
+
+- `keyInput` 允许一个 `id` 或带时间窗的 `utc` 参数绑定唯一字符串 ID。时间键须为 `YYYYMMDDTHHmmssZ`。启用查询时须在 `lookup.fields` 中列出该参数。试写前核对整批键与已有记录没有冲突，示范和留样都须吻合。
+- `single` 指明每条记录都只有一个非空字符串的数组列。空数组、多值或改为标量都会停止执行。
+- `ordinal` 仅适用于按字符串 ID 严格升序返回的数组。逐行核对整数序号为 1 到 N（`ascending`）或 N 到 1（`descending`），再比较其余字段。不能忽略任意变化列。
+- `count` 会用同一程序执行额外的固定查询，须只输出行数。请单独核对命令只读、统计范围与列表一致，使用 `--pin-file` 时此命令也要包含该路径。两次读取都要通过，数量相等仍不能排除查询漏项。
+
 **时间参数**　对 JSON 记录，可声明 `"timeWindow":{"from":"2030-05-01T00:00:00Z","until":"2030-06-01T00:00:00Z","rejectOverlap":true}`。声明一个 `utc` 字段，按整秒给出 UTC 开始时间。可加一个 `minutes` 字段，用十进制字符串表示 1 至 1440 分钟。示范可用时长或算出的结束时间。参数和回读分别学习 ISO UTC、`YYYYMMDDTHHmmssZ` 或 UTC 的 `YYYY-MM-DD HH:mm[:ss]`。JSON 回读还可用 Unix 秒或毫秒的整数值，须精确到整秒。单位由多组示范唯一确定，保留样本独立验证。数字字符串不作时间戳处理。只支持整分的程序会拒绝非零秒。
 
 你要核对只读查询覆盖整个时间窗，包括跨边界的日程。开始时间含下界、不含上界，结束不得晚于上界。可选的 `rejectOverlap` 要求时长和空的训练集合，在所有获准列表内检查重叠，允许首尾相接。审批后执行前再读一次。查询漏项和最后一次检查后来自其他进程的并发写入仍可能导致冲突。

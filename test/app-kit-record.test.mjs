@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -10,7 +10,14 @@ import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { call } from '../dist/client.js'
-import { addition, collection } from '../dist/app-kit/collection.js'
+import {
+  addition,
+  collection,
+  capture,
+  executable as inspect,
+  prepareAppend,
+} from '../dist/app-kit/collection.js'
+import { validateRecipe, derive } from '../dist/app-kit/recording.js'
 
 test('a line-based queue retains the relative order of existing entries', () => {
   const lines = (value) => collection({ format: 'lines' }, Buffer.from(value))
@@ -19,6 +26,125 @@ test('a line-based queue retains the relative order of existing entries', () => 
   assert.throws(() => addition(before, lines('b\na\nc\n'), true), /APP_KIT_DELTA/)
   assert.throws(() => lines('a\na\n'), /APP_KIT_IDENTITY/)
 })
+
+test('a reviewed ordinal is checked in full, not ignored as volatile metadata', () => {
+  const rules = { single: ['labels'], ordinal: { column: 'position', order: 'descending' } }
+  const parse = (rows, readback = rules) =>
+    collection({ format: 'json', idField: 'code', readback }, Buffer.from(JSON.stringify(rows)))
+  const row = (code, position) => ({ code, position, labels: [code], metadata: { status: 'new' } })
+  const a = row('A', 2),
+    c = row('C', 1)
+  const before = parse([a, c])
+  const next = [row('A', 3), row('B', 2), c]
+  assert.equal(addition(before, parse(next)).item.labels, 'B')
+  assert.throws(() => addition(parse([a, c], {}), parse(next, {})), /DELTA/)
+  assert.throws(
+    () =>
+      addition(before, parse([{ ...next[0], metadata: { status: 'changed' } }, ...next.slice(1)])),
+    /DELTA/,
+  )
+  const ascending = { ordinal: { ...rules.ordinal, order: 'ascending' } }
+  assert.equal(parse([row('A', 1), row('B', 2)], ascending).size, 2)
+  for (const wrong of [
+    [a, a],
+    [c, a],
+    [a, row('B', 3)],
+    [row('C', 2), row('A', 1)],
+    [a, { ...c, position: '1' }],
+    [a, { ...c, position: null }],
+    [row(1, 1)],
+  ])
+    assert.throws(() => parse(wrong), /IDENTITY|ORDINAL/)
+  for (const labels of [undefined, [], [''], ['A', 'B'], 'A', [false], [['A']]])
+    assert.throws(() => parse([{ ...a, labels }, c]), /SINGLE/)
+})
+
+test(
+  'a natural key collision anywhere in a trial batch stops even its first write',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'any2mcp-natural-')))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const executable = join(dir, 'queue.mjs')
+    await writeFile(
+      executable,
+      '#!' + process.execPath + '\nawait (' + queue.toString() + ')()\n',
+      { mode: 0o755 },
+    )
+    const state = join(dir, 'state')
+    await mkdir(state)
+    const db = join(state, 'cards.json')
+    const r = validateRecipe({
+      app: 'Queue',
+      revision: '1',
+      executable,
+      format: 'json',
+      read: ['list'],
+      idField: 'assignee',
+      readback: { keyInput: 'owner', count: ['count'] },
+      lookup: { name: 'lookup', description: 'Find the card', fields: ['owner', 'title'] },
+      action: {
+        id: 'create_card',
+        description: 'One card per owner',
+        fields: { owner: 'id', title: 'text' },
+      },
+      examples: ['A', 'B', 'C'].map((owner) => ({
+        args: { owner, title: 'Card ' + owner },
+        argv: ['add', owner, '--title=Card ' + owner],
+      })),
+    })
+    const binary = await inspect(r)
+    const changed = (readback) => validateRecipe({ ...r, readback })
+    for (const rules of [
+      {},
+      { keyInput: 'title' },
+      { count: r.read },
+      { count: ['add', 'other', '--title=extra'] },
+      { single: ['foo', 'foo'] },
+      { single: ['assignee'] },
+      { ordinal: { column: 'assignee', order: 'ascending' } },
+    ])
+      assert.throws(() => changed(rules))
+    assert.throws(
+      () => validateRecipe({ ...r, lookup: { ...r.lookup, fields: ['title'] } }),
+      /PROJECTION/,
+    )
+    assert.throws(
+      () => validateRecipe({ ...r, read: ['list', { scope: 'owner' }] }),
+      /READBACK_RULE/,
+    )
+    assert.throws(() => validateRecipe({ ...r, format: 'json-pages', pages: 1 }), /READBACK_RULE/)
+    const initial = JSON.stringify([{ assignee: 'C', heading: 'Existing' }])
+    await writeFile(db, initial)
+    await assert.rejects(capture(dir, r, binary), /IDENTITY/)
+    assert.equal(await readFile(db, 'utf8'), initial)
+    assert.deepEqual(
+      (await readFile(join(dir, 'calls.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).argv[0]),
+      ['list', 'count', 'list', 'count'],
+    )
+    await writeFile(db, '[]')
+    const learned = await capture(dir, r, binary)
+    assert.equal(learned.mapping.columns.owner, 'assignee')
+    const tampered = structuredClone(learned.record)
+    tampered.trials[2].id = '0'.repeat(64)
+    assert.throws(() => derive(tampered), /IDENTITY/)
+    const current = await readFile(db, 'utf8')
+    await assert.rejects(
+      prepareAppend(dir, learned, { owner: 'B', title: 'Different' }),
+      /IDENTITY/,
+    )
+    const replay = await prepareAppend(dir, learned, r.examples[1].args)
+    assert.equal((await replay.apply()).status, 'already_present')
+    for (const output of ['0', '03', '3.0', ' 3', '3\n\n', '3\n4', '3\r', '3 items']) {
+      await writeFile(join(state, 'actual.count'), output)
+      await assert.rejects(prepareAppend(dir, learned, { owner: 'D', title: 'New' }), /COUNT/)
+    }
+    assert.equal(await readFile(db, 'utf8'), current)
+  },
+)
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 const kit = async (...args) =>
@@ -34,6 +160,10 @@ async function queue() {
   appendFileSync(new URL('calls.jsonl', import.meta.url), JSON.stringify(event) + '\n')
   const db = 'cards.json'
   const rows = existsSync(db) ? JSON.parse(readFileSync(db, 'utf8')) : []
+  if (argv.length === 1 && argv[0] === 'count')
+    return process.stdout.write(
+      existsSync('actual.count') ? readFileSync('actual.count') : String(rows.length) + '\n',
+    )
   if (argv.length === 1 && argv[0] === 'list') return console.log(JSON.stringify(rows))
   if (argv.length !== 3 || argv[0] !== 'add' || !argv[2].startsWith('--title=')) process.exit(1)
   const heading = argv[2].slice('--title='.length)

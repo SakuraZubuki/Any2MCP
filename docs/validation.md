@@ -135,7 +135,7 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 
 ### 让自己的 Agent 补充命令行接口
 
-当直接录制失败时，先核对真实的查询输出和操作环境。若问题在于记录身份、数据格式或连接方式，可以用本地程序把软件已有的公开接口整理成[命令录制](installation.md#用自己的-agent-开发业务工具)需要的形式。下面两个例子使用原版 0.74.0。它们分别包含专用代码，没有改变上表成绩。
+当直接录制失败时，先核对真实的查询输出和操作环境。若问题在于记录身份、数据格式或连接方式，可以用本地程序把软件已有的公开接口整理成[命令录制](installation.md#用自己的-agent-开发业务工具)需要的形式。原版 0.74.0 复测时，两个例子都依赖专用代码。以下区分当时的结果与当前实现，不改变上表成绩。
 
 给开发 Agent 的任务可以这样写。
 
@@ -143,19 +143,25 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 
 操作者决定程序、配置和写入范围。先在隔离环境审查并固定可执行文件和依赖版本。把程序路径给 `app-kit inspect`，把它返回的 `author.json` 和用法交给另一名 Agent。让它设计示范和工具参数，核对 `app-kit record` 的预览，再批准试写。自定义程序具有运行用户的权限。若依赖外部解释器、播放器或其他二进制文件，单个文件的摘要不能证明整个环境不变。示例把程序与依赖一起放进按镜像 ID 运行的只读容器。
 
-| 应用 | 开发 Agent 补充的程序 | 独立核验 |
+| 应用 | 接入方式 | 独立核验 |
 | --- | --- | --- |
 | Audacious | [queue.mjs](../examples/app-kit/queue.mjs) 只允许临时播放器的单一列表、五个指定静音文件，按完整文件名枚举并追加。 | 审批前 3 条，执行后 5 条。重连后顺序未变，退出播放器后另读 `.audpl` 核对全部 URI。服务失联时查询失败。 |
-| Timewarrior | [interval.mjs](../examples/app-kit/interval.mjs) 以唯一开始时刻作标识，校验反向编号、总数和单标签，只接受该月五种标签及不重叠时段。 | 直接读取 `2025-04.data`，原有三条未改动。新增时段分别结束于 08:50 和 18:15 UTC。回归测试还检查多标签和时间冲突。 |
+| Timewarrior | 0.74 需要专用程序。0.77 [直接录制原生命令](../examples/app-kit/tasks.mjs)，以开始时刻作标识，校验反向编号、总数和单标签，只接受该月五种标签及不重叠时段。 | 直接读取 `2025-04.data`，原有三条未改动。新增时段分别结束于 08:50 和 18:15 UTC。回归测试还检查多标签和时间冲突。 |
 
-**实测与复跑**　每款软件由一个新上下文编写接口，操作者审查和修改后，原先拟草案的 Agent 读取新说明，使用原样本，均首次提交成功。操作者批准录制后，Agent 通过开发用 MCP 分别发布写入与查询工具。四份新申请经逐项确认后各执行一次，全部回读成功。独立客户端重连后重放均返回原确认，未授权参数均被拒绝。两名作者都见过首轮任务，不能把这次复测视为陌生应用的首次接入。
+**0.74 实测**　每款软件由一个新上下文编写接口，操作者审查和修改后，原先拟草案的 Agent 读取新说明，使用原样本，均首次提交成功。操作者批准录制后，Agent 通过开发用 MCP 分别发布写入与查询工具。四份新申请经逐项确认后各执行一次，全部回读成功。独立客户端重连后重放均返回原确认，未授权参数均被拒绝。两名作者都见过首轮任务，不能把这次复测视为陌生应用的首次接入。
+
+**0.77 原生回读复测**　用 0.76 安装包重放原 Timewarrior 草案，第一条已落盘，随后出现 `APP_KIT_READBACK`。用同一可执行文件和空库，只给原草案增加[四项回读声明](installation.md#用自己的-agent-开发业务工具)。0.77 两条训练和一条留样通过。原定的 Review、Layout 先后写入，原有三条未变，重连重放没有重复落盘。旧专用程序已移除。
+
+另给一个独立 Codex Agent 内置帮助、两次真实导出、查询范围和五个许可标签。首次草案约 18 秒提交，未补充提示。操作者检查后用最终安装包原样重放草案，再批准三条示范。Agent 发布 `log_work_interval` 和 `find_work_intervals`。第二个 Agent 只拿到业务工具，按开始时间或结束时间和时长申请两次登记，审批后均首次写入成功。独立读取原文件和查询版本，确认只有两条新增，另行发布的只读服务拒绝写入。
+
+第三个 Agent 只读工时，另接[本地日历](#用自己的-agent-预约本地日程)。按事先给定的日期筛选，选出最长的 Layout 65 分钟。2030 年 5 月 20 日 UTC 09:30 与原日程冲突，它只申请了 10:15 至 11:20 的“Layout 复盘”。最短的 Review 只有一个候选时间且冲突，未申请。审批后，原三份日历文件和工时原件的摘要不变，新增一份 `.ics`，重连重放无重复。三名 Agent 均用会话默认 Codex，未锁定快照。使用隔离数据，未发送邀请。
 
 用以下命令复跑两组[集成测试](../test/app-kit-live.test.mjs)。这一步重放已审阅的示范、自动批准隔离测试请求，不调用模型。运行环境需要 Docker 和仓库根目录的编译产物。
 
 ```sh
-tar -C examples/app-kit -cf - Dockerfile queue.mjs interval.mjs | docker build --target bridges -t any2mcp-bridges:0.74 -
-BRIDGES=$(docker image inspect --format '{{.Id}}' any2mcp-bridges:0.74)
-ANY2MCP_BRIDGES_IMAGE="$BRIDGES" node --test --test-name-pattern='reviewed CLI translators' test/app-kit-live.test.mjs
+tar -C examples/app-kit -cf - Dockerfile queue.mjs | docker build --target bridges -t any2mcp-bridges:0.77 -
+BRIDGES=$(docker image inspect --format '{{.Id}}' any2mcp-bridges:0.77)
+ANY2MCP_BRIDGES_IMAGE="$BRIDGES" node --test --test-name-pattern='native Timewarrior' test/app-kit-live.test.mjs
 ```
 
 ## 从命令行示范学习业务操作
@@ -173,7 +179,7 @@ ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-colle
 
 多列表测试对项目名做精确筛选，检查未授权子项目中的同名任务未受影响。传入歌单示例的 `PLAYLISTS` 才会运行歌单测试。对两张歌单分别读回，核对保存的 `.m3u` 内容与顺序及空播放队列。两类测试均从同一录制生成一个可选目标的工具和一个固定目标的独立服务，分别验证拒绝越权参数、重复请求、跨列表同名条目和重连。
 
-[日历测试](../examples/app-kit/calendar.mjs)需要上节的 `CALENDAR`，独立解析 `.ics`，覆盖跨夜、月末、审批后时段被占用、重连重试和配置变化。Taskwarrior 用同一推断逻辑验证[截止时间](https://taskwarrior.org/docs/dates/)，包括闰日与非零秒。它们只证明已给出示范和完整查询时能验证这些操作。
+[日历测试](../examples/app-kit/calendar.mjs)需要上节的 `CALENDAR`，独立解析 `.ics`，覆盖跨夜、月末、审批后时段被占用、重连重试和配置变化。Taskwarrior 用同一推断逻辑验证[截止时间](https://taskwarrior.org/docs/dates/)，包括闰日与非零秒。0.77 增加单标签和独立计数，标签规则与 Timewarrior 共用。它们只证明已给出示范和完整查询时能验证这些操作。
 
 Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说明、MCP 工具定义与程序帮助，用首份草案实现了项目和任务名映射。临时目录禁止直接执行安装入口，改由 Node 启动后通过。现在的自动化测试会重放该草案，不能据此估计新应用的接入成功率。
 

@@ -17,7 +17,7 @@ import {
 import { argumentSchema } from './recording.js'
 import { render } from './infer.js'
 import { timeOf } from './time.js'
-import { applyRecording, prepareAppend, prepareEdit } from './collection.js'
+import { prepareAppend, prepareEdit } from './collection.js'
 import { existing, load, openService, save, snapshot, type Service } from './workspace.js'
 
 export function businessInput(s: Pick<Service, 'learned'>, plan: Plan) {
@@ -84,12 +84,16 @@ export async function review(directory: string, request: string, approve: boolea
     learned && service.edit?.name === tool
       ? await prepareEdit(root, learned, current.args)
       : undefined
-  if (learned?.record.recipe.timeWindow?.rejectOverlap && !change)
+  if (
+    (learned?.record.recipe.timeWindow?.rejectOverlap || learned?.record.recipe.readback) &&
+    !change
+  )
     await prepareAppend(root, learned, current.args)
   const commands = learned && {
     program: learned.record.binary,
     ...(learned.evidence.timeWindow && { timeWindow: learned.evidence.timeWindow }),
     read: learned.record.recipe.read,
+    ...(learned.evidence.readback && { readback: learned.evidence.readback }),
     ...(learned.evidence.scope && { scope: learned.evidence.scope }),
     ...(change
       ? {
@@ -114,7 +118,6 @@ export async function review(directory: string, request: string, approve: boolea
 }
 
 async function invoke(s: Service, call: Call) {
-  if (s.learned) return applyRecording(s.root, s.learned, call.args)
   // The owner reviews trusted code. Import exactly the bytes sealed in this
   // revision, even if someone replaces the file between check and execution.
   // This is not a sandbox. No code is loaded during discovery or preview.
@@ -180,9 +183,7 @@ export async function execute(s: Service, name: string, raw: unknown) {
       s.learned &&
       (s.edit?.name === name
         ? await prepareEdit(root, s.learned, args)
-        : s.learned.record.recipe.timeWindow
-          ? await prepareAppend(root, s.learned, args)
-          : undefined)
+        : await prepareAppend(root, s.learned, args))
     // Keep the exclusive attempt on any uncertain outcome. Never auto-retry.
     await save(slot, { request })
     try {

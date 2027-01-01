@@ -15,6 +15,7 @@ import {
 } from './contract.js'
 import { partitions, readScope, selector, verifyPartitions } from './scope.js'
 import {
+  encode,
   normalized,
   timeWindow,
   timeOf,
@@ -59,6 +60,40 @@ const editExample = z.strictObject({
     .min(3)
     .max(32),
 })
+// Only explicitly reviewed evidence may change how we compare native JSON.
+const readback = z
+  .strictObject({
+    keyInput: identifier
+      .optional()
+      .describe(
+        'The id or utc input used as the stable string idField. UTC keys require compact YYYYMMDDTHHmmssZ. Include this input in lookup.fields if publishing search. Omit for generated IDs.',
+      ),
+    single: z
+      .array(identifier)
+      .min(1)
+      .max(12)
+      .optional()
+      .describe(
+        'Native JSON columns that always contain exactly one non-empty string in an array.',
+      ),
+    ordinal: z
+      .strictObject({
+        column: identifier,
+        order: z.enum(['ascending', 'descending']),
+      })
+      .optional()
+      .describe(
+        'For rows strictly sorted by string idField, require the named integer position column to be exactly 1..N or N..1.',
+      ),
+    count: argv
+      .optional()
+      .describe(
+        'Separate fixed read-only arguments, without executable, returning just the total number of rows.',
+      ),
+  })
+  .describe(
+    'For one JSON list without partitions or edits. Every check applies to every read, including existing records.',
+  )
 export const recipeSchema = z.strictObject({
   app: catalogSchema.shape.app,
   revision: catalogSchema.shape.revision,
@@ -81,6 +116,7 @@ export const recipeSchema = z.strictObject({
     ),
   timeWindow: timeWindow.optional(),
   idField: identifier.optional(),
+  readback: readback.optional(),
   action: actionSchema.omit({ demos: true }).extend({
     id: toolName,
     allowed: z.record(identifier, z.array(word).min(1).max(64)).optional(),
@@ -106,6 +142,19 @@ export const binarySchema = reference.extend({ config: reference.optional() })
 export type Binary = z.infer<typeof binarySchema>
 export const idColumn = (r: Recipe) => r.idField ?? 'recordId'
 export const maxRows = 2048
+
+// Unlike a generated ID, a natural key is known before the first trial.
+// IDs are ASCII tokens, so only compact UTC fits the record ID contract.
+export function naturalKey(r: Recipe, args: Record<string, string>) {
+  const field = r.readback?.keyInput
+  if (!field) return
+  const value =
+    r.action.fields[field] === 'utc'
+      ? encode({ field, transform: { format: 'compact' } }, args)
+      : args[field]
+  check(typeof value === 'string', 'IDENTITY')
+  return value
+}
 
 // No runtime parameter selects a command, an option, a URL or a path.
 // Even an explicitly enumerated value must obey its original field type.
@@ -183,6 +232,27 @@ export function validateRecipe(raw: unknown) {
     'FORMAT',
   )
   check(!r.timeWindow || r.format !== 'lines', 'TIME_WINDOW')
+  if (r.readback) {
+    const { keyInput, single = [], ordinal, count } = r.readback
+    const columns = [r.idField, ...single, ...(ordinal ? [ordinal.column] : [])]
+    check(
+      r.format === 'json' &&
+        !r.edit &&
+        r.read.every((t) => typeof t === 'string') &&
+        (keyInput || single.length || ordinal || count) &&
+        new Set(columns).size === columns.length &&
+        (!count || !same(count, r.read)),
+      'READBACK_RULE',
+    )
+    if (keyInput) {
+      const kind = r.action.fields[keyInput]
+      check(
+        (kind === 'id' || (kind === 'utc' && r.timeWindow)) &&
+          new Set(r.examples.map((e) => e.args[keyInput])).size === r.examples.length,
+        'IDENTITY',
+      )
+    }
+  }
   const allowed = r.action.allowed ?? {}
   const schema = argumentSchema(r)
   for (const [name, values] of Object.entries(allowed)) {
@@ -208,7 +278,9 @@ export function validateRecipe(raw: unknown) {
   if (r.lookup) {
     const keys = r.lookup.fields
     check(
-      new Set(keys).size === keys.length && keys.every((k) => Object.hasOwn(r.action.fields, k)),
+      (!r.readback?.keyInput || keys.includes(r.readback.keyInput)) &&
+        new Set(keys).size === keys.length &&
+        keys.every((k) => Object.hasOwn(r.action.fields, k)),
       'PROJECTION',
     )
     const names = [r.action.id, r.lookup.name, ...(r.edit ? [r.edit.name] : [])].map((n) =>
@@ -229,6 +301,15 @@ export function validateRecipe(raw: unknown) {
   // A dynamic program or subcommand is never proposed to the owner.
   const tokens = inferArguments(r.action.fields, r.examples, r.timeWindow)
   check(typeof tokens[0] === 'string', 'COMMAND')
+  const count = r.readback?.count
+  if (count)
+    check(
+      count.length !== tokens.length ||
+        tokens.some((token, i) =>
+          typeof token === 'string' ? count[i] !== token : !count[i]!.startsWith(token.prefix),
+        ),
+      'COMMAND',
+    )
   return r
 }
 
@@ -278,12 +359,21 @@ export function additions(r: Recipe, trials: Witness[]) {
         Object.values(t.added).every((value) => expected.has(value)),
       'EVIDENCE',
     )
+    if (r.readback?.keyInput) {
+      const key = t.added[idColumn(r)]
+      check(key === naturalKey(r, e.args) && digest(key) === t.id, 'IDENTITY')
+    }
     verifyPartitions(scope, t, scope && e.args[scope.field])
     return { ...e, added: t.added }
   })
   const { id, description, fields } = r.action
   if (r.timeWindow?.rejectOverlap) check(trials[0]!.count === 0, 'TIME_BASELINE')
-  const mapping = infer(fields, samples, idColumn(r), r.timeWindow)
+  const mapping = infer(fields, samples, idColumn(r), r.timeWindow, r.readback?.keyInput)
+  if (r.readback?.single)
+    check(
+      r.readback.single.every((c) => Object.values(mapping.columns).includes(c)),
+      'COLUMN',
+    )
   if (scope) check(mapping.columns[scope.field] === scope.column, 'SCOPE_COLUMN')
   const demos = samples.map(({ args, added }) => {
     const row = normalized(mapping, added)
@@ -339,6 +429,7 @@ export function derive(raw: unknown) {
     ...(r.pages && { pages: r.pages }),
     ...(scope && { scope }),
     idField: idColumn(r),
+    ...(r.readback && { readback: r.readback }),
     mapping,
     ...(r.action.allowed && { allowed: r.action.allowed }),
     training: trials.length - 1,

@@ -15,11 +15,11 @@ const image = process.env.ANY2MCP_COLLECTION_IMAGE
 for (const [title, target, mode] of [
   ['verify generated tools against real MPD, Taskwarrior and Calibre collections', image, 'base'],
   [
-    'verify reviewed CLI translators with Timewarrior and Audacious',
+    'verify native Timewarrior readback and the reviewed Audacious translator',
     process.env.ANY2MCP_BRIDGES_IMAGE,
     'bridges',
   ],
-  ['verify compact UTC deadlines in Taskwarrior', image, 'deadlines'],
+  ['verify compact UTC deadlines, tags and row counts in Taskwarrior', image, 'deadlines'],
   [
     'verify khal calendar intervals with separate ICS readback',
     process.env.ANY2MCP_CALENDAR_IMAGE,
