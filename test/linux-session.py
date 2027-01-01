@@ -76,6 +76,97 @@ class SessionTests(unittest.TestCase):
         child.get_interfaces = lambda: {"Action", "Component", "Window"}
         self.assertFalse(inline(child, [0, 0]))
 
+    def dialog(self, *extra):
+        # A standalone application, an inert layout and two labelled fields.
+        spin, result = node("SPIN_BUTTON", "Size"), node("TEXT", "Result")
+        spin.get_interfaces = lambda: {"Component", "Value"}
+        result.get_interfaces = lambda: {"Component", "Text", "EditableText"}
+        result.flags.add(S.EDITABLE)
+        children = [spin, result, node("LABEL", "Size"), node("LABEL", "Result"), *extra]
+        panel = node("FILLER", "", *children)
+        root = node("DIALOG", "Preview settings", panel)
+        app = node("APPLICATION", "", root)
+        app.get_toolkit_name = lambda: "Qt"
+        root.get_parent = lambda: app
+        root.get_relation_set = lambda: []
+        panel.get_parent = lambda: root
+        for child in children:
+            child.get_parent = lambda: panel
+        for field, caption in zip((spin, result), children[2:]):
+            relation = NS(get_relation_type=lambda: bridge.Atspi.RelationType.LABELLED_BY,
+                          get_n_targets=lambda: 1, get_target=lambda i, c=caption: c)
+            field.get_relation_set = lambda r=relation: [r]
+        self.session = bridge.Session(NS(pid=7), None, None, frozenset())
+        self.session.verify = lambda: None  # no OS process in this test
+        self.session.app = app
+        api = bridge.Atspi
+        api.Component.get_extents.return_value = NS(x=10, y=10, width=240, height=120)
+        api.Value.get_minimum_value.return_value = 0.0
+        api.Value.get_maximum_value.return_value = 100.0
+        api.Value.get_current_value.return_value = 30.0
+        api.Text.get_character_count.return_value = 2
+        api.Text.get_text.return_value = "30"
+        return app, root, panel, spin
+
+    def test_standalone_dialog_only_offers_bounded_inputs_and_readback(self):
+        self.dialog(node("BUTTON", "OK", actions=("Press",)),
+                    node("PUSH_BUTTON", "Cancel", actions=("click",)))
+        view = bridge.Snapshot(self.session)
+        self.assertEqual(view.view["menus"], [])
+        self.assertEqual([c["label"] for c, _ in view.targets], ["Size", "Result"])
+        size, text = view.view["controls"]
+        self.assertEqual((size["kind"], size["disabled"], size["min"], size["max"]),
+                         ("range", False, 0, 100))
+        self.assertEqual((text["disabled"], text["value"]), (True, "30"))
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(view, {"target": text, "value": "31"})
+        bridge.Atspi.Text.get_text.return_value = "31"
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(view, {"target": size, "value": 40})
+        self.action.do_action.assert_not_called()
+        bridge.Atspi.EditableText.set_text_contents.assert_not_called()
+        bridge.Atspi.Value.set_current_value.assert_not_called()
+
+    def test_dialog_requires_a_unique_owned_stable_qt_root(self):
+        for change in [
+            lambda a, r: setattr(a, "get_toolkit_name", lambda: "gtk"),
+            lambda a, r: setattr(a, "get_child_count", lambda: 2),
+            lambda a, r: setattr(r, "get_process_id", lambda: 8),
+            lambda a, r: setattr(r, "get_parent", lambda: node("FRAME")),
+            lambda a, r: setattr(r, "get_relation_set", lambda: [Mock()]),
+            lambda a, r: setattr(r, "get_role", node("FILLER").get_role),
+            lambda a, r: setattr(r, "actions", ("Press",)),
+            lambda a, r: r.flags.remove(S.SENSITIVE),
+            lambda a, r: r.flags.remove(S.SHOWING),
+            lambda a, r: r.flags.add(S.TRANSIENT),
+            lambda a, r: r.flags.add(S.MODAL),
+            lambda a, r: setattr(r, "get_name", lambda: "Replaced"),
+            lambda a, r: setattr(self.session, "frame", node("DIALOG", r.get_name())),
+            lambda a, r: setattr(self.session, "menus", {"Edit"}),
+        ]:
+            app, root, _, _ = self.dialog()
+            self.session.frame = self.session.window()
+            change(app, root)
+            with self.assertRaisesRegex(bridge.Failure, "WINDOW|SESSION"):
+                bridge.Snapshot(self.session)
+
+    def test_dialog_rejects_nested_windows_unbounded_and_ambiguous_controls(self):
+        for role in ["DIALOG", "FRAME", "WINDOW", "POPUP_MENU", "MENU_BAR", "PASSWORD_TEXT"]:
+            self.dialog(node(role, "Child"))
+            with self.assertRaisesRegex(bridge.Failure, "WINDOW|PROTECTED"):
+                bridge.Snapshot(self.session)
+        _, _, panel, spin = self.dialog()
+        panel.actions = ("Press",)
+        with self.assertRaisesRegex(bridge.Failure, "WINDOW"):
+            bridge.Snapshot(self.session)
+        panel.actions = ()
+        bridge.Atspi.Value.get_maximum_value.return_value = float("inf")
+        with self.assertRaisesRegex(bridge.Failure, "READ"):
+            bridge.Snapshot(self.session)
+        spin.get_relation_set = lambda: []
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            bridge.Snapshot(self.session)
+
     def test_only_an_observed_length_change_allows_rereading_text(self):
         api = bridge.Atspi.Text
         api.get_character_count.side_effect = [2, 1, 1, 1]

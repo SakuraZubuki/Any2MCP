@@ -42,6 +42,8 @@ npm run connect -- /usr/bin/kcalc --auto --linux-image "$QT"
 
 镜像中的 `xprop` 在独立 Xvfb 内公布当前会话的[辅助功能总线地址](https://raw.githubusercontent.com/qt/qtbase/5.15/src/platformsupport/linuxaccessibility/dbusconnection.cpp)。预览时不展开 Qt 弹出菜单，执行时只选指定菜单下能核验的直接命令。Color Picker 的两个同名文本框列在 `passive` 中，可随试写联动，不用作输入或结果。它的 Sat 和 Val 上限为 255，输入 210、153、204 可从 HTML 字段读回 `#528fcc`。
 
+**独立对话框**　针对把非模态对话框作为唯一主窗口的 Qt 程序，仅试写有明确标签的有界数值。文本框只读，不开放按钮或菜单。用 [DIALOGS 镜像](../validation.md#桌面软件)试用 `npm run connect -- /usr/bin/kcolorchooser --auto --linux-image "$DIALOGS"`。依次核对 `OPEN`、`PROBE` 和 `TRIAL`。可把生成的 RGB 工具与同一镜像的 Pluma 大写工具[组合](#把两次传值合成一个工具)。
+
 ## 按目标生成多个工具
 
 先准备上面的 `IMG` 和[本机模型](live-agent.md#1-启动本机模型)。每个 `--suggest` 描述一项任务，最多四项。无需指定菜单、字段名或学习方式。
@@ -73,7 +75,7 @@ npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
 
 适用于改动输入后自动更新结果的窗口。先准备[含 Gcolor3 的 FORMS 镜像](../validation.md#桌面软件)，运行 `npm run connect -- /usr/bin/gcolor3 --linux-image "$FORMS" --discover-fields`。发现过程无需模型、示范或颜色换算规则。
 
-1. 输入 `OPEN` 核对七个数值框及各自的三个样本。仅对可信且可丢弃的窗口输入 `PROBE`。这会实际写入字段。三轮试验逐项改变输入，中间一轮反向，每轮在两个新实例中重放。此时服务仍只提供 `desktop_read`。
+1. 输入 `OPEN` 核对七个数值框及各自的三个样本。仅对可信且可丢弃的窗口输入 `PROBE`。这会实际写入字段。三轮试验逐项改变输入，第二轮反向。第一轮无影响、反向后产生影响的字段在末轮后移。每轮在两个新实例中重放。此时服务仍只提供 `desktop_read`。
 2. 核对两组候选。Blue、Green、Red 和 Hue、Saturation、Value 都会影响 Color Name，Opacity 仅改变数值镜像。输入 `TRIAL` 后，程序另开实例，分别核对单项影响和新的组合。两次确认时直接回车都可保留只读服务。
 3. 用生成的 `mcp.json` 连接。传入字符串参数 `red=13, green=82, blue=174` 应得到 `#0d52ae`。同一连接换用另一项工具，传入 `hue=210, saturation=60, value=80` 应得到 `#528fcc`。可用 `desktop_read` 复核最近一次结果。
 
@@ -257,8 +259,9 @@ review_desktop_example --approve-visible "$APPROVAL" --confirm-edit --confirm-tr
   --out .any2mcp/renewed
 ```
 
-检查 `unchanged`、`changed` 和 `skipped`。服务只保留效果与参数契约均通过的操作。没有工具通过时 `service` 为 `null`。新服务的 `live.json` 中 `source.retainedFrom` 指向原摘要。旧服务和配置保持原样，确认后将客户端切换到新目录中的 `mcp.json`。版本范围见[安装说明](../installation.md#升级后复验编辑器)。
+检查 `unchanged`、`changed` 和 `skipped`。服务只保留效果与参数契约均通过的操作。没有工具通过时 `service` 为 `null`。新服务的 `live.json` 中 `source.retainedFrom` 指向原摘要。旧服务和配置保持原样，确认后将客户端切换到新目录中的 `mcp.json`。版本范围见[安装说明](../installation.md#升级后复验桌面工具)。
 
+- **独立设置**　复验 Gucharmap 时用 `APP=/usr/bin/gucharmap` 和新版 `NEW=$FORMS`，两步都加 `--only desktop_set_font_size` 可只保留字号。位置移动可重新定位，角色、范围或初值变更时排除该项。获批项须全部通过两轮回读和复原，重连也无法操作被排除的设置。
 - **多目标服务**　`--suggest` 生成的表单、字段变换和计算器工具无需模型即可复验。控件身份或数值范围不符会标记为 `changed`，不试写该项。其余获批操作在新实例中比较读数位置、试验输入与结果。样本吻合不保证所有输入都正确。改名项需重新学习。
 - **文本编辑服务**　Mousepad 0.5.10 升到 0.6.3 时，Edit › Move › Line Up 改名为 One Line Up。若要保留此项，先从 `alternatives` 核实新菜单项。给上面的预览和试验命令都加上 `--rebind desktop_move_last_line_up=desktop_menu_edit_move_one_line_up`，使用新预览的摘要。
 

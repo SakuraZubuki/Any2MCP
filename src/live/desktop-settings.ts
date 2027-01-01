@@ -11,7 +11,7 @@ import { hash } from './local.js'
 import type { LiveApp, LiveTool } from './types.js'
 
 type Value = number | boolean
-type Setting = Pick<Candidate, 'name' | 'title'> & { tool: string } & (
+export type Setting = Pick<Candidate, 'name' | 'title'> & { tool: string } & (
     | { kind: 'integer'; min: number; max: number; initial: number; samples: number[] }
     | { kind: 'boolean'; initial: boolean; samples: boolean[] }
   )
@@ -43,37 +43,61 @@ function setting(c: DesktopControl) {
   }
 }
 
+export function settingFor(
+  c: DesktopControl,
+  { name, title }: Candidate,
+  candidates: Candidate[],
+): Setting | null | undefined {
+  const state = setting(c)
+  if (!state) return
+  // A row of calculator keys may consist entirely of toggle buttons.
+  if (
+    !suitableForTrial(title) ||
+    keyForLabel(c.label) !== undefined ||
+    !/\p{L}.*\p{L}/u.test(c.label) ||
+    /[›\p{Zl}\p{Zp}]/u.test(c.label)
+  )
+    return null
+  const tool = name.replace(/^desktop_press_/, 'desktop_set_')
+  if (
+    !/^desktop_set_[a-z0-9_]{1,51}$/.test(tool) ||
+    candidates.some((item) => item.name === tool && item.name !== name)
+  )
+    return null
+  return { name, title, tool, ...state }
+}
+
 export function proposeSettings(
   view: DesktopView,
   window: string,
   candidates: Candidate[],
+  scope?: string[],
 ): SettingsProposal | null {
   const controls: Setting[] = []
   if (view.menus !== undefined || view.controls.some((c) => c.kind === 'menu')) return null
-  for (const { name, title, control } of candidates) {
-    const c = locate(view, control)
+  // During review, only previously approved controls can participate.
+  // Keep their order even when their paths in the new window have moved.
+  const pool = scope
+    ? scope.flatMap((name) => candidates.filter((c) => c.name === name))
+    : candidates
+  for (const item of pool) {
+    const c = locate(view, item.control)
     if (!c) continue
-    const state = setting(c)
-    if (!state) continue
-    // A row of calculator keys may consist entirely of toggle buttons.
-    if (
-      !suitableForTrial(title) ||
-      keyForLabel(c.label) !== undefined ||
-      !/\p{L}.*\p{L}/u.test(c.label) ||
-      /[›\p{Zl}\p{Zp}]/u.test(c.label)
-    )
-      return null
-    const tool = name.replace(/^desktop_press_/, 'desktop_set_')
-    if (
-      !/^desktop_set_[a-z0-9_]{1,51}$/.test(tool) ||
-      candidates.some((item) => item.name === tool && item.name !== name) ||
-      controls.some((item) => item.tool === tool)
-    )
-      return null
-    controls.push({ name, title, tool, ...state })
+    const state = settingFor(c, item, candidates)
+    if (state === undefined || (state === null && scope)) continue
+    if (!state || controls.some((s) => s.tool === state.tool)) return null
+    controls.push(state)
   }
   if (!controls.length || controls.length > 8) return null
-  return { approval: stamp([VERSION, 'settings', window, controls]), controls }
+  return settingsProposal(window, controls)
+}
+
+export function settingsProposal(
+  window: string,
+  controls: Setting[],
+  engine = VERSION,
+): SettingsProposal {
+  return { approval: stamp([engine, 'settings', window, controls]), controls }
 }
 
 function schema(s: Setting) {
@@ -199,38 +223,37 @@ export async function learnSettings(
       busy = false
     }
   }
-  const action = (s: Setting, i: number): LiveTool => {
-    const inputSchema = { value: schema(s) }
-    return {
+  return {
+    identity: { settingsProposal: proposal, settingsEvidence: evidence },
+    close,
+    tools: settingContracts(controls).map((tool, index) => ({
+      ...tool,
+      run: async (input) => {
+        const parsed = z.strictObject(tool.inputSchema).safeParse(input)
+        check(parsed.success, 'INPUT')
+        return index ? run(index - 1, parsed.data.value as Value) : run()
+      },
+    })),
+  }
+}
+
+// Use the same parameter contract for publication and upgrade checks.
+export function settingContracts(controls: Setting[]): Omit<LiveTool, 'run'>[] {
+  return [
+    {
+      name: 'desktop_read',
+      description: 'Read the verified settings in the current desktop window.',
+      inputSchema: {},
+      mutates: false,
+    },
+    ...controls.map((s) => ({
       name: s.tool,
       description:
         'Set ' +
         JSON.stringify(s.title) +
         ' in this window. Returns the observed settings. Repeating the same value makes no change.',
-      inputSchema,
+      inputSchema: { value: schema(s) },
       mutates: true,
-      run: async (input) => {
-        const parsed = z.strictObject(inputSchema).safeParse(input)
-        check(parsed.success, 'INPUT')
-        return run(i, parsed.data.value)
-      },
-    }
-  }
-  return {
-    identity: { settingsProposal: proposal, settingsEvidence: evidence },
-    close,
-    tools: [
-      {
-        name: 'desktop_read',
-        description: 'Read the verified settings in the current desktop window.',
-        inputSchema: {},
-        mutates: false,
-        run: async (input) => {
-          check(!Object.keys(input).length, 'INPUT')
-          return run()
-        },
-      },
-      ...controls.map(action),
-    ],
-  }
+    })),
+  ]
 }

@@ -896,7 +896,9 @@ async function approveFields({ fieldProposal, identity, suggestions, fieldEviden
         '个，仅观察，不会写入或用作结果。',
       )
   }
-  console.log('将在临时实例中反复写入以下字段。每行列出三个试写值。')
+  console.log(
+    '将在临时实例中反复写入以下字段。每行列出三个试写值。末轮可能根据前两轮的回读调整写入顺序。',
+  )
   for (const { title, samples } of inputs) console.log('试写', pretty(title), pretty(samples))
   console.log('可能读取的结果字段', pretty(outputs.map((o) => o.title)))
   console.log('仅在可反复试写且无外部影响时继续。此次探索只生成只读服务。')

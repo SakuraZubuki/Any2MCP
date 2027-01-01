@@ -168,6 +168,12 @@ def sole_action(node, name):
             and Atspi.Action.get_action_name(node, 0) == name)
 
 
+def inside(bounds, rect):
+    return (0 < bounds.width <= rect.width and 0 < bounds.height <= rect.height
+            and rect.x <= bounds.x <= rect.x + rect.width - bounds.width
+            and rect.y <= bounds.y <= rect.y + rect.height - bounds.height)
+
+
 class Snapshot:
     def __init__(self, session):
         self.session = session
@@ -180,7 +186,15 @@ class Snapshot:
         self.window = session.window()
         self.caption = self.window.get_name() or ""
         require(size(self.caption) <= 240, "LIMIT")
-        self.visit(self.window, [], [])
+        self.dialog = role_of(self.window) == "DIALOG"
+        if self.dialog:
+            require(self.caption == session.dialog_title, "WINDOW")
+            self.dialog_fields(self.window, [])
+            require(1 <= len(self.targets) <= 16 and
+                    any(c["kind"] == "range" and not c["disabled"] for c, _ in self.targets),
+                    "WINDOW")
+        else:
+            self.visit(self.window, [], [])
         if self.bar is not None:
             self.menu_items(*self.bar, [])
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
@@ -212,11 +226,43 @@ class Snapshot:
         bounds = Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN)
         for ancestor in (parent, self.window):
             rect = Atspi.Component.get_extents(ancestor, Atspi.CoordType.SCREEN)
-            if not (0 < bounds.width <= rect.width and 0 < bounds.height <= rect.height
-                    and rect.x <= bounds.x <= rect.x + rect.width - bounds.width
-                    and rect.y <= bounds.y <= rect.y + rect.height - bounds.height):
+            if not inside(bounds, rect):
                 return False
         return True
+
+    def dialog_fields(self, parent, path):
+        # A standalone Qt dialog is a field surface only. Do not offer
+        # actions on the parent, palettes, menu items or confirmation buttons.
+        count = parent.get_child_count()
+        require(0 < count <= 479 - self.count and len(path) < 18, "LIMIT")
+        self.count += count
+        bounds = Atspi.Component.get_extents(parent, Atspi.CoordType.SCREEN)
+        for i in range(count):
+            node = parent.get_child_at_index(i)
+            self.session.owner(node)
+            role, states = role_of(node), available(node)
+            children = node.get_child_count()
+            require(role != "PASSWORD_TEXT", "PROTECTED")
+            require(node.get_parent() == parent and not states.contains(S.TRANSIENT)
+                    and not states.contains(S.MODAL) and "Window" not in node.get_interfaces()
+                    and role in ("FILLER", "PANEL", "LABEL", "STATIC", "BUTTON", "PUSH_BUTTON",
+                                 "TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON")
+                    and (children == 0 or role in ("PANEL", "FILLER")), "WINDOW")
+            if not visible(states):
+                require(not children, "WINDOW")
+                continue
+            require("Component" in node.get_interfaces()
+                    and inside(Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN), bounds),
+                    "WINDOW")
+            if children:
+                require(enabled(states) and "Action" in node.get_interfaces()
+                        and Atspi.Action.get_n_actions(node) == 0, "WINDOW")
+                self.dialog_fields(node, path + [i])
+            elif role in ("TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON"):
+                require(not states.contains(S.MULTI_LINE), "WINDOW")
+                self.control(node, role, states, path + [i], [])
+            elif role in ("LABEL", "STATIC"):
+                self.add_text(node.get_name() or "", True)
 
     def visit(self, node, path, groups):
         self.count += 1
@@ -371,6 +417,8 @@ class Snapshot:
             control["groups"] = groups
         if role in ("TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON"):
             associated = self.field_label(node)
+            if self.dialog:
+                require(associated, "CONTROL")
             if associated is None:
                 return
             require(not PRIVATE.search(" ".join([*groups, caption, raw, associated])), "PROTECTED")
@@ -379,7 +427,9 @@ class Snapshot:
             if "Text" not in interfaces:
                 return
             text, count = contents_of(node)
-            if (states.contains(S.READ_ONLY) or not states.contains(S.EDITABLE)
+            if self.dialog:
+                control["disabled"] = True
+            elif (states.contains(S.READ_ONLY) or not states.contains(S.EDITABLE)
                     or "EditableText" not in interfaces):
                 self.add_text(text, True)
                 return
@@ -440,6 +490,7 @@ class Session:
         self.desktop = desktop
         self.menus = menus
         self.app = self.frame = None
+        self.dialog_title = None
 
     def verify(self):
         require(self.process.poll() is None, "SESSION")
@@ -478,8 +529,24 @@ class Session:
         self.owner(window)
         require(self.frame is None or self.frame == window, "WINDOW")
         states = available(window)
-        require(role_of(window) == "FRAME" and visible(states)
-                and not states.contains(S.ICONIFIED) and not states.contains(S.MODAL), "WINDOW")
+        require(visible(states) and not states.contains(S.ICONIFIED)
+                and not states.contains(S.MODAL), "WINDOW")
+        if role_of(window) == "DIALOG":
+            title = window.get_name()
+            interfaces = window.get_interfaces()
+            require(self.app.get_toolkit_name() == "Qt" and role_of(self.app) == "APPLICATION"
+                    and window.get_parent() == self.app and enabled(states)
+                    and not states.contains(S.TRANSIENT) and not window.get_relation_set()
+                    and not self.menus and "Window" not in interfaces and "Component" in interfaces
+                    and "Action" in interfaces and Atspi.Action.get_n_actions(window) == 0
+                    and title and label(title) == title
+                    and (self.frame is None or title == self.dialog_title), "WINDOW")
+            rect = Atspi.Component.get_extents(window, Atspi.CoordType.SCREEN)
+            require(0 <= rect.x < rect.x + rect.width <= 1280
+                    and 0 <= rect.y < rect.y + rect.height <= 800, "WINDOW")
+            self.dialog_title = title
+        else:
+            require(role_of(window) == "FRAME" and self.dialog_title is None, "WINDOW")
         return window
 
     def act_popup(self, fresh, target, node):
@@ -545,7 +612,9 @@ class Session:
         fresh = Snapshot(self)
         node = fresh.find(target)
         require(node == old and previous.caption == fresh.caption, "CONTROL")
-        if request.get("strictView"):
+        if previous.dialog or fresh.dialog:
+            require(previous.dialog and fresh.dialog and target["kind"] == "range", "CONTROL")
+        if request.get("strictView") or fresh.dialog:
             require(previous.window == fresh.window and previous.view == fresh.view, "CONTROL")
         self.owner(node)
         states = available(node)

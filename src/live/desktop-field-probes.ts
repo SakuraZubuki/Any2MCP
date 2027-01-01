@@ -154,7 +154,19 @@ export async function probeFields(
 
   const trials: FieldTrial[] = []
   for (let round = 0; round < 3; round++) {
-    const order = round === 1 ? [...setters].reverse() : setters
+    // An input can be inert until a second value is set. If reversing
+    // the order revealed such a dependency, defer that input in the last
+    // round. The approved samples, write budget and replay rules are fixed.
+    const order = round === 1 ? [...setters].reverse() : [...setters]
+    if (round === 2) {
+      const delayed = new Set(
+        setters.filter(
+          ({ i }) =>
+            trials[i]!.changed.length === 0 && trials[trials.length - 1 - i]!.changed.length > 0,
+        ),
+      )
+      order.sort((a, b) => Number(delayed.has(a)) - Number(delayed.has(b)))
+    }
     const offset = trials.length
     for (let pass = 0; pass < 2; pass++) {
       let view = await fresh()

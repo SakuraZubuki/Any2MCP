@@ -197,6 +197,130 @@ test(
   },
 )
 
+const formsImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
+const previousImage = process.env.ANY2MCP_ATSPI_EARLY_IMAGE ?? formsImage
+test(
+  'Gucharmap review retains only Font Size and hides skipped settings on every connection',
+  { skip: process.env.ANY2MCP_ATSPI_TEST !== '1' || !formsImage, timeout: 240000 },
+  async (t) => {
+    assert.match(formsImage, /^sha256:[a-f0-9]{64}$/)
+    assert.match(previousImage, /^sha256:[a-f0-9]{64}$/)
+    const root = await mkdtemp(join(tmpdir(), 'any2mcp-settings-review-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const target = '/usr/bin/gucharmap'
+    const original = join(root, 'original')
+    const out = join(root, 'reviewed')
+    const open = { confirmOpen: true, linuxImage: formsImage }
+    const grant = { ...open, confirmEdit: true }
+    const previous = { ...open, linuxImage: previousImage }
+    const size = 'desktop_set_font_size'
+    const skipped = ['desktop_set_bold', 'desktop_set_italic']
+    const view = await createLive('desktop', target, {
+      ...previous,
+      auto: true,
+      out: join(root, 'view'),
+    })
+    const { approval, controls } = view.settingsProposal
+    const font = controls.find((c) => c.tool === size)
+    const old = await createLive('desktop', target, {
+      ...previous,
+      confirmEdit: true,
+      discoverSettings: true,
+      approveSettings: approval,
+      confirmTrials: true,
+      out: original,
+    })
+    assert.deepEqual(old.actions.slice().sort(), ['desktop_read', size, ...skipped].sort())
+    const before = await snapshot(original)
+    const review = (options) =>
+      reviewDesktop(original, target, { ...open, pin: old.pin, ...options })
+    const only = [size]
+    const preview = await review({ only })
+    assert.equal(preview.phase, 'preview')
+    assert.equal(preview.service, null)
+    assert.equal(preview.previousPin, old.pin)
+    assert.equal(preview.previousEngine, VERSION)
+    assert.equal(preview.sourceChanged, previousImage !== formsImage)
+    assert.deepEqual(preview.available.slice().sort(), [size, ...skipped].sort())
+    assert.deepEqual(preview.skipped.slice().sort(), skipped)
+    assert.match(preview.approval, /^[a-f0-9]{64}$/)
+    const approved = {
+      out,
+      only,
+      approveVisible: preview.approval,
+      confirmEdit: true,
+      confirmTrials: true,
+    }
+    for (const [change, error] of [
+      [{ confirmEdit: false }, /LIVE_CONFIRM_EDIT/],
+      [{ confirmTrials: false }, /LIVE_CONFIRM_TRIALS/],
+      [{ approveVisible: undefined }, /LIVE_CONFIRM_TRIALS/],
+      [{ approveVisible: view.identity.approval }, /DESKTOP_APPROVAL/],
+      [{ approveVisible: approval }, /DESKTOP_APPROVAL/],
+      [{ only: undefined }, /DESKTOP_APPROVAL/],
+    ]) {
+      await assert.rejects(review({ ...approved, ...change }), error)
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+    }
+
+    const report = await review(approved)
+    assert.deepEqual(report.unchanged, only)
+    assert.deepEqual(report.skipped.slice().sort(), skipped)
+    assert.deepEqual(report.changed, [])
+    assert.deepEqual(report.removed, [])
+    const { pin, actions, identity } = report.service
+    assert.notEqual(pin, old.pin)
+    assert.deepEqual(actions, ['desktop_read', size])
+    assert.deepEqual(identity.settingsProposal.controls, [font])
+    assert.equal(identity.settingsEvidence.repeats, 2)
+    const [trial] = identity.settingsEvidence.trials
+    assert.equal(identity.settingsEvidence.trials.length, 1)
+    assert.equal(trial.tool, size)
+    assert.deepEqual(trial.samples, font.samples)
+    assert.equal(trial.states[0], identity.initial)
+    assert.equal(trial.states.at(-1), identity.initial)
+    assert.equal(new Set(trial.states).size, 3)
+    assert.equal(identity.image, formsImage)
+    if (previousImage === formsImage)
+      assert.deepEqual(
+        trial,
+        old.identity.settingsEvidence.trials.find((t) => t.tool === size),
+      )
+    assert.deepEqual(await snapshot(original), before)
+    const { source } = JSON.parse(await readFile(join(out, 'live.json'), 'utf8'))
+    assert.equal(source.retainedFrom, old.pin)
+    assert.deepEqual(source.selected, [font.name])
+    await assert.rejects(withLive(out, pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+    for (const value of [34, 27]) {
+      await withLive(out, pin, grant, async (client) => {
+        const { tools } = await client.listTools()
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), actions)
+        function check(state, expected) {
+          assert.equal(state.text, '')
+          assert.deepEqual(
+            state.controls.map((c) => c.tool),
+            only,
+          )
+          assert.equal(state.controls[0].label, 'Font Size')
+          assert.equal(Number(state.controls[0].value), expected)
+          assert.doesNotMatch(JSON.stringify(state), /bold|italic/i)
+        }
+        check(await call(client, 'desktop_read', {}), font.initial)
+        for (const tool of skipped)
+          await assert.rejects(call(client, tool, { value: true }), /not found/)
+        const result = await call(client, size, { value })
+        assert.equal(result.applied, true)
+        check(result, value)
+        check(await call(client, 'desktop_read', {}), value)
+      })
+    }
+    await assert.rejects(
+      reviewDesktop(out, target, { ...open, pin, only: skipped }),
+      /DESKTOP_REVIEW_SCOPE/,
+    )
+  },
+)
+
 // Only the planner is simulated. Resolve the actual menu and command labels
 // presented by the old image, and disconnect before any calibration or review.
 async function plumaPreview(t, target, out) {

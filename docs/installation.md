@@ -214,9 +214,9 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 两次 `live-agent` 选择同一对服务、操作和接收字段，使用不同的输入、交接值和结果。首步为编辑器时用 `--pipe-text`，为桌面任务时用 `--pipe-result`。`compose-desktop` 用 `--demo` 和 `--check` 预览，审核后加 `--approve-plan`、`--confirm-share` 和启动、编辑、试验授权，复验通过才发布。使用不同镜像时，`live-agent`、`compose-desktop`、`live-serve` 都要加 `--with-linux-image "$SECOND_IMAGE"`。步骤见 `docs/desktop/desktop-live.md`。
 
-### 升级后复验编辑器
+### 升级后复验桌面工具
 
-`"$CLI" review-desktop "$OLD" --pin "$PIN" --app /usr/bin/pluma --confirm-open` 可预览 0.52 起的 `--suggest` 服务，也支持 0.39 起的 `--learn-text` 和 0.40 起的 `--discover-text`。使用镜像时带上新版的 `--linux-image "$NEW"`。
+`"$CLI" review-desktop "$OLD" --pin "$PIN" --app /usr/bin/pluma --confirm-open` 支持 0.39 起的 `--learn-text`、0.40 起的 `--discover-text`、0.52 起的 `--suggest` 和 0.57 起的独立设置。复验 Gucharmap 字号时改用 `--app /usr/bin/gucharmap --only desktop_set_font_size`。使用镜像时带上新版的 `--linux-image "$NEW"`。
 
 核对 `plans` 和 `approval`，追加 `--approve-visible "$APPROVAL" --confirm-edit --confirm-trials --out renewed`。仅复验部分操作时用 `--only`。检查 `unchanged` 和新目录的 `mcp.json`。没有工具通过时不会生成服务。仅文本学习模式允许用 `--rebind 旧操作名=新菜单工具名` 重新预览并批准改名。
 

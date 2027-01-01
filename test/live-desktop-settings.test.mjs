@@ -3,8 +3,11 @@ import test from 'node:test'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { automaticPreview, inspect, locate } from '../dist/live/desktop.js'
-import { learnSettings, proposeSettings } from '../dist/live/desktop-settings.js'
+import { automaticPreview, desktopApproval, inspect, locate } from '../dist/live/desktop.js'
+import { describe } from '../dist/live/manifest.js'
+import { priorPaths, retestDesktop } from '../dist/live/desktop-review.js'
+import { VERSION } from '../dist/version.js'
+import { learnSettings, proposeSettings, settingsProposal } from '../dist/live/desktop-settings.js'
 import { control } from '../dist/live/desktop-host.js'
 import { createLive } from '../dist/live/index.js'
 import { desktopSource, hash } from '../dist/live/local.js'
@@ -124,9 +127,7 @@ test('setting scope cannot be combined with other modes or grants', async (t) =>
   assert.deepEqual(await readdir(root), [])
 })
 
-function session() {
-  const start = view()
-  const controls = inspect(start).slice(0, 3)
+function session(start = view(), controls = inspect(start).slice(0, 3)) {
   const s = {
     start,
     current: structuredClone(start),
@@ -265,4 +266,126 @@ test('momentary buttons, drift, failed resets and altered proofs cannot authoriz
   await assert.rejects(set.run({ value: true }), /SETTINGS_READBACK/)
   await assert.rejects(set.run({ value: true }), /SESSION/)
   assert.equal(b.calls.length, 1)
+})
+
+test('review uses only prior reversible settings and binds the new sample plan before dispatch', async () => {
+  const engine = '0.57.0'
+  const windowIdentity = (start) => {
+    const identity = {
+      initial: digest(start),
+      bundle: 'local.test',
+      bridgeDigest: hash('bridge'),
+      candidates: inspect(start),
+    }
+    return { ...identity, approval: desktopApproval(source, identity) }
+  }
+  const start = view()
+  const identity = windowIdentity(start)
+  const original = settingsProposal(identity.approval, plan(start).controls, engine)
+  const learned = await learnSettings(session(), original)
+  const before = {
+    engine,
+    identity: { ...identity, ...learned.identity },
+    actions: describe(learned),
+    source: desktopSource.parse({
+      ...source,
+      selected: original.controls.map((c) => c.name),
+      approval: identity.approval,
+      trials: true,
+      settingsApproval: original.approval,
+    }),
+  }
+  const paths = await priorPaths(before)
+  const pin = digest(before)
+  const [grid, outline, scale] = original.controls.map((s) => s.tool)
+  const trials = []
+  let current = view([{ ...toggle, label: 'Snap' }, number, checkbox, toggle])
+  const open = async (source, expected, scope, request) => {
+    assert.equal(request.settings, true)
+    assert.equal(expected, undefined)
+    const id = windowIdentity(current)
+    const proposal = proposeSettings(current, id.approval, id.candidates, request.selected)
+    if (!request.approval)
+      return { identity: id, preview: { settingsProposal: proposal }, close: async () => {} }
+    assert.equal(request.previousPin, pin)
+    assert.equal(request.approval, proposal.approval)
+    const binding = session(
+      current,
+      request.selected.map((n) => id.candidates.find((c) => c.name === n)),
+    )
+    trials.push(binding)
+    const app = await learnSettings(binding, proposal)
+    return {
+      ...app,
+      identity: { ...id, ...app.identity },
+      source: desktopSource.parse({
+        ...source,
+        approval: id.approval,
+        settingsApproval: request.approval,
+        retainedFrom: request.previousPin,
+        selected: request.selected,
+        trials: true,
+      }),
+    }
+  }
+  const review = (o = {}) => retestDesktop(before, paths, source, { pin, ...o }, describe, open)
+  const all = (await review()).report
+  assert.deepEqual(all.available, [grid, outline, scale])
+  assert.deepEqual(all.relocated, [grid, outline, scale])
+  assert.deepEqual(
+    all.plans.map((p) => p.setting),
+    original.controls,
+  )
+  const only = [scale]
+  const narrow = (await review({ only })).report
+  for (const approveVisible of [
+    windowIdentity(current).approval,
+    original.approval,
+    narrow.approval,
+  ])
+    await assert.rejects(review({ approveVisible }), /DESKTOP_APPROVAL/)
+  await assert.rejects(review({ rebind: ['x=y'] }), /REVIEW_BINDING/)
+  await assert.rejects(review({ only: ['desktop_set_snap'] }), /REVIEW_SCOPE/)
+  assert.deepEqual(trials, [])
+  const { kept, report } = await review({ only, approveVisible: narrow.approval })
+  assert.deepEqual(report.unchanged, only)
+  assert.deepEqual(report.skipped, [grid, outline])
+  assert.deepEqual(
+    kept.actions.map((a) => a.name),
+    ['desktop_read', scale],
+  )
+  assert.equal(trials.length, 1)
+  assert.ok(trials[0].closed && trials[0].calls.length === 6)
+  assert.ok(trials[0].calls.every(([slot]) => slot === 1))
+  assert.deepEqual(
+    (await priorPaths({ ...kept, engine: VERSION })).map((p) => p.action.name),
+    only,
+  )
+
+  // One removed control, a new default, and a wider domain must not inherit a grant.
+  current = view([
+    { ...toggle, value: true },
+    { ...number, max: 200 },
+  ])
+  const drift = (await review()).report
+  assert.deepEqual(drift.available, [])
+  assert.deepEqual(drift.removed, [outline])
+  assert.deepEqual(
+    drift.changed.map((c) => c.name),
+    [grid, scale],
+  )
+  const empty = await review({ approveVisible: drift.approval })
+  assert.equal(empty.kept, undefined)
+  await assert.rejects(review({ approveVisible: all.approval }), /APPROVAL/)
+  assert.equal(trials.length, 1)
+  for (const change of [
+    (m) => m.actions.pop(),
+    (m) => (m.actions[3].inputSchema.properties.value.maximum = 101),
+    (m) => (m.actions[0].mutates = true),
+    (m) => (m.actions[2].name = 'desktop_set_snap'),
+  ]) {
+    const bad = structuredClone(before)
+    change(bad)
+    await assert.rejects(priorPaths(bad), /REVIEW_PROOF/)
+  }
 })

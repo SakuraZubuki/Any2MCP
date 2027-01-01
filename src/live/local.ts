@@ -266,7 +266,9 @@ export const desktopSource = z
         s.selected.length >= 2 &&
         s.selected.length <= 7),
   )
-  .refine((s) => !s.retainedFrom || s.discoverText === true || !!s.suggestions)
+  .refine(
+    (s) => !s.retainedFrom || s.discoverText === true || !!s.suggestions || !!s.settingsApproval,
+  )
   .refine(
     (s) =>
       !s.task ||

@@ -467,7 +467,8 @@ export async function reviewDesktop(
   // same-named executable on the host or implicitly reuse the previous image.
   if (m.source.image && !o.linuxImage) throw Error('DESKTOP_IMAGE_GRANT')
   const before = { ...m, source: m.source }
-  if (m.source.suggestions && o.rebind !== undefined) throw Error('DESKTOP_REVIEW_BINDING')
+  if ((m.source.suggestions || m.source.settingsApproval) && o.rebind !== undefined)
+    throw Error('DESKTOP_REVIEW_BINDING')
   const paths = await priorPaths(before)
   if (
     o.only &&

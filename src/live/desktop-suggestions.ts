@@ -127,7 +127,7 @@ export const windowCandidate = z.strictObject({
   title: z.string(),
   control: z.strictObject(control.shape).omit({ disabled: true, selected: true, value: true }),
 })
-function unique(candidates: Candidate[]) {
+export function uniqueCandidates(candidates: Candidate[]) {
   return (
     desktopSelection.safeParse(candidates.map((c) => c.name)).success &&
     candidates.every(
@@ -160,7 +160,7 @@ export async function approvedSuggestions(path: string, approval: string) {
   check(
     approval === suggestions.approval &&
       approval === digest(identity.approval, candidates, suggestions) &&
-      unique(candidates) &&
+      uniqueCandidates(candidates) &&
       same(
         canonical(suggestions.plans, inventory(candidates, candidates))?.menus,
         suggestions.menus,
@@ -234,7 +234,7 @@ export function verifyPriorSuggestions(
   check(
     typeof engine === 'string' &&
       engine.length > 0 &&
-      unique(candidates) &&
+      uniqueCandidates(candidates) &&
       matches(source, candidates, prior, engine),
     'REVIEW_PROOF',
   )
@@ -247,7 +247,7 @@ export function retestSuggestions(
   plans: WindowPlan[],
 ): WindowSuggestions {
   const parsed = windowSuggestions.safeParse({ approval, menus, plans })
-  check(parsed.success && unique(candidates), 'REVIEW_PROOF')
+  check(parsed.success && uniqueCandidates(candidates), 'REVIEW_PROOF')
   const scope = canonical(parsed.data.plans, inventory(candidates, candidates))
   check(scope && scope.menus.every((m) => menus.includes(m)), 'REVIEW_PROOF')
   return { ...parsed.data, approval: digest(approval, candidates, parsed.data) }
@@ -260,7 +260,7 @@ export function mapWindowPlan(plan: WindowPlan, previous: Candidate[], current: 
   let resultTitle: string | undefined
   let status: 'available' | 'removed' | 'changed' = 'available'
   let moved = false
-  check(unique(previous), 'REVIEW_PROOF')
+  check(uniqueCandidates(previous), 'REVIEW_PROOF')
   for (const name of [...plan.tools, ...(plan.result ? [plan.result] : [])]) {
     const old = previous.find((c) => c.name === name)
     check(old, 'REVIEW_PROOF')

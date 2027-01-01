@@ -19,14 +19,27 @@ FROM catalog AS qt
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y featherpad kcalc color-picker x11-utils && rm -rf /var/lib/apt/lists/*
 USER app
 
+FROM catalog AS dialogs
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=24 install --no-install-recommends -y kcolorchooser x11-utils && rm -rf /var/lib/apt/lists/*
+USER app
+
+
 FROM catalog AS forms
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y gcolor3 gucharmap && rm -rf /var/lib/apt/lists/*
 USER app
 
-FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS gtk
 RUN apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=12 update && \
 DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
 dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xvfb xauth fonts-dejavu-core \
 galculator mousepad pluma mate-calc l3afpad geany && rm -rf /var/lib/apt/lists/*
 USER node
 WORKDIR /tmp
+
+FROM gtk AS earlier
+USER root
+RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=24 install --no-install-recommends -y gucharmap && rm -rf /var/lib/apt/lists/*
+USER node
+
+FROM gtk

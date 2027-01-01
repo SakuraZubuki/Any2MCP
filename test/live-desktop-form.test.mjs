@@ -352,6 +352,39 @@ test('field probes reverse the second pass, rotate past coupled values and recor
   assert.doesNotMatch(JSON.stringify(result), /feedback|neighbour|linked |Independent form/)
 })
 
+test('a conditionally inactive field is tried later with the same budget and verified twice', async () => {
+  const { b } = fieldProbe()
+  const [first, second] = b.actions
+  const perform = b.perform
+  b.perform = async (before, c, value) => {
+    const result = await perform(before, c, value)
+    const fields = result.after.controls
+    fields[2].value = Number(fields[1].value)
+      ? b.render(fields.slice(0, 2).map((f) => f.value))
+      : ''
+    fields[3].value = before.controls[3].value
+    return result
+  }
+  const { fieldProposal } = await discover(b)
+  assert.deepEqual(b.passes, [])
+  const { fieldEvidence, suggestions } = await discover(b, fieldProposal.approval)
+  const { trials } = fieldEvidence
+  assert.deepEqual(
+    trials.map((t) => t.tool),
+    [first, second, second, first, second, first],
+  )
+  assert.deepEqual(trials[0].changed, [])
+  assert.deepEqual(trials[3].changed, [channel])
+  assert.deepEqual(trials[5].changed, [channel])
+  assert.notEqual(trials[3].input, trials[5].input)
+  assert.equal(b.passes.flat().length, 12)
+  for (const i of [0, 2, 4]) assert.deepEqual(b.passes[i], b.passes[i + 1])
+  assert.deepEqual(
+    suggestions.plans.map((p) => p.tools),
+    [[first, second].sort()],
+  )
+})
+
 test('field probes preserve multiline samples and distinguish text mirrors from transformations', async () => {
   const { b, inputs, outputs, run } = fieldProbe(['text', 'multiline'])
   const original = b.perform

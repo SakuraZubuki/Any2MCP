@@ -248,7 +248,7 @@ export function liveCommands(program: Command) {
     })
   base('review-desktop <bundle>')
     .description(
-      'Preview text or suggested desktop tools on a new version. Retest approved paths and publish only unchanged tools.',
+      'Preview text, settings or suggested desktop tools on a new version. Retest approved paths and publish only unchanged tools.',
     )
     .requiredOption('--app <app>', 'trusted macOS app or Linux executable to review')
     .requiredOption('--pin <digest>', 'pin of the previous desktop service')

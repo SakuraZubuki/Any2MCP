@@ -2,6 +2,14 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { desktopApproval, openDesktop, type Candidate } from './desktop.js'
+import { describe as contracts } from './manifest.js'
+import { priorSettings } from './desktop-settings-proof.js'
+import {
+  settingContracts,
+  settingsProposal,
+  type Setting,
+  type SettingsProposal,
+} from './desktop-settings.js'
 import { batchEvidence } from './desktop-batch-proof.js'
 import {
   mapWindowPlan,
@@ -28,17 +36,26 @@ type Snapshot = {
 }
 const candidates = z.array(windowCandidate).max(64)
 type Task = { plan: WindowPlan; evidence: ReturnType<typeof batchEvidence> }
-type Path = { action: Action; controls: Candidate[]; task?: Task }
+type Path = { action: Action; controls: Candidate[]; task?: Task; setting?: Setting }
 type Mapped = {
   action: Action
   tools: string[]
   titles: string[]
   task?: Task
+  setting?: Setting
   resultTitle?: string
 }
 type Change = { name: string; reason: string }
 
-export const batchEngines = ['0.52.0', '0.53.0', '0.54.0', '0.55.0', '0.56.0', VERSION] as const
+export const batchEngines = [
+  '0.52.0',
+  '0.53.0',
+  '0.54.0',
+  '0.55.0',
+  '0.56.0',
+  '0.57.0',
+  VERSION,
+] as const
 
 function priorTasks({ source, engine, identity: id, actions }: Snapshot): Path[] {
   const { plans } = source.suggestions!
@@ -72,7 +89,7 @@ function priorTasks({ source, engine, identity: id, actions }: Snapshot): Path[]
 export async function priorPaths({ source: s, engine, identity: id, actions }: Snapshot) {
   const names = s.selected
   check(
-    (s.discoverText || s.learnText || s.suggestions) &&
+    (s.discoverText || s.learnText || s.suggestions || s.settingsApproval) &&
       names &&
       s.approval &&
       s.approval === id.approval &&
@@ -82,6 +99,16 @@ export async function priorPaths({ source: s, engine, identity: id, actions }: S
       id.bundle,
     'REVIEW_PROOF',
   )
+  if (s.settingsApproval) {
+    const { controls } = priorSettings(engine, s, id)
+    check(same(actions, contracts({ tools: settingContracts(controls) })), 'REVIEW_PROOF')
+    const inventory = candidates.parse(id.candidates)
+    return controls.map((setting, i): Path => {
+      const matched = inventory.filter((c) => c.name === setting.name)
+      check(matched.length === 1, 'REVIEW_PROOF')
+      return { action: actions[i + 1]!, controls: matched, setting }
+    })
+  }
   if (s.suggestions) return priorTasks({ source: s, engine, identity: id, actions })
   check(engine !== '0.39.0' || s.learnText, 'REVIEW_PROOF')
   const inventory = candidates.parse(id.candidates)
@@ -141,6 +168,7 @@ export function mapPaths(
   identity: Record<string, unknown>,
   rebind: string[] = [],
   previous?: Record<string, unknown>,
+  settings?: SettingsProposal | null,
 ) {
   const current = candidates.parse(identity.candidates)
   const oldTitles = new Set(candidates.parse(previous?.candidates ?? []).map((c) => c.title))
@@ -167,8 +195,23 @@ export function mapPaths(
     )
     requested.set(name, menu)
   }
-  for (const { action, controls, task } of paths) {
+  for (const { action, controls, task, setting } of paths) {
     const { name } = action
+    if (setting) {
+      check(!rebind.length, 'REVIEW_BINDING')
+      const prior = controls[0]!
+      const match = exact(prior, current)
+      const item = settings?.controls.find((s) => s.name === prior.name)
+      if (!current.some((c) => c.title === prior.title)) removed.push(name)
+      else if (!match || match.name !== prior.name || !item)
+        changed.push({ name, reason: 'control' })
+      else if (!same(item, setting)) changed.push({ name, reason: 'setting' })
+      else {
+        if (!same(match.control.path, prior.control.path)) relocated.push(name)
+        plans.push({ action, setting: item, tools: [item.name], titles: [item.title] })
+      }
+      continue
+    }
     if (task) {
       check(!rebind.length, 'REVIEW_BINDING')
       const mapped = mapWindowPlan(task.plan, controls, current)
@@ -241,7 +284,9 @@ export async function retestDesktop(
 ) {
   const old = before.source
   check(!!source.linux === !!old.linux && (!old.linux || old.file === source.file), 'REVIEW_APP')
-  const preview = await open(source)
+  const preview = old.settingsApproval
+    ? await open(source, undefined, undefined, { settings: true, selected: old.selected })
+    : await open(source)
   const view = preview.identity
   await preview.close()
   check(view.bundle === before.identity.bundle && typeof view.approval === 'string', 'REVIEW_APP')
@@ -250,6 +295,9 @@ export async function retestDesktop(
     view,
     options.rebind,
     before.identity,
+    preview.preview && 'settingsProposal' in preview.preview
+      ? preview.preview.settingsProposal
+      : undefined,
   )
   const available = plans.map((p) => p.action.name)
   const digest = (scope: string[]) =>
@@ -259,7 +307,13 @@ export async function retestDesktop(
         view.approval,
         plans
           .filter((p) => scope.includes(p.action.name))
-          .map((p) => (p.task ? [VERSION, p.task.plan] : p.tools)),
+          .map((p) =>
+            p.setting
+              ? [VERSION, 'settings', p.setting]
+              : p.task
+                ? [VERSION, p.task.plan]
+                : p.tools,
+          ),
       ]),
     )
   const selected = options.only ?? available
@@ -286,11 +340,12 @@ export async function retestDesktop(
     skipped,
     changed,
     unchanged,
-    plans: plans.map(({ action, tools, titles, task, resultTitle }) => ({
+    plans: plans.map(({ action, tools, titles, task, setting, resultTitle }) => ({
       name: action.name,
       tools,
       titles,
       ...(task && { kind: task.plan.kind }),
+      ...(setting && { kind: 'setting', setting }),
       ...(task?.plan.result && { result: task.plan.result, resultTitle }),
     })),
   }
@@ -302,6 +357,39 @@ export async function retestDesktop(
     'APPROVAL',
   )
   const approvalId = view.approval
+  if (old.settingsApproval) {
+    const approved = plans.filter((p) => selected.includes(p.action.name))
+    if (!approved.length) return { report }
+    // Re-derive the reduced proposal from this review. Neither a window
+    // digest nor an approval for a wider set is sent to the native bridge.
+    const proposal = settingsProposal(
+      approvalId,
+      approved.map((p) => p.setting!),
+    )
+    const app = await open(source, undefined, undefined, {
+      settings: true,
+      approval: proposal.approval,
+      selected: proposal.controls.map((s) => s.name),
+      previousPin: options.pin,
+    })
+    try {
+      const actions = describe(app)
+      const { identity, source: kept } = app
+      check(
+        kept.retainedFrom === options.pin &&
+          kept.approval === approvalId &&
+          identity.approval === approvalId &&
+          identity.initial === view.initial &&
+          same(priorSettings(VERSION, kept, identity), proposal) &&
+          same(actions, [before.actions[0], ...approved.map((p) => p.action)]),
+        'REVIEW_PROOF',
+      )
+      unchanged.push(...approved.map((p) => p.action.name))
+      return { report, kept: { source: kept, actions, identity } }
+    } finally {
+      await app.close()
+    }
+  }
   function batchSource(retained: WindowPlan[]) {
     return desktopSource.parse({
       ...source,

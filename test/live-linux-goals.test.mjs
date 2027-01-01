@@ -554,6 +554,13 @@ for (const { app, linuxImage, fields, alpha, channel, sample, passive } of [
     sample: { hue: '210', sat: '153', val: '204' },
     passive: [{ title: 'Text', count: 2 }],
   },
+  {
+    app: 'kcolorchooser',
+    linuxImage: process.env.ANY2MCP_ATSPI_DIALOGS_IMAGE,
+    fields: ['Hue:', 'Sat:', 'Val:'],
+    channel: 'HTML:',
+    sample: { hue: '210', sat: '153', val: '204' },
+  },
 ])
   test(
     'AT-SPI2 discovers both ' + app + ' field groups without a model or demonstrations',
@@ -573,19 +580,26 @@ for (const { app, linuxImage, fields, alpha, channel, sample, passive } of [
         out = join(root, 'service')
       const view = await createLive('desktop', target, {
         ...open,
-        discoverFields: true,
+        auto: true,
         out: preview,
       })
+      assert.deepEqual(view.discovery, { mode: 'fields', menus: [] })
       assert.deepEqual(view.actions, ['desktop_read'])
       assert.equal(view.edit, false)
       assert.equal(view.fieldEvidence, undefined)
       assert.equal(view.suggestions, undefined)
       const { approval, inputs, outputs } = view.fieldProposal
-      assert.deepEqual(inputs.map((c) => c.title).sort(), [...rgb, ...fields, alpha].sort())
-      assert.deepEqual(
-        outputs.map((c) => c.title).sort(),
-        [...rgb, ...fields, alpha, channel].sort(),
-      )
+      const writable = [...rgb, ...fields, ...(alpha ? [alpha] : [])]
+      assert.deepEqual(inputs.map((c) => c.title).sort(), writable.sort())
+      assert.deepEqual(outputs.map((c) => c.title).sort(), [...writable, channel].sort())
+      if (app === 'kcolorchooser') {
+        // The host dialog also contains confirmation, screen-picking,
+        // and custom-palette buttons. None can participate in discovery.
+        assert.deepEqual(
+          view.identity.candidates.map((c) => c.title).sort(),
+          [...writable, channel].sort(),
+        )
+      }
       assert.deepEqual(view.fieldProposal.passive, passive)
       for (const c of inputs) assert.equal(new Set(c.samples).size, 3)
       const run = { ...trial, discoverFields: true, out: probe }
@@ -635,8 +649,8 @@ for (const { app, linuxImage, fields, alpha, channel, sample, passive } of [
       assert.deepEqual(service.actions.slice().sort(), ['desktop_read', rgbTool, hsvTool].sort())
       for (const dir of [preview, probe]) await rm(dir, { recursive: true })
       await withLive(out, service.pin, grant, async (client) => {
-        const unused = inputs.find((c) => c.title === alpha)
-        await assert.rejects(call(client, unused.name, { value: 33 }), /not found/)
+        const unused = alpha ? inputs.find((c) => c.title === alpha).name : 'desktop_press_ok'
+        await assert.rejects(call(client, unused, { value: 33 }), /not found/)
         if (passive)
           await assert.rejects(call(client, 'desktop_set_text', { value: 'x' }), /not found/)
         for (const [name, params, expected] of [

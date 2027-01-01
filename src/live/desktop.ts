@@ -304,7 +304,7 @@ type SuggestionPreview =
 type Request =
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
-  | { settings: true; approval?: string }
+  | { settings: true; approval?: string; selected?: string[]; previousPin?: string }
   | { fields: true; approval?: never; approveFields?: string }
   | {
       approval?: never
@@ -759,24 +759,36 @@ export async function openDesktop(
     const operations = !!((request && 'operations' in request) || source.operationApproval)
     const proposal = task ? proposeTask(source, approval, candidates, task) : undefined
     const group = operations ? proposeOperations(source, approval, candidates, start) : undefined
+    const review = request && 'settings' in request ? request : undefined
     const settings =
-      (request && 'settings' in request) || source.settingsApproval
-        ? proposeSettings(start, approval, candidates)
+      review || source.settingsApproval
+        ? proposeSettings(
+            start,
+            approval,
+            candidates,
+            review?.selected ?? (source.retainedFrom ? source.selected : undefined),
+          )
         : undefined
-    const settingsGrant =
-      source.settingsApproval ?? (request && 'settings' in request ? request.approval : undefined)
+    const settingsGrant = source.settingsApproval ?? review?.approval
     if (settingsGrant) {
       check(settings && settings.approval === settingsGrant, 'SETTINGS_APPROVAL')
       const selected = settings.controls.map((c) => c.name)
-      if (request)
+      if (review) {
+        check(
+          review.selected
+            ? review.previousPin && same(review.selected, selected)
+            : !review.previousPin,
+          'SETTINGS_SCOPE',
+        )
         source = desktopSource.parse({
           ...source,
           approval,
           selected,
           trials: true,
           settingsApproval: settingsGrant,
+          ...(review.previousPin ? { retainedFrom: review.previousPin } : {}),
         })
-      else check(expected && same(selected, source.selected), 'SETTINGS_PROOF')
+      } else check(expected && same(selected, source.selected), 'SETTINGS_PROOF')
     }
     const grant =
       request && !('settings' in request)

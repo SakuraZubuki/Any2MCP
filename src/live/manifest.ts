@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { identifier } from '../primitives.js'
 import { VERSION } from '../version.js'
 import { hash, jsonFile, source, type Source } from './local.js'
-import type { LiveApp } from './types.js'
+import type { LiveApp, LiveTool } from './types.js'
 
 export type Grant = {
   linuxImage?: string
@@ -45,7 +45,7 @@ export function authorize(o: Grant, edit: boolean) {
   if (!o.confirmOpen) throw new Error('LIVE_CONFIRM_OPEN')
   if (edit && !o.confirmEdit) throw new Error('LIVE_CONFIRM_EDIT')
 }
-export function describe(app: LiveApp) {
+export function describe(app: { tools: Omit<LiveTool, 'run'>[] }) {
   return app.tools.map((t) => ({
     name: t.name,
     description: t.description,
