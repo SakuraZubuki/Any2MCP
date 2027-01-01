@@ -292,6 +292,97 @@ class SessionTests(unittest.TestCase):
                 self.session.act(snap, {"target": snap.targets[0][0]})
         self.action.do_action.assert_not_called()
 
+    def keypad(self, labels="0123456789+−×÷=", *other, split=False, **kwargs):
+        buttons = [node("BUTTON", text, actions=("click",)) for text in labels]
+        panel = node("PANEL", "", *(buttons[:-1] if split else buttons), *other)
+        display = node("TEXT", "Document")
+        display.value = ""
+        display.flags.update((S.MULTI_LINE, S.EDITABLE))
+        display.get_interfaces = lambda: {"Text", "EditableText"}
+        display.get_relation_set = lambda: []
+        bridge.Atspi.Text.get_character_count.side_effect = lambda n: len(n.value)
+        bridge.Atspi.Text.get_text.side_effect = lambda n, a, b: n.value[a:b]
+        frame = self.gtk_window(panel, display, *([buttons[-1]] if split else []), **kwargs)
+        frame.flags.add(S.ACTIVE)
+        return buttons, panel, frame, display
+
+    def test_gtk4_keypad_enables_only_the_fifteen_reviewed_siblings(self):
+        for labels in ("478956÷1203×−+=", "0123456789+-*/="):
+            others = [node("BUTTON", name, actions=("click",)) for name in
+                      ("mod", ".", "C", "Undo", "Close", "Increase Size", "Decrease Size")]
+            keys, _, _, display = self.keypad(labels, *others)
+            snap = bridge.Snapshot(self.session)
+            self.assertEqual([c["label"] for c, _ in snap.targets if not c["disabled"]], list(labels))
+            for target, _ in snap.targets[15:]:
+                with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+                    self.session.act(snap, {"target": target})
+            key = {"target": snap.targets[0][0]}
+            self.session.menus = frozenset()
+            roots = bridge.Snapshot(self.session)
+            self.assertEqual(roots.view, {**snap.view, "menus": []})
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+                self.session.act(roots, key)
+            self.session.menus = None
+            self.action.do_action.assert_not_called()
+            self.action.do_action.side_effect = lambda n, i: setattr(display, "value", n.get_name()) or True
+            after = self.session.act(snap, key)
+            self.action.do_action.assert_called_once_with(keys[0], 0)
+            self.assertEqual(after.targets[-1][0]["value"], labels[0])
+            self.assertTrue(after.targets[-1][0]["disabled"])
+            self.action.do_action.reset_mock()
+
+    def test_gtk4_keypad_requires_unambiguous_labels_one_panel_and_only_click(self):
+        full = "0123456789+−×÷="
+        for labels in [full[:-1], full[1:], full + "1", full + "-", full + "*", full + "/",
+                       full.replace("3", "03"), full.replace("3", "３"), full.replace("+", "Plus")]:
+            self.keypad(labels)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        for kwargs in ({"split": True}, {"version": "3.24.42"}, {"toolkit": "Qt"}):
+            self.keypad(**kwargs)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        self.keypad(full, node("BUTTON", "-"))
+        self.assertFalse(bridge.Snapshot(self.session).keypad)
+        for change in [
+            lambda k, p, f: k.flags.remove(S.SHOWING),
+            lambda k, p, f: k.flags.remove(S.SENSITIVE),
+            lambda k, p, f: k.flags.add(S.HAS_POPUP),
+            lambda k, p, f: p.flags.remove(S.SENSITIVE),
+            lambda k, p, f: f.flags.remove(S.ACTIVE),
+            lambda k, p, f: setattr(k, "actions", ("press",)),
+            lambda k, p, f: setattr(k, "actions", ("click", "focus")),
+            lambda k, p, f: setattr(k, "get_role", node("TOGGLE_BUTTON").get_role),
+            lambda k, p, f: setattr(p, "get_role", node("GROUPING").get_role),
+            lambda k, p, f: setattr(self.session, "menus", frozenset(["Edit"])),
+        ]:
+            keys, panel, frame, _ = self.keypad()
+            change(keys[-1], panel, frame)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        self.action.do_action.assert_not_called()
+
+    def test_gtk4_keypad_rechecks_the_full_view_and_objects_before_and_after_dispatch(self):
+        keys, panel, _, display = self.keypad()
+        snap = bridge.Snapshot(self.session)
+        request = {"target": snap.targets[0][0]}
+        with self.assertRaisesRegex(bridge.Failure, "INPUT"):
+            self.session.act(snap, {**request, "value": 0})
+        display.value = "1"
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(snap, request)
+        display.value = ""
+        other = node("BUTTON", "=", actions=("click",))
+        other.flags.remove(S.ENABLED)
+        other.get_parent = lambda: panel
+        panel.get_child_at_index = [*keys[:-1], other].__getitem__
+        self.assertEqual(bridge.Snapshot(self.session).view, snap.view)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(snap, request)
+        self.action.do_action.assert_not_called()
+        panel.get_child_at_index = keys.__getitem__
+        self.action.do_action.side_effect = lambda n, i: keys[-1].flags.remove(S.SENSITIVE) or True
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(snap, request)
+        self.action.do_action.assert_called_once_with(keys[0], 0)
+
     def choices(self, *labels, **kwargs):
         buttons = [node("TOGGLE_BUTTON", name, actions=("click",)) for name in labels]
         buttons[0].flags.add(S.CHECKED)

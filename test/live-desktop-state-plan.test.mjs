@@ -273,7 +273,7 @@ async function recordings(t, current, a = current, b = a) {
 test('offline state previews bind current pins and reproduce 0.60 and 0.61 pins', async (t) => {
   for (const kind of ['choice', 'stepper', 'settings']) {
     const current = pair(kind)
-    for (const engine of [VERSION, legacy, '0.61.0', '0.62.0', '0.63.0']) {
+    for (const engine of [VERSION, legacy, '0.61.0', '0.62.0', '0.63.0', '0.64.0']) {
       const previous = pair(kind, engine)
       const { read, preview } = await recordings(t, current, previous)
       const { state } = await read()

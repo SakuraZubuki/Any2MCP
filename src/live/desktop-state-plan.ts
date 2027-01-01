@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { documentProof } from './desktop-document.js'
 import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
-import { hash } from './local.js'
+import { hash, priorGuardedEngines, priorStateEngines } from './local.js'
 import type { Manifest } from './manifest.js'
 import { choiceApproval, type ChoiceProposal } from './desktop-choice.js'
 import { stepperApproval, type StepperProposal } from './desktop-stepper.js'
@@ -57,8 +57,7 @@ export async function stateExamples(
   const prior = a.pin !== o.pin || a.withPin !== o.withPin
   const engine =
     prior && current
-      ? ((['0.63.0', '0.62.0', '0.61.0'] as const).find((v) => earlierPin(current, v) === a.pin) ??
-        '0.60.0')
+      ? ([...priorStateEngines].reverse().find((v) => earlierPin(current, v) === a.pin) ?? '0.60.0')
       : '0.60.0'
   const state: StatePlan = {
     start: stateStamp(a.start),
@@ -219,11 +218,20 @@ export function verifyStateSources(
         : !!(from.choiceApproval || from.stepperApproval)) &&
       same(state.fields, stateParameters(state.fields.map((f) => f.tool))) &&
       (state.read || first.actions.length === state.fields.length + 1) &&
-      !(to.guardDocument && state.prior && state.prior.engine !== '0.63.0'),
+      !(
+        to.guardDocument &&
+        state.prior &&
+        !priorGuardedEngines.some((v) => v === state.prior?.engine)
+      ),
     'COMPOSE_SOURCE',
   )
   verifyDocumentSource(second, document)
   if (state.prior) {
+    if (to.guardDocument)
+      check(
+        !documentProof(second.identity, document).documentEvidence.guard.header,
+        'COMPOSE_SOURCE',
+      )
     const { engine, pin, withPin } = state.prior
     check(
       earlierPin(first, engine) === pin && earlierPin(second, engine) === withPin,

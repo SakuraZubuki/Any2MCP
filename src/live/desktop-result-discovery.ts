@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { digest } from '../generate/project.js'
 import { VERSION } from '../version.js'
 import { desktopApproval } from './desktop.js'
-import { bindResultDocument, dispose } from './desktop-chain.js'
+import { bindResultDocument, bindResultTransform, dispose } from './desktop-chain.js'
 import { traceSha256 } from './desktop-example.js'
 import { fieldProbes } from './desktop-field-results.js'
 import { ensureDesktop as check } from './desktop-host.js'
@@ -15,8 +15,33 @@ import { hash, taskString, type ChainSource } from './local.js'
 import { desktopMode, seal, type Manifest } from './manifest.js'
 import type { LiveApp } from './types.js'
 
-// Derive one independently approvable route per verified producer. No launch,
-// model, GUI action or new example is needed to enumerate these choices.
+// Rebuild the receiving operation contracts from their own trials. A tool
+// with a compatible parameter called 'value' is not sufficient evidence.
+async function receivers(second: Manifest) {
+  type Receiver = { tool: string; transform?: { description: string } }
+  const targets: Receiver[] = []
+  if (desktopMode(second.source) === 'text') {
+    check(!second.storeId, 'COMPOSE_SOURCE')
+    const probes = await resultProbes(second)
+    for (const [i, probe] of probes.entries()) {
+      const action = second.actions[i + 1]!
+      check(probe.mode === 'text' && action.name === probe.tool, 'COMPOSE_SOURCE')
+      targets.push({ tool: probe.tool, transform: { description: action.description } })
+    }
+    check(
+      targets.length && new Set(targets.map((t) => t.tool)).size === targets.length,
+      'COMPOSE_SOURCE',
+    )
+  } else {
+    const document = approvedDocument(second)
+    verifyDocumentSource(second, document)
+    targets.push({ tool: document })
+  }
+  return targets
+}
+
+// Preview the possible handoffs offline. Each approval covers exactly one
+// producer and one recipient, including their independently verified contracts.
 export async function resultChoices(refs: PairRefs, first: Manifest, second: Manifest) {
   const a = first.source,
     b = second.source
@@ -43,8 +68,7 @@ export async function resultChoices(refs: PairRefs, first: Manifest, second: Man
     'COMPOSE_SOURCE',
   )
   check(a.image === refs.image && b.image === (refs.withImage ?? refs.image), 'IMAGE_GRANT')
-  const document = approvedDocument(second)
-  verifyDocumentSource(second, document)
+  const targets = await receivers(second)
   const probes =
     a.suggestions || a.formResult || a.discoverEffects
       ? await fieldProbes(first)
@@ -58,13 +82,10 @@ export async function resultChoices(refs: PairRefs, first: Manifest, second: Man
       new Set(probes.map((p) => p.tool)).size === probes.length,
     'COMPOSE_SOURCE',
   )
-  const choices = probes.map(({ mode, tool, samples }, i) => {
+  const choices = probes.flatMap(({ mode, tool, samples }, i) => {
     const action = first.actions[i + 1]!
-    const name = plannedName(tool, document)
     check(
       mode === desktopMode(a) &&
-        name !== tool &&
-        name !== document &&
         samples.length === 2 &&
         samples.every(
           (s) =>
@@ -76,31 +97,36 @@ export async function resultChoices(refs: PairRefs, first: Manifest, second: Man
         samples[0].outputSha256 !== samples[1].outputSha256,
       'COMPOSE_SOURCE',
     )
-    const preview = {
-      plan: { mode, first: tool, second: document, name },
-      pins: [refs.first.pin, refs.second.pin],
-      applications: [a.file, b.file],
-      description: action.description,
-      inputSchema: action.inputSchema,
-      binding: {
-        from: 'first.text',
-        to: 'second.' + document + '.value',
-        verification: 'both-windows+resource',
-      },
-      samples,
-    }
-    const approval = hash(
-      JSON.stringify([
-        VERSION,
-        'discover-result',
-        refs.first.directory,
-        refs.second.directory,
-        refs.image,
-        refs.withImage,
-        preview,
-      ]),
-    )
-    return { ...preview, approval }
+    return targets.map(({ tool: recipient, transform }) => {
+      const name = plannedName(tool, recipient)
+      check(name !== tool && name !== recipient, 'COMPOSE_SOURCE')
+      const preview = {
+        plan: { mode, first: tool, second: recipient, name },
+        ...(transform && { transform }),
+        pins: [refs.first.pin, refs.second.pin],
+        applications: [a.file, b.file],
+        description: action.description,
+        inputSchema: action.inputSchema,
+        binding: {
+          from: 'first.text',
+          to: 'second.' + recipient + '.value',
+          verification: 'both-windows+resource',
+        },
+        samples,
+      }
+      const approval = hash(
+        JSON.stringify([
+          VERSION,
+          'discover-result',
+          refs.first.directory,
+          refs.second.directory,
+          refs.image,
+          refs.withImage,
+          preview,
+        ]),
+      )
+      return { ...preview, approval }
+    })
   })
   check(new Set(choices.map((c) => c.plan.name)).size === choices.length, 'COMPOSE_SOURCE')
   return choices
@@ -109,31 +135,51 @@ type Choice = Awaited<ReturnType<typeof resultChoices>>[number]
 
 function witnessDigest(
   approval: string,
-  blank: string,
+  blank: string | undefined,
   input: string,
+  handoff: string,
   output: string,
   trace: string,
 ) {
-  return hash(JSON.stringify([approval, blank, input, output, trace]))
+  return hash(
+    JSON.stringify(
+      blank === undefined
+        ? [approval, 'transform', input, handoff, output, trace]
+        : [approval, blank, input, output, trace],
+    ),
+  )
 }
 
 export async function verifyResultDiscovery(s: ChainSource, first: Manifest, second: Manifest) {
-  const { document, ...plan } = s.plan
+  const { document, transform, ...plan } = s.plan
   const choice = (await resultChoices(s, first, second)).find(
-    (c) => c.approval === document?.approval,
+    (c) => c.approval === (document ?? transform)?.approval,
   )
-  check(document && choice && same(plan, choice.plan), 'COMPOSE_PROOF')
+  check(
+    !!document !== !!transform &&
+      choice &&
+      !!choice.transform === !!transform &&
+      same(plan, choice.plan),
+    'COMPOSE_PROOF',
+  )
+  if (transform)
+    check(
+      s.demo.outputSha256 !== s.check.outputSha256 &&
+        [s.demo, s.check].some((w) => w.handoffSha256 !== w.outputSha256),
+      'COMPOSE_PROOF',
+    )
   for (const [i, w] of [s.demo, s.check].entries()) {
     const sample = choice.samples[i]!
     check(
       w.inputSha256 === inputSha256(sample.input) &&
-        w.outputSha256 === sample.outputSha256 &&
+        (transform || w.outputSha256 === sample.outputSha256) &&
         w.handoffSha256 === sample.outputSha256 &&
         w.digest ===
           witnessDigest(
             choice.approval,
-            document.blank,
+            document?.blank,
             w.inputSha256,
+            w.handoffSha256,
             w.outputSha256,
             w.traceSha256,
           ),
@@ -152,16 +198,14 @@ export async function tryResults(
   async function trial(index: number, prior?: string) {
     const apps = await open()
     try {
-      const blank = stateStamp(documentView.parse(await readDesktop(apps.second)))
+      const blank = choice.transform
+        ? undefined
+        : stateStamp(documentView.parse(await readDesktop(apps.second)))
       check(!prior || blank === prior, 'COMPOSE_PROOF')
-      const { first, second } = bindResultDocument(
-        apps.first,
-        apps.second,
-        plan.mode,
-        plan.first,
-        plan.second,
-        blank,
-      )
+      const { first, second } =
+        blank === undefined
+          ? bindResultTransform(apps.first, apps.second, plan.mode, plan.first, plan.second)
+          : bindResultDocument(apps.first, apps.second, plan.mode, plan.first, plan.second, blank)
       await first.blank()
       await second.blank()
       const { input, outputSha256 } = choice.samples[index]!
@@ -172,7 +216,7 @@ export async function tryResults(
       )
       const right = await second.run({ value: left.text })
       check(
-        right.text === left.text &&
+        (choice.transform || right.text === left.text) &&
           (await first.verify()).stamp === left.stamp &&
           (await second.verify()).stamp === right.stamp,
         'COMPOSE_REPLAY',
@@ -188,7 +232,14 @@ export async function tryResults(
         handoff: left.text,
         output: right.text,
         traceSha256: trace,
-        digest: witnessDigest(approval, blank, inputSha256(input), outputSha256, trace),
+        digest: witnessDigest(
+          approval,
+          blank,
+          inputSha256(input),
+          outputSha256,
+          hash(right.text),
+          trace,
+        ),
       }
       return { blank, example }
     } finally {
@@ -197,5 +248,13 @@ export async function tryResults(
   }
   const a = await trial(0)
   const b = await trial(1, a.blank)
-  return { document: { approval, blank: a.blank }, trials: [a.example, b.example] as const }
+  const trials = [a.example, b.example] as const
+  if (a.blank !== undefined) return { document: { approval, blank: a.blank }, trials }
+  // Both samples must distinguish the results, and at least one must
+  // demonstrate the second operation rather than a plain transfer.
+  check(
+    a.example.output !== b.example.output && trials.some((t) => t.handoff !== t.output),
+    'COMPOSE_REPLAY',
+  )
+  return { transform: { approval }, trials }
 }

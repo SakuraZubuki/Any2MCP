@@ -1,10 +1,11 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
+import { digest } from '../generate/project.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { bindDocument, bindState } from './desktop-state-chain.js'
 import { traceSha256 } from './desktop-example.js'
 import { textInput } from './desktop-text.js'
-import { textResource } from './desktop-text-search.js'
+import { checks, textResource } from './desktop-text-search.js'
 import { chainSource, desktopSelection, hash, taskOutput, type ChainSource } from './local.js'
 import type { LiveApp } from './types.js'
 import { inputSha256, mergeFields, splitFields, targetFields } from './desktop-params.js'
@@ -31,7 +32,12 @@ const observation = z.object({
     .optional(),
 })
 
-function bind(app: LiveApp, name: string, mode: Plan['mode']) {
+function bind(
+  app: LiveApp,
+  name: string,
+  mode: Plan['mode'],
+  onBlank?: (v: z.infer<typeof observation>) => void,
+) {
   const reads = app.tools.filter((t) => t.name === 'desktop_read')
   const writes = app.tools.filter((t) => t.name === name)
   const files = app.exports?.filter((e) => e.extension === 'txt')
@@ -78,6 +84,7 @@ function bind(app: LiveApp, name: string, mode: Plan['mode']) {
   async function blank() {
     const v = project(await read.run({}))
     check(v.text === '' && v.document === undefined, 'CHAIN_READBACK')
+    onBlank?.(v)
   }
   async function verify(output?: Record<string, unknown>) {
     const returned = output && project(output)
@@ -101,14 +108,7 @@ function bind(app: LiveApp, name: string, mode: Plan['mode']) {
   return { tool, contract, blank, run, verify, file }
 }
 
-export function bindResultDocument(
-  first: LiveApp,
-  second: LiveApp,
-  mode: 'task' | 'text',
-  name: string,
-  document: string,
-  blank: string,
-) {
+function bindProducer(first: LiveApp, second: LiveApp, mode: 'task' | 'text', name: string) {
   check(first !== second && (mode === 'task' || mode === 'text'), 'CHAIN_SCOPE')
   const source = bind(first, name, mode)
   let stamp: string | undefined
@@ -123,10 +123,69 @@ export function bindResultDocument(
     check(fresh.stamp === stamp, 'CHAIN_READBACK')
     return fresh
   }
-  return {
-    first: { ...source, run, verify },
-    second: bindDocument(second, document, blank, verify),
+  return { ...source, run, verify }
+}
+
+export function bindResultDocument(
+  first: LiveApp,
+  second: LiveApp,
+  mode: 'task' | 'text',
+  name: string,
+  document: string,
+  blank: string,
+) {
+  const source = bindProducer(first, second, mode, name)
+  return { first: source, second: bindDocument(second, document, blank, source.verify) }
+}
+
+const textReply = observation.strict().extend({
+  applied: z.literal(true),
+  changed: z.boolean(),
+  states: z.array(digest).min(3).max(4),
+})
+
+export function bindResultTransform(
+  first: LiveApp,
+  second: LiveApp,
+  mode: 'task' | 'text',
+  name: string,
+  transform: string,
+) {
+  const op = transform.slice('desktop_'.length)
+  check(transform === 'desktop_' + op && Object.hasOwn(checks, op), 'CHAIN_SCOPE')
+  const source = bindProducer(first, second, mode, name)
+  let empty: z.infer<typeof observation> | undefined
+  const target = bind(second, transform, 'text', (view) => {
+    check(!empty || same(empty, view), 'CHAIN_READBACK')
+    empty = view
+  })
+  check(same(target.contract.schema, z.toJSONSchema(textInput, { io: 'input' })), 'CHAIN_SCOPE')
+
+  async function run(input: Record<string, unknown>) {
+    const args = textInput.safeParse(input)
+    check(args.success, 'CHAIN_HANDOFF')
+    const { text } = await source.verify()
+    check(text === args.data.value, 'CHAIN_HANDOFF')
+    // The editor can change while waiting for the producer's independent read.
+    await target.blank()
+    check(source.file.read().equals(Buffer.from(text)), 'CHAIN_READBACK')
+    const result = await target.run({ value: text })
+    const output = textReply.safeParse(result.output)
+    check(output.success && empty, 'CHAIN_READBACK')
+    const { changed, states, controls } = output.data
+    // A genuine transform can have fixed points. Only a changed result
+    // needs a final state distinct from the filled editor.
+    check(
+      result.text === checks[op as keyof typeof checks](text) &&
+        changed === (result.text !== text) &&
+        states[0] !== states[1] &&
+        (!changed || states[1] !== states.at(-1)) &&
+        same(controls, [{ ...empty.controls[0], value: result.text }, ...empty.controls.slice(1)]),
+      'CHAIN_READBACK',
+    )
+    return result
   }
+  return { first: source, second: { ...target, run } }
 }
 
 export async function dispose(pair: Pair) {
@@ -137,6 +196,24 @@ export async function dispose(pair: Pair) {
     results.every((r) => r.status === 'fulfilled'),
     'CHAIN_CLOSE',
   )
+}
+
+function bindPair({ first, second }: Pair, plan: Plan) {
+  if (plan.mode === 'state') return bindState(first, second, plan.state!, plan.second)
+  if (plan.document)
+    return bindResultDocument(
+      first,
+      second,
+      plan.mode,
+      plan.first,
+      plan.second,
+      plan.document.blank,
+    )
+  if (plan.transform) return bindResultTransform(first, second, plan.mode, plan.first, plan.second)
+  return {
+    first: bind(first, plan.first, plan.mode),
+    second: bind(second, plan.second, plan.target ? 'task' : 'text'),
+  }
 }
 
 export async function chainDesktop(
@@ -158,22 +235,7 @@ export async function chainDesktop(
     const apps = await connect()
     try {
       check(apps.first !== apps.second, 'CHAIN_SCOPE')
-      const { first, second } =
-        plan.mode === 'state'
-          ? bindState(apps.first, apps.second, plan.state!, plan.second)
-          : plan.document
-            ? bindResultDocument(
-                apps.first,
-                apps.second,
-                plan.mode,
-                plan.first,
-                plan.second,
-                plan.document.blank,
-              )
-            : {
-                first: bind(apps.first, plan.first, plan.mode),
-                second: bind(apps.second, plan.second, plan.target ? 'task' : 'text'),
-              }
+      const { first, second } = bindPair(apps, plan)
       if (plan.target) {
         const mapping = targetFields(
           Object.keys(first.tool.inputSchema),

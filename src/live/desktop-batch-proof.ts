@@ -24,7 +24,7 @@ const effectTrial = observation.extend({
 })
 const reader = z
   .string()
-  .regex(/^(?:line:(?:0|[1-9][0-9]?|1[0-7][0-9])|desktop_set_[a-z0-9_]{1,51})$/)
+  .regex(/^(?:equation|line:(?:0|[1-9][0-9]?|1[0-7][0-9])|desktop_set_[a-z0-9_]{1,51})$/)
 const keyTrial = observation.extend({ matches: z.array(reader).min(1).max(244) })
 const setter = /^desktop_set_[a-z0-9_]+$/
 const fixed = (tool: string) => ({ kind: 'fixed' as const, tool })

@@ -388,3 +388,67 @@ test('color conversion independently checks bytes even if two fresh windows woul
   await assert.rejects(transform.run({ ...args, green: '45' }), /TASK_RESULT/)
   assert.ok(b.closed)
 })
+
+test('a single display and its equation history must agree with every actual key', async () => {
+  function calculator() {
+    const keys = controls([...'0123456789+−×÷=']).map((c) => ({ ...c, role: 'BUTTON' }))
+    const b = device([
+      ...keys,
+      {
+        kind: 'multiline',
+        role: 'TEXT',
+        path: [15],
+        label: 'Document',
+        disabled: true,
+        identifier: '',
+        value: '',
+      },
+    ])
+    b.display = (sequence, view) => {
+      const display = view.controls.at(-1)
+      display.value = sequence
+      const match = /^(\d+)([+−×÷])(\d+)=$/.exec(sequence)
+      if (!match) return []
+      const a = Number(match[1]),
+        n = Number(match[3])
+      display.value = String({ '+': a + n, '−': a - n, '×': a * n, '÷': a / n }[match[2]])
+      return [sequence.slice(0, -1), '=', display.value]
+    }
+    return b
+  }
+  const b = calculator()
+  const app = await learnOperations(b, b.tests)
+  assert.deepEqual(
+    app.identity.operations.map((o) => o.channel),
+    Array(4).fill('equation'),
+  )
+  const multiply = app.tools.find((t) => t.name === 'desktop_multiply')
+  assert.equal((await multiply.run({ left: '39', right: '24' })).text, '936')
+  assert.equal((await app.tools[0].run({})).text, '936')
+  assert.equal(app.exports[0].read().toString(), '936')
+  await app.close()
+  for (const mutate of [
+    (v, lines) => (lines[0] = '24×39'),
+    (v, lines) => (lines[1] = '≠'),
+    (v, lines) => (lines[2] = '937'),
+    (v, lines) => lines.push(lines[2]),
+    (v) => (v.controls.at(-1).value = '937'),
+    (v) => (v.controls.at(-1).disabled = false),
+    (v) => v.controls.reverse(),
+  ]) {
+    const other = calculator()
+    const display = other.display
+    other.display = (seq, view) => {
+      const lines = display(seq, view)
+      if (lines.length) mutate(view, lines)
+      return lines
+    }
+    const reopened = await learnOperations(other, other.tests, app.identity)
+    await assert.rejects(
+      reopened.tools.find((t) => t.name === 'desktop_multiply').run({ left: '39', right: '24' }),
+      /TASK_EQUATION/,
+    )
+    assert.equal(other.closed, true)
+    assert.throws(() => reopened.exports[0].read(), /TASK_MISSING/)
+  }
+})

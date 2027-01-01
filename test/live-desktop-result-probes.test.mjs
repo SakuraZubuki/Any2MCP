@@ -4,13 +4,17 @@ import { resolve } from 'node:path'
 import { desktopApproval, inspect, locate } from '../dist/live/desktop.js'
 import { operationTests, proposeOperations } from '../dist/live/desktop-operations.js'
 import { documentService } from './fixtures/desktop-document.mjs'
-import { resultChoices, verifyResultDiscovery } from '../dist/live/desktop-result-discovery.js'
+import {
+  resultChoices,
+  tryResults,
+  verifyResultDiscovery,
+} from '../dist/live/desktop-result-discovery.js'
 import { inputSha256 } from '../dist/live/desktop-params.js'
 import { resultProbes } from '../dist/live/desktop-result-probes.js'
 import { proposeTask } from '../dist/live/desktop-task-proposal.js'
 import { learnDesktopTask, learnOperations } from '../dist/live/desktop-task.js'
 import { learnDesktopText } from '../dist/live/desktop-text.js'
-import { hash } from '../dist/live/local.js'
+import { chainSource, hash } from '../dist/live/local.js'
 import { describe, manifest, seal } from '../dist/live/manifest.js'
 import { VERSION } from '../dist/version.js'
 
@@ -28,7 +32,7 @@ const field = { label: 'Document', role: 'TEXT', kind: 'multiline', value: '' }
 
 // Produce live-shaped evidence through the actual learners. The synthetic controls,
 // visible results and command semantics exist only in this in-memory test fixture.
-async function fixture(controls, update, mode = 'auto', task) {
+async function fixture(controls, update, mode = 'auto', task, serve = false) {
   const editor = controls.some((c) => c.kind === 'menu')
   const start = {
     title: 'Device',
@@ -71,6 +75,7 @@ async function fixture(controls, update, mode = 'auto', task) {
   const chosen = selected.map((name) => candidates.find((c) => c.name === name))
   let current = start
   const binding = {
+    close: async () => {},
     start,
     actions: selected,
     discover: source.discoverText,
@@ -96,6 +101,7 @@ async function fixture(controls, update, mode = 'auto', task) {
     : task
       ? await learnDesktopTask(binding, task)
       : await learnOperations(binding, operationTests(identity.operationProposal, chosen))
+  if (serve) return app
   return manifest.parse({
     version: 1,
     engine: VERSION,
@@ -116,13 +122,19 @@ async function denied(first, ...mutations) {
   }
 }
 
-const keypad = () =>
-  fixture([...'0123456789+*='].map(button), (v, c) => {
-    // Deliberately swapped button behavior. An operation comes from observations.
-    const sequence = (v.lines[0] ?? '') + c.label
-    const m = /^(\d+)([+*])(\d+)=$/.exec(sequence)
-    v.lines = [m ? String(m[2] === '+' ? m[1] * m[3] : Number(m[1]) + Number(m[3])) : sequence]
-  })
+const keypad = (serve = false) =>
+  fixture(
+    [...'0123456789+*='].map(button),
+    (v, c) => {
+      // Deliberately swapped button behavior. An operation comes from observations.
+      const sequence = (v.lines[0] ?? '') + c.label
+      const m = /^(\d+)([+*])(\d+)=$/.exec(sequence)
+      v.lines = [m ? String(m[2] === '+' ? m[1] * m[3] : Number(m[1]) + Number(m[3])) : sequence]
+    },
+    'auto',
+    undefined,
+    serve,
+  )
 test('offline calculator extraction verifies actual winning plans, repeated runs and held-out results', async () => {
   const first = await keypad()
   const before = structuredClone(first)
@@ -193,7 +205,7 @@ test('RGB uses the verified training and holdout, never candidate order or a gue
   )
 })
 
-function editor(mode) {
+function editor(mode, serve = false) {
   return fixture(
     [
       field,
@@ -211,6 +223,8 @@ function editor(mode) {
       if (c.label === 'Duplicate Line') doc.value += '\n' + doc.value.split('\n').at(-1)
     },
     mode,
+    undefined,
+    serve,
   )
 }
 
@@ -373,5 +387,79 @@ test('offline discovery binds one producer route, both services, and both calibr
     const bad = structuredClone(source)
     mutate(bad)
     await assert.rejects(verifyResultDiscovery(bad, first, second), /COMPOSE_PROOF/)
+  }
+})
+
+test('discovery binds an independently learned editor transformation and rejects unchanged calibrations', async () => {
+  const first = await keypad(),
+    second = await editor('auto')
+  const refs = {
+    first: { directory: resolve('calculator'), pin: seal(first) },
+    second: { directory: resolve('editor'), pin: seal(second) },
+  }
+  const choices = await resultChoices(refs, first, second)
+  assert.equal(choices.length, 4)
+  assert.equal(new Set(choices.map((c) => c.approval)).size, 4)
+  const select = (op) => choices.find((c) => c.plan.first === 'desktop_add' && c.plan.second === op)
+  const open = async () => ({ first: await keypad(true), second: await editor('auto', true) })
+  const idle = select('desktop_uppercase')
+  await assert.rejects(tryResults(idle, open), /COMPOSE_REPLAY/)
+  const choice = select('desktop_duplicate_last_line')
+  const { transform, trials } = await tryResults(choice, open)
+  assert.deepEqual(transform, { approval: choice.approval })
+  assert.deepEqual(
+    trials.map(({ handoff, output }) => [handoff, output]),
+    [
+      ['132', '132\n132'],
+      ['54', '54\n54'],
+    ],
+  )
+  const [demo, check] = trials.map(({ input, handoff, output, digest, traceSha256 }) => ({
+    inputSha256: inputSha256(input),
+    handoffSha256: hash(handoff),
+    outputSha256: hash(output),
+    digest,
+    traceSha256,
+  }))
+  const s = chainSource.parse({
+    type: 'chain',
+    ...refs,
+    plan: { ...choice.plan, transform },
+    demo,
+    check,
+  })
+  await verifyResultDiscovery(s, first, second)
+  for (const change of [
+    (t) => (t.plan.transform.approval = idle.approval),
+    (t) => (t.plan.second = idle.plan.second),
+    (t) => (t.demo.handoffSha256 = t.demo.outputSha256),
+    (t) => (t.check.outputSha256 = t.demo.outputSha256),
+    (t) => (t.check.outputSha256 = hash('new text')),
+    (t) => (t.demo.traceSha256 = t.check.traceSha256),
+  ]) {
+    const changed = structuredClone(s)
+    change(changed)
+    await assert.rejects(verifyResultDiscovery(changed, first, second), /COMPOSE_PROOF/)
+  }
+  for (const extra of [
+    { document: { blank: hash('view'), approval: choice.approval } },
+    { target: { field: 'value', parameters: {} } },
+    { mode: 'state' },
+  ]) {
+    assert.equal(chainSource.safeParse({ ...s, plan: { ...s.plan, ...extra } }).success, false)
+  }
+  for (const mutate of [
+    (m) => m.actions.reverse(),
+    (m) => (m.actions[1].inputSchema.properties.value.type = 'number'),
+    (m) => m.identity.discovery.attempts.pop(),
+    (m) => m.source.selected.reverse(),
+    (m) => (m.source.trials = false),
+  ]) {
+    const bad = structuredClone(second)
+    mutate(bad)
+    await assert.rejects(
+      resultChoices({ ...refs, second: { ...refs.second, pin: seal(bad) } }, first, bad),
+      /COMPOSE_SOURCE/,
+    )
   }
 })

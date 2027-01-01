@@ -61,6 +61,9 @@ test('setting discovery requires usable state, unique tool names and independent
     [toggle, toggle],
     [{ ...toggle, role: 'BUTTON' }],
     [{ ...toggle, label: 'Publish' }],
+    ...['Menu', 'Main Menu', 'Menu Button', '菜单', '選單', '打开', '開啟', '儲存'].map((label) => [
+      { ...toggle, label },
+    ]),
     [{ ...toggle, label: '7' }],
     [toggle, { ...checkbox, label: 'Grid', identifier: 'grid-switch' }],
     [toggle, { ...number, label: 'Zoom', identifier: 'Grid' }],
@@ -70,6 +73,7 @@ test('setting discovery requires usable state, unique tool names and independent
     Array.from({ length: 9 }, (_, i) => ({ ...checkbox, label: 'Layer ' + i })),
   ])
     assert.equal(plan(view(fields)), null)
+  assert.ok(plan(view([{ ...checkbox, label: 'Show Menu Bar' }])))
   const [button] = initial.controls
   assert.equal(control.safeParse(button).success, true)
   for (const role of ['PUSH_BUTTON', 'BUTTON', 'AXButton'])

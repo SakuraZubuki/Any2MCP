@@ -480,7 +480,7 @@ export function liveCommands(program: Command) {
     )
     .option(
       '--discover-result',
-      'list verified task or editor results that can be written to a blank document. Approve one exact route',
+      'list transfers to a blank document or verified editor transformation. Approve one exact route',
     )
     .option('--demo <folder>', 'live-agent state-to-document, --pipe-result or --pipe-text output')
     .option(

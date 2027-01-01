@@ -167,7 +167,7 @@ async function dependencies(s: ChainSource) {
       second,
     }
   }
-  if (plan.document) await verifyResultDiscovery(s, first.m, second.m)
+  if (plan.document || plan.transform) await verifyResultDiscovery(s, first.m, second.m)
   if (plan.target) {
     const expected = targetFields(
       Object.keys(first.properties),
@@ -182,32 +182,34 @@ function evidence(s: ChainSource) {
   return {
     approval:
       s.plan.document?.approval ??
+      s.plan.transform?.approval ??
       s.plan.state?.discovery?.approval ??
       hash(JSON.stringify({ engine: VERSION, source: s })),
     plan: s.plan,
     pins: [s.first.pin, s.second.pin],
-    binding: s.plan.document
-      ? {
-          from: 'first.text',
-          to: 'second.' + s.plan.second + '.value',
-          verification: 'both-windows+resource',
-        }
-      : s.plan.state
+    binding:
+      s.plan.document || s.plan.transform
         ? {
-            from:
-              s.plan.state.discovery?.projection === 'labels'
-                ? 'first.controls'
-                : s.plan.state.read
-                  ? 'first.controls.' + s.plan.state.read + '.value'
-                  : 'first.text',
+            from: 'first.text',
             to: 'second.' + s.plan.second + '.value',
             verification: 'both-windows+resource',
           }
-        : {
-            from: 'first.text',
-            to: 'second.' + (s.plan.target?.field ?? 'value'),
-            verification: 'window+resource',
-          },
+        : s.plan.state
+          ? {
+              from:
+                s.plan.state.discovery?.projection === 'labels'
+                  ? 'first.controls'
+                  : s.plan.state.read
+                    ? 'first.controls.' + s.plan.state.read + '.value'
+                    : 'first.text',
+              to: 'second.' + s.plan.second + '.value',
+              verification: 'both-windows+resource',
+            }
+          : {
+              from: 'first.text',
+              to: 'second.' + (s.plan.target?.field ?? 'value'),
+              verification: 'window+resource',
+            },
     demo: s.demo,
     check: s.check,
   }
@@ -408,13 +410,17 @@ async function discoverComposition(directory: string, o: ComposeOptions) {
     const choice = choices.find((c) => c.approval === grant)
     async function learn() {
       check(choice, 'COMPOSE_SCOPE')
-      const { document, trials } = await tryResults(choice, async () =>
-        openPair(await load(refs.first), await load(refs.second), choice.plan.second),
+      const { trials, ...recipient } = await tryResults(choice, async () =>
+        openPair(
+          await load(refs.first),
+          await load(refs.second),
+          choice.transform ? undefined : choice.plan.second,
+        ),
       )
       const source = chainSource.parse({
         type: 'chain',
         ...refs,
-        plan: { ...choice.plan, document },
+        plan: { ...choice.plan, ...recipient },
         demo: witness(trials[0], undefined),
         check: witness(trials[1], undefined),
       })

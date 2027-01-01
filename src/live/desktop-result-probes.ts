@@ -211,7 +211,12 @@ async function collect(first: Manifest): Promise<ResultProbe[]> {
     for (const { matches } of [...proof.proofs.flat(), ...attempts])
       check(
         same(matches, [...new Set(matches)].sort()) &&
-          matches.every((c) => readers.has(c) || /^line:(?:0|[1-9][0-9]?|1[0-7][0-9])$/.test(c)),
+          matches.every(
+            (c) =>
+              (c === 'equation' && proof.channel === 'equation' && matches.length === 1) ||
+              readers.has(c) ||
+              /^line:(?:0|[1-9][0-9]?|1[0-7][0-9])$/.test(c),
+          ),
         scope,
       )
     contracts.push(contract)

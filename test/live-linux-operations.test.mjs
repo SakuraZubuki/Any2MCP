@@ -77,6 +77,14 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
     ...arithmetic,
   },
   {
+    image: process.env.ANY2MCP_ATSPI_EDIT_IMAGE,
+    skip: !enabled || !process.env.ANY2MCP_ATSPI_EDIT_IMAGE,
+    app: 'gnome-calculator',
+    kind: 'keypad',
+    labels: [...'0123456789+−×÷='],
+    ...arithmetic,
+  },
+  {
     image: qtImage,
     skip: !enabled || !qtImage,
     app: 'kcalc',
@@ -171,6 +179,11 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
       )
       await assert.rejects(readdir(out), { code: 'ENOENT' })
       const report = await createLive('desktop', target, options)
+      if (app === 'gnome-calculator')
+        assert.deepEqual(
+          report.identity.operations.map((op) => op.channel),
+          Array(4).fill('equation'),
+        )
       const names = [...new Set(cases.map(([name]) => name))].sort()
       const published = ['desktop_read', ...names].sort()
       assert.deepEqual(report.identity.operationProposal, proposal)

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindResultDocument, chainDesktop, inputSha256 } from '../dist/live/desktop-chain.js'
+import {
+  bindResultDocument,
+  bindResultTransform,
+  chainDesktop,
+  inputSha256,
+} from '../dist/live/desktop-chain.js'
 import { tryResults } from '../dist/live/desktop-result-discovery.js'
 import { documentView, stateStamp } from '../dist/live/desktop-state.js'
 import { hash, taskString } from '../dist/live/local.js'
@@ -293,5 +298,207 @@ test('a failed second handoff closes both windows and invalidates the old export
     assert.throws(() => app.exports[0].read(), /CHAIN_MISSING/)
     closed(original)
     closed(replacement)
+  }
+})
+
+const transformPlan = {
+  mode: 'task',
+  first: plan.first,
+  second: 'desktop_lowercase',
+  name: 'desktop_format_then_lowercase',
+  transform: { approval: hash('transform') },
+}
+
+function editors(mode = 'task', multi = false) {
+  const { first } = windows(mode)
+  const tool = transformPlan.second
+  const main = { kind: 'multiline', label: 'Draft', value: '' }
+  const controls = multi
+    ? [
+        main,
+        { kind: 'operation', tool, label: 'lowercase' },
+        { kind: 'operation', tool: 'desktop_uppercase', label: 'uppercase' },
+      ]
+    : [{ ...main, tool }]
+  const second = window(
+    { title: 'Untitled', text: '', controls },
+    tool,
+    { value: taskString },
+    (view, { value }) => {
+      const text = second.change(value)
+      view.title = 'Modified'
+      view.controls[0].value = view.text = text
+      view.document = file(text)
+      return { changed: text !== value, states: [hash('empty editor'), hash(value), hash(text)] }
+    },
+  )
+  second.change = (s) => s.toLowerCase()
+  second.exports = [
+    { extension: 'txt', mediaType: 'text/plain', read: () => Buffer.from(second.view.text) },
+  ]
+  if (multi) second.tools.push({ ...second.tools[1], name: 'desktop_uppercase', run: assert.fail })
+  return { first, second }
+}
+
+test('a verified transform consumes the exact fresh producer output, including fixed points', async () => {
+  for (const mode of ['task', 'text']) {
+    const pairs = []
+    const app = await chainDesktop({ ...transformPlan, mode }, async () => {
+      const pair = editors(mode, mode === 'text')
+      pairs.push(pair)
+      return pair
+    })
+    const [read, run] = app.tools
+    assert.deepEqual(
+      app.tools.map((t) => t.name),
+      ['desktop_read', transformPlan.name],
+    )
+    assert.equal((await read.run({})).text, '')
+    for (const word of ['  CAFÉ 🟩\n明天', '19']) {
+      const input = mode === 'task' ? { label: word } : { value: word }
+      const passed = mode === 'task' ? '  ' + word + '\nLine 2\n' : word.toUpperCase()
+      const { applied, ...output } = await run.run(input)
+      assert.equal(applied, true)
+      assert.deepEqual(pairs.at(-1).first.calls, [input])
+      assert.deepEqual(pairs.at(-1).second.calls, [{ value: passed }])
+      assert.equal(output.handoffSha256, hash(passed))
+      assert.equal(output.text, passed.toLowerCase())
+      assert.deepEqual(await read.run({}), output)
+      assert.deepEqual(output.document, file(output.text))
+      assert.deepEqual(app.exports[0].read(), Buffer.from(output.text))
+    }
+    assert.equal(pairs.length, 2)
+    closed(pairs[0])
+    await app.close()
+    closed(pairs[1])
+  }
+})
+
+test('calibration refuses unrelated transforms, invalid schemas and forged handoff inputs', async () => {
+  for (const name of [
+    'desktop_reverse',
+    'desktop_constructor',
+    'desktop_set_document',
+    'lowercase',
+  ]) {
+    const { first, second } = editors()
+    second.tools[1].name = second.view.controls[0].tool = name
+    assert.throws(() => bindResultTransform(first, second, 'task', plan.first, name), /CHAIN_SCOPE/)
+    assert.deepEqual(second.calls, [])
+  }
+  const invalid = editors()
+  invalid.second.tools[1].inputSchema.value = taskString.optional()
+  await assert.rejects(
+    chainDesktop(transformPlan, async () => invalid),
+    /CHAIN_SCOPE/,
+  )
+  closed(invalid)
+  const { first, second } = editors()
+  const b = bindResultTransform(first, second, 'task', plan.first, transformPlan.second)
+  await b.first.blank()
+  await b.second.blank()
+  const left = await b.first.run(sample)
+  for (const bad of [{ value: left.text.trim() }, { value: left.text, extra: 'x' }, {}])
+    await assert.rejects(b.second.run(bad), /CHAIN_HANDOFF/)
+  assert.deepEqual(second.calls, [])
+  const result = await b.second.run({ value: left.text })
+  assert.equal(result.text, left.text.toLowerCase())
+  assert.equal((await b.first.verify()).stamp, left.stamp)
+  assert.equal((await b.second.verify()).stamp, result.stamp)
+  await assert.rejects(b.second.run({ value: left.text }), /CHAIN_READBACK/)
+  assert.equal(second.calls.length, 1)
+})
+
+test('transform chains stop before writing on stale inputs, a changed blank editor or a bad proof', async () => {
+  for (const alter of [
+    ({ first }) => {
+      first.view.title = 'Replaced'
+    },
+    ({ first }) => {
+      first.exports[0].read = () => Buffer.from('stale')
+    },
+    ({ second }) => {
+      second.view.controls[0].value = second.view.text = 'occupied'
+    },
+    ({ second }) => {
+      second.view.controls[0].label = 'other document'
+    },
+    ({ second }) => {
+      second.view.title = 'other window'
+    },
+  ]) {
+    const pair = editors()
+    const app = await chainDesktop(transformPlan, async () => pair)
+    pair.second.onRead = () => {
+      if (pair.first.calls.length) alter(pair)
+    }
+    await assert.rejects(app.tools[1].run(sample), /CHAIN_READBACK/)
+    assert.deepEqual(pair.second.calls, [])
+    closed(pair)
+  }
+  const pair = editors()
+  const app = await chainDesktop(transformPlan, async () => pair, [
+    { inputSha256: inputSha256(sample), handoffSha256: hash('unexpected') },
+  ])
+  await assert.rejects(app.tools[1].run(sample), /COMPOSE_REPLAY/)
+  assert.deepEqual(pair.second.calls, [])
+  closed(pair)
+})
+
+test('a change in the editor during source verification prevents the write', async () => {
+  const pair = editors()
+  let reads = 0
+  pair.first.onRead = () => {
+    if (pair.first.calls.length && ++reads === 2)
+      pair.second.view.controls[0].value = pair.second.view.text = 'occupied during read'
+  }
+  const app = await chainDesktop(transformPlan, async () => pair)
+  await assert.rejects(app.tools[1].run(sample), /CHAIN_READBACK/)
+  assert.deepEqual(pair.second.calls, [])
+  closed(pair)
+})
+
+test('a forged transform invalidates both windows and the previous export even if TXT agrees', async () => {
+  for (const alter of [
+    ({ second }) => {
+      second.change = () => 'not the learned operation'
+    },
+    ({ second }) => {
+      second.onReply = (r) => {
+        r.changed = false
+      }
+    },
+    ({ second }) => {
+      second.onReply = (r) => {
+        r.states[2] = r.states[1]
+      }
+    },
+    ({ second }) => {
+      second.onReply = (r) => {
+        r.document.sha256 = hash('other')
+      }
+    },
+    ({ second }) => {
+      second.exports[0].read = () => Buffer.from('stale file')
+    },
+    ({ first, second }) => {
+      second.onReply = () => {
+        first.view.title = 'source changed'
+      }
+    },
+  ]) {
+    const previous = editors(),
+      next = editors()
+    const queue = [previous, next]
+    const app = await chainDesktop(transformPlan, async () => queue.shift())
+    await app.tools[1].run(sample)
+    assert.ok(app.exports[0].read().length)
+    alter(next)
+    await assert.rejects(app.tools[1].run({ label: 'Next' }), /CHAIN_READBACK/)
+    assert.equal(next.second.calls.length, 1)
+    assert.throws(() => app.exports[0].read(), /CHAIN_MISSING/)
+    await assert.rejects(app.tools[0].run({}), /SESSION/)
+    closed(previous)
+    closed(next)
   }
 })

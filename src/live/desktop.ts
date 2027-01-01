@@ -487,6 +487,17 @@ export function automaticPreview(
       if (choiceProposal) return { discovery: { mode: 'choice', menus: [] }, choiceProposal }
       const stepperProposal = proposeStepper(view, approval, candidates)
       if (stepperProposal) return { discovery: { mode: 'stepper', menus: [] }, stepperProposal }
+      // A verified editor header can expose a Menu toggle. Keep it passive
+      // instead of treating it as a setting, even when there is only one.
+      if (
+        !operation &&
+        source.linux &&
+        source.menus === undefined &&
+        view.controls.some((c) => c.kind === 'multiline')
+      ) {
+        const editor = documentPreview(view)
+        if ('documentProposal' in editor) return editor
+      }
     }
     // A solitary numeric input alongside switches often controls its own
     // state without computing a second field. Never probe a command key.

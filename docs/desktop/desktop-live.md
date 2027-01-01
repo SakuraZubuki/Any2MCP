@@ -13,7 +13,7 @@ IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
 
 不知道该选哪种学习方式时，运行 `npm run connect -- /usr/bin/mousepad --auto --linux-image "$IMG"`。输入 `OPEN`，程序会在新实例中比对窗口，读取菜单标题，最多查看一个可确认的编辑菜单。无需模型或示范。也可在[安装目录](../installation.md#从-linux-窗口生成工具)用 `any2mcp connect`。
 
-- [计算器和编辑器](#无需示范的操作发现)会列出建议按键或命令。基础编辑器如 L3afpad 没有可识别的变换时，可单独试写唯一的空白文档。
+- [计算器和编辑器](#无需示范的操作发现)列出建议按键或命令。没有可识别的编辑菜单时，仍会检查是否只有一个可写的空白正文。
 - [独立设置](#独立设置)会列出开关和有界整数，也可以识别[互斥选项与增减按钮](#互斥选项与增减按钮)。核对初始值、试验值及范围后，输入 `TRIAL` 逐项试写和复原。
 - [联动表单](#从字段变化发现工具)先展示样本，输入 `PROBE` 后才试写。核对候选工具后，输入 `TRIAL` 允许重复试验。没有建议或放弃试验时只提供读取。
 
@@ -29,6 +29,17 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
 [手选控件](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+
+### GNOME 计算器和编辑器
+
+```sh
+docker build --target drafts -t any2mcp-gtk:drafts - < examples/desktop-live/Dockerfile
+EDIT=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:drafts)
+npm run connect -- /usr/bin/gnome-calculator --auto --linux-image "$EDIT"
+npm run connect -- /usr/bin/gedit --auto --linux-image "$EDIT"
+```
+
+分别用 `OPEN` 预览并用 `TRIAL` 试验。计算器只试同一面板内的数字、四则运算和等号，每次比对实际按键、历史算式、历史答案和主显示。gedit 只给未命名空白文档试写。标题、文档名应同时出现星号，标题栏按钮必须保持不变，不能调用保存或打开。仅确认了英文 `Untitled` 布局。按[自动传值](#自动把结果写入另一款软件)组合两端时使用 `"$EDIT"`，同一镜像可省略 `--with-linux-image`。
 
 ### Qt 应用
 
@@ -256,7 +267,7 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.64 可用 0.60 至 0.63 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.65 可复核 0.60 至 0.64 的设置示范，须重新生成两端服务。除版本和对应审批摘要外，清单必须一致。Linux 窗口桥在本版有更新，摘要变化时请重新示范。
 
 ### 自动把结果写入另一款软件
 
@@ -288,6 +299,7 @@ compose_report --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-sh
 
 两组输入各在新窗口试用，再由 MCP 客户端各重放一次。导入 `.any2mcp/product-report/mcp.json`，让 AI “算 37 乘 16，把实际结果写进文档”。输入 `{"left":"37","right":"16"}` 应读到 `592`。用 `desktop_read` 复核两端，通过同一连接的 `live://session/export/txt` 取回文本。只开放所选组合及回读。保留两份来源和镜像，每次调用打开新窗口，不保存到原软件。
 
+- **在第二端执行文字变换**　用 [Gcolor3](#从字段变化发现工具) 和 [Pluma](#无需示范的操作发现) 的 `--auto` 服务，将镜像换成 `"$FORMS"` 和 `"$IMG"`。核对 `plan.first` 的 RGB 输入、`plan.second` 为 `desktop_uppercase` 及 `transform.description`。预览会列出候选组合，只批准其中一项。两次试验应产生不同结果，且至少有一次变换生效。输入 `{"red":"9","green":"125","blue":"202"}` 时，来源显示 `#097dca`，编辑器和 TXT 均应为 `#097DCA`。
 - **换来源**　`--discover-result` 也可选经验证的文本变换、表单或示范任务。传递的原文限 1 至 512 个 UTF-16 码元。更换任一端时同步更新路径、镜像和指纹，重新预览并使用新目录。
 - **设置报告**　用[独立设置](#独立设置)的 Gucharmap 服务作为 `A`，将函数中的 `"$IMG"` 和 `--discover-result` 换成 `"$FORMS"` 和 `--discover-state`。此模式使用预览顶层的 `approval`，传递全部设置。输入 `{"bold":true,"italic":false,"font_size":34}` 应得到 `Bold=true`、`Italic=false`、`Font Size=34.0` 三行。[互斥选项与增减按钮](#互斥选项与增减按钮)传递应用返回的原始读数。
 

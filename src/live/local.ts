@@ -323,13 +323,16 @@ const witness = z.strictObject({
   outputSha256: digest,
 })
 const stateSetter = z.string().regex(/^desktop_(?:set|select)_[a-z0-9_]{1,48}$/)
+// Preserve explicit compatibility boundaries. Launches always use the current engine.
+export const priorGuardedEngines = ['0.63.0', '0.64.0'] as const
+export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const
 export const statePlan = z
   .strictObject({
     start: digest,
     blank: digest,
     prior: z
       .strictObject({
-        engine: z.enum(['0.60.0', '0.61.0', '0.62.0', '0.63.0']),
+        engine: z.enum(priorStateEngines),
         pin: digest,
         withPin: digest,
       })
@@ -362,6 +365,7 @@ export const chainSource = z.strictObject({
       mode: z.enum(['text', 'task', 'state']),
       state: statePlan.optional(),
       document: z.strictObject({ blank: digest, approval: digest }).optional(),
+      transform: z.strictObject({ approval: digest }).optional(),
       first: identifier,
       second: identifier,
       target: z
@@ -372,6 +376,14 @@ export const chainSource = z.strictObject({
         .optional(),
     })
     .refine((p) => {
+      if (p.transform)
+        return (
+          p.mode !== 'state' &&
+          !p.state &&
+          !p.target &&
+          !p.document &&
+          /^desktop_(?!set_)/.test(p.second)
+        )
       if (p.document)
         return p.mode !== 'state' && !p.state && !p.target && /^desktop_set_/.test(p.second)
       return p.mode === 'state'

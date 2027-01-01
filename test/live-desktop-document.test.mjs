@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDesktop, documentPreview, inspect } from '../dist/live/desktop.js'
-import { learnGuardedDocument, documentProof } from '../dist/live/desktop-document.js'
+import { learnGuardedDocument, documentProof, headerGuard } from '../dist/live/desktop-document.js'
 
 const aux = {
   label: 'Find',
@@ -80,19 +80,19 @@ function written(value) {
     controls: [aux, { ...body, value }],
   }
 }
-function session(mutate = () => {}) {
-  let current = start
+function session(mutate = () => {}, blank = start, render = written) {
+  let current = blank
   let calls = 0
   const binding = {
-    start,
+    start: blank,
     actions: [name],
-    locate: (view) => view.controls[1],
+    locate: (view) => view.controls.at(-1),
     read: async () => structuredClone(current),
-    next: async () => (current = start),
+    next: async () => (current = blank),
     perform: async (view, target, value) => {
       assert.deepEqual(view, current)
-      assert.deepEqual(target, current.controls[1])
-      current = structuredClone(written(value))
+      assert.deepEqual(target, current.controls.at(-1))
+      current = structuredClone(render(value))
       mutate(current, ++calls)
       return { applied: true, after: structuredClone(current) }
     },
@@ -156,6 +156,159 @@ test('reject collateral changes and different results across fresh instances', a
     await assert.rejects(
       learnGuardedDocument(session(mutate).binding, guard),
       /DESKTOP_(DOCUMENT_READBACK|TRIAL_CHANGED)/,
+    )
+  }
+})
+
+function draft(value = '') {
+  const caption = (value ? '*' : '') + 'Untitled Document 3'
+  const buttons = ['Minimize', 'Maximize', 'Close', 'Save', 'Menu', 'Open', 'Menu'].map(
+    (label, i) => ({
+      label,
+      path: [0, 1, i],
+      role: label === 'Menu' ? 'TOGGLE_BUTTON' : 'BUTTON',
+      kind: 'press',
+      identifier: '',
+      disabled: false,
+      ...(label === 'Menu' ? { value: false } : {}),
+    }),
+  )
+  const doc = {
+    label: 'Document',
+    path: [1, 0, 1, 2],
+    role: 'TEXT',
+    kind: 'multiline',
+    identifier: '',
+    disabled: false,
+    value,
+  }
+  return { title: caption + ' - Note Studio', lines: [caption], controls: [...buttons, doc] }
+}
+
+test('a mirrored untitled header preserves both passive menus without granting either one', () => {
+  const blank = draft()
+  const proposal = documentPreview(blank).documentProposal
+  const { header } = proposal.guard
+  const candidates = inspect(blank)
+  assert.equal(proposal.name, name)
+  assert.equal(candidates.length, 6)
+  assert.deepEqual(header, {
+    title: blank.title,
+    caption: blank.lines[0],
+    buttons: blank.controls.slice(0, -1),
+  })
+  assert.deepEqual(headerGuard(candidates, header), proposal.guard)
+  assert.equal(headerGuard(candidates.slice(1), header), undefined)
+  assert.equal(headerGuard(candidates, { ...header, extra: true }), undefined)
+  assert.equal(
+    headerGuard(candidates, { ...header, buttons: header.buttons.slice(0, -1) }),
+    undefined,
+  )
+  assert.equal(headerGuard([...candidates].reverse(), header), undefined)
+  for (const change of [
+    (v) => (v.title = 'Existing file - Note Studio'),
+    (v) => (v.title = v.lines[0] + ' - Secret'),
+    (v) => (v.lines[0] = 'Untitled Document 4'),
+    (v) => v.lines.push('Extra'),
+    (v) => (v.menus = []),
+    (v) => (v.controls.at(-1).value = 'existing'),
+    (v) => (v.controls.at(-1).disabled = true),
+    (v) => (v.controls.at(-1).identifier = 'password'),
+    (v) => (v.controls.at(-1).path = [0, 2]),
+    (v) => (v.controls[0].path = [0, 1]),
+    (v) => (v.controls[0].path = [2, 1]),
+    (v) => (v.controls[0].path = v.controls[1].path),
+    (v) => (v.controls[0].groups = ['Header']),
+    (v) => (v.controls[0].label = 'Publish'),
+    (v) => (v.controls[0].label = 'Close'),
+    (v) => (v.controls[0].identifier = 'apiKey'),
+    (v) => (v.controls[4].value = true),
+    (v) => delete v.controls[4].value,
+    (v) => v.controls.reverse(),
+    (v) => v.controls.push({ ...aux, path: [3] }),
+    (v) => {
+      for (let i = 0; i < 6; i++) v.controls.unshift({ ...blank.controls[4], path: [0, 2, i] })
+    },
+  ]) {
+    const v = draft()
+    change(v)
+    assert.equal(documentPreview(v).discovery.mode, 'read', String(change))
+  }
+})
+
+test('header proofs reproduce every stamp, reject downgrades and reopen without touching buttons', async () => {
+  const blank = draft()
+  const { guard: approved } = documentPreview(blank).documentProposal
+  const trial = session(undefined, blank, draft)
+  const { trials, documentEvidence } = await learnGuardedDocument(trial.binding, approved)
+  assert.equal(trial.calls(), 4)
+  assert.deepEqual(documentEvidence.status, { header: true })
+  const identity = {
+    trials,
+    documentEvidence,
+    initial: trials[0].before,
+    candidates: inspect(blank),
+  }
+  assert.deepEqual(headerGuard(identity.candidates, approved.header, identity.initial), approved)
+  assert.equal(headerGuard(identity.candidates, approved.header, 'a'.repeat(64)), undefined)
+  const moved = structuredClone(approved.header)
+  moved.buttons[4].path = [0, 3]
+  assert.equal(headerGuard(identity.candidates, moved, identity.initial), undefined)
+  assert.deepEqual(documentProof(identity, name), { trials, documentEvidence })
+  for (const change of [
+    (e) => (e.initial = e.trials[0].before = 'a'.repeat(64)),
+    (e) => (e.trials[0].after = 'b'.repeat(64)),
+    (e) => (e.documentEvidence.second = 'c'.repeat(64)),
+    (e) => (e.documentEvidence.guard.header.buttons[4].path = [0, 5]),
+    (e) => (e.documentEvidence.guard.header.buttons[4].disabled = true),
+    (e) => (e.documentEvidence.guard.header.title = 'Untitled Document 3 - Other'),
+    (e) => (e.documentEvidence.guard.fields = guard.fields),
+    (e) => (e.documentEvidence.status = { slot: 0, pattern: 'd'.repeat(64) }),
+    (e) => {
+      e.documentEvidence.guard = guard
+      e.documentEvidence.status = { slot: 0, pattern: 'd'.repeat(64) }
+    },
+    (e) => e.candidates.pop(),
+    (e) => (e.candidates.at(-1).control.path = [1, 2]),
+    (e) => (e.candidates[0].name = name),
+  ]) {
+    const altered = structuredClone(identity)
+    change(altered)
+    assert.throws(() => documentProof(altered, name), /DOCUMENT_PROOF/, String(change))
+  }
+  const b = session(undefined, blank, draft)
+  const redirected = session(undefined, blank, draft)
+  const redirectedTarget = (view) => view.controls[view === blank ? 7 : 1]
+  await assert.rejects(
+    learnGuardedDocument({ ...redirected.binding, locate: redirectedTarget }, approved),
+    /DOCUMENT_READBACK/,
+  )
+  assert.equal(redirected.calls(), 1)
+  for (const actions of [[name, 'desktop_press_save'], ['desktop_press_save']])
+    await assert.rejects(
+      learnGuardedDocument({ ...b.binding, actions }, approved),
+      /DOCUMENT_SCOPE/,
+    )
+  await assert.rejects(learnGuardedDocument(b.binding, guard), /DOCUMENT_SCOPE/)
+  const runtime = await learnGuardedDocument(b.binding, approved, identity)
+  assert.equal(b.calls(), 0)
+  runtime.verify(blank)
+  const value = 'River 5\n测试\nABC'
+  await runtime.commit(b.replace(draft(value)), value)
+  runtime.verify(draft(value))
+  for (const change of [
+    (v) => (v.title = blank.title),
+    (v) => (v.lines = blank.lines),
+    (v) => (v.controls[3].disabled = true),
+    (v) => (v.controls[6].value = true),
+    (v) => v.controls.splice(4, 1),
+  ]) {
+    const altered = draft(value)
+    change(altered)
+    await assert.rejects(runtime.commit(b.replace(altered), value), /DOCUMENT_READBACK/)
+    await assert.rejects(
+      learnGuardedDocument(session(change, blank, draft).binding, approved),
+      /DOCUMENT_READBACK/,
     )
   }
 })

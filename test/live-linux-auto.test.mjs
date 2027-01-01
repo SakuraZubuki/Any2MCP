@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { call } from '../dist/client.js'
 import { operate } from '../dist/live/cli.js'
+import { documentProof } from '../dist/live/desktop-document.js'
 import { composeDesktop, createLive, withLive } from '../dist/live/index.js'
 import { hash } from '../dist/live/local.js'
 
 // Require an explicit disposable image even when the test runner itself is Linux.
+const editImage = process.env.ANY2MCP_ATSPI_EDIT_IMAGE
 const qt = process.env.ANY2MCP_ATSPI_QT_IMAGE
 const gtk = process.env.ANY2MCP_ATSPI_IMAGE
 const forms = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
@@ -600,6 +602,84 @@ test(
         assert.equal((await call(client, name, { value })).applied, true)
         assert.equal(await read(), value)
       }
+    })
+  },
+)
+
+test(
+  'AT-SPI2 auto isolates gedit header buttons and grants only the reviewed document',
+  isolated(editImage),
+  async (t) => {
+    const { view, open, target, out } = await preview(t, editImage, 'gedit', 'document')
+    const { name, title, sample, guard } = view.documentProposal
+    assert.deepEqual([name, title, sample], ['desktop_set_document', 'Document', 'A2m Sample'])
+    const { header } = guard
+    assert.deepEqual(guard, { fields: [], statusLines: 1, sample: 'A2m Sample\nLine 2', header })
+    assert.equal(header.title, 'Untitled Document 1 - gedit')
+    assert.equal(header.caption, 'Untitled Document 1')
+    // Both Menu buttons must be accounted for even though neither is a unique action.
+    assert.deepEqual(
+      header.buttons.map((c) => c.label),
+      ['Minimize', 'Maximize', 'Close', 'Save', 'Menu', 'Open', 'Menu'],
+    )
+    assert.equal(new Set(header.buttons.map((c) => JSON.stringify(c.path))).size, 7)
+
+    const grant = { ...open, confirmEdit: true }
+    const trial = {
+      ...grant,
+      out,
+      autoDocument: true,
+      approveDocument: view.identity.approval,
+      confirmTrials: true,
+    }
+    for (const change of [
+      { confirmTrials: false },
+      { allowTool: [name, 'desktop_press_save'] },
+      { approveDocument: hash('changed header') },
+    ]) {
+      await assert.rejects(
+        createLive('desktop', target, { ...trial, ...change }),
+        /DESKTOP_(?:AUTO_SCOPE|DOCUMENT_APPROVAL)/,
+      )
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+    }
+    const service = await createLive('desktop', target, trial)
+    assert.deepEqual(service.actions, ['desktop_read', name])
+    const { trials, documentEvidence: evidence } = documentProof(service.identity, name)
+    assert.deepEqual(
+      trials.map((c) => [c.name, c.sample]),
+      [[name, sample]],
+    )
+    assert.deepEqual(evidence.guard, guard)
+    assert.equal(evidence.repeats, 2)
+    assert.deepEqual(evidence.status, { header: true })
+    const altered = structuredClone(service.identity)
+    altered.documentEvidence.guard.header.buttons[3].label = 'Another action'
+    assert.throws(() => documentProof(altered, name), /DESKTOP_DOCUMENT_PROOF/)
+    await assert.rejects(withLive(out, service.pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+
+    const body = (value) => ({
+      title: (value ? '*' : '') + header.title,
+      text: '',
+      controls: [{ kind: 'multiline', label: title, tool: name, value }],
+    })
+    const read = (client) => call(client, 'desktop_read', {})
+    await withLive(out, service.pin, grant, async (client, manifest) => {
+      assert.deepEqual(manifest.source.selected, [name])
+      assert.equal(manifest.source.guardDocument, true)
+      const { tools } = await client.listTools()
+      assert.deepEqual(
+        tools.map((c) => c.name),
+        ['desktop_read', name],
+      )
+      assert.deepEqual(await read(client), body(''))
+      for (const value of ['Grove 15\n测试\nCafé', '第二版 🦆\nRésumé 9']) {
+        assert.deepEqual(await call(client, name, { value }), { applied: true, ...body(value) })
+        assert.deepEqual(await read(client), body(value))
+      }
+    })
+    await withLive(out, service.pin, grant, async (client) => {
+      assert.deepEqual(await read(client), body(''))
     })
   },
 )

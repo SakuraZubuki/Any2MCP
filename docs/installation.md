@@ -122,7 +122,7 @@ J98,north
 
 ## 从 Linux 窗口生成工具
 
-Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。
+Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。GNOME Calculator 和 gedit 使用 `drafts` 阶段。
 
 **快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器、独立设置、互斥选项和增减按钮用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
 
@@ -214,7 +214,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 ### 把跨软件操作发布成一个工具
 
-**自动组合**　用 `"$CLI" connect /usr/bin/mousepad --auto-document` 接入唯一空白文档。Geany 和 FeatherPad 还会检查辅助框和行数。将来源服务、文档服务及各自指纹填入 `"$CLI" compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" --discover-result`，从 `choices` 选一项，核对两组试验输入和结果摘要。传递所有设置时改用 `--discover-state`，直接核对顶层方案。两种方式均无需模型或示范录制。
+**自动组合**　用 `"$CLI" connect /usr/bin/mousepad --auto-document` 接入唯一空白文档。Geany 和 FeatherPad 会核对辅助框和行数，gedit 会核对标题栏，均只写正文。也可以用 `--auto` 接入具备文字变换的编辑器作为第二端。将来源服务、接收服务及各自指纹填入 `"$CLI" compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" --discover-result`，从 `choices` 选一项，核对两组输入、来源结果摘要及接收动作。选择文字变换时，两组结果需不同且至少一次发生变换。传递所有设置时改用 `--discover-state`，直接核对顶层方案。两种方式均无需模型或示范录制。
 
 **按示范组合**　两次 `live-agent` 选择同一对服务、操作和接收字段，使用不同的输入、交接值和结果。首步为编辑器时用 `--pipe-text`，为桌面任务时用 `--pipe-result`。从设置读数到空白文档时，使用普通 `--with` 会话并加 `--confirm-share`。至少一次按完整顺序设置，再把实际读数原样写到第二个窗口唯一的空白多行控件。`compose-desktop` 用 `--demo` 和 `--check` 预览。
 

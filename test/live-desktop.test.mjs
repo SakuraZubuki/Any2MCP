@@ -20,6 +20,7 @@ import { createLive, liveRuntime, withLive, loadLive } from '../dist/live/index.
 import { control, getDesktopSource, startApp, script } from '../dist/live/desktop-host.js'
 import { call } from '../dist/client.js'
 import { automaticPreview, documentPreview, inspect } from '../dist/live/desktop.js'
+import { desktopSource, hash } from '../dist/live/local.js'
 
 test('automatic previews reject all grants and competing discovery modes before opening a window', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'any2mcp-auto-scope-'))
@@ -187,6 +188,68 @@ test('simple document discovery requires a unique blank editor and never offers 
   )
   assert.deepEqual(preview([doc, remove], ['Edit', ...target.menus]), read)
   assert.deepEqual(preview([doc, remove], ['Edit']), read)
+})
+
+test('automatic Linux fallback proposes only an unambiguous blank editor without a menu grant', () => {
+  const source = desktopSource.parse({
+    type: 'desktop',
+    file: '/usr/bin/notebook',
+    digest: hash('notebook'),
+    linux: {
+      name: 'Notebook',
+      launcher: '/usr/share/applications/notebook.desktop',
+      launcherDigest: hash('launcher'),
+      executableDigest: hash('executable'),
+    },
+    image: 'sha256:' + hash('fixture'),
+    controls: [],
+    trials: false,
+  })
+  const body = control.parse({
+    kind: 'multiline',
+    role: 'TEXT',
+    label: 'Document',
+    path: [0],
+    identifier: '',
+    disabled: false,
+    value: '',
+  })
+  const view = { title: 'Draft', lines: [], controls: [body] }
+  const preview = (change = {}, target = source) =>
+    automaticPreview({ ...view, ...change }, hash('approval'), target)
+  const read = { discovery: { mode: 'read', menus: [] } }
+  assert.deepEqual(preview(), documentPreview(view))
+  assert.deepEqual(preview().documentProposal, {
+    name: 'desktop_set_document',
+    title: 'Document',
+    sample: 'A2m Sample',
+  })
+  assert.deepEqual(preview({}, { ...source, menus: [] }), read)
+  assert.deepEqual(preview({}, { ...source, image: undefined, linux: undefined }), read)
+  for (const change of [{ value: 'occupied' }, { disabled: true }, { label: 'Terminal' }])
+    assert.deepEqual(preview({ controls: [{ ...body, ...change }] }), read)
+  for (const extra of [
+    { menus: [] },
+    { menus: ['Edit'] },
+    { controls: [body, { ...body, path: [1] }] },
+    {
+      controls: [
+        body,
+        {
+          ...body,
+          path: [1],
+          kind: 'menu',
+          role: 'MENU_ITEM',
+          groups: ['Edit'],
+          label: 'Print',
+          value: undefined,
+        },
+      ],
+    },
+  ])
+    assert.deepEqual(preview(extra), read)
+  const other = { ...body, path: [1], label: 'Count', kind: 'text' }
+  assert.equal(preview({ controls: [body, other] }).discovery.mode, 'fields')
 })
 
 const grant = { confirmOpen: true, confirmEdit: true }

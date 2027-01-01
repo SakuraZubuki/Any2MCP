@@ -135,7 +135,9 @@ async function collect(first: Manifest) {
       )
       const op = observed.operations[0]!
       check(
-        op.proofs.every(([a]) => a!.matches.every((k) => k.startsWith('line:') || isField(k))),
+        op.proofs.every(([a]) =>
+          a!.matches.every((k) => k === 'equation' || k.startsWith('line:') || isField(k)),
+        ),
         scope,
       )
       contracts.push(contract)

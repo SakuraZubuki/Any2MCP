@@ -161,6 +161,7 @@ EXCLUDED = re.compile(
     r"import|export|share|send|files?|folders?|windows?|new|run|execute|terminal|plugins?)\b",
     re.I,
 )
+KEYPAD = {**{key: key for key in "0123456789+-*/="}, "−": "-", "×": "*", "÷": "/"}
 STEP = re.compile(r"(Increase|Decrease) ([a-z][a-z0-9]*(?: [a-z0-9]+)*)", re.I | re.ASCII)
 CHOICE = re.compile(r"[a-z0-9]+(?:[./-][a-z0-9]+)? ([a-z][a-z0-9]{1,23})", re.I | re.ASCII)
 COMMAND = re.compile(r"\b(?:play|tap|pause|stop|start|record|delete|reset|increase|decrease)\b",
@@ -183,6 +184,7 @@ class Snapshot:
         self.session = session
         self.count = self.length = 0
         self.targets = []
+        self.key_labels = []
         self.lines = []
         self.menus = []
         self.bar = None
@@ -206,8 +208,9 @@ class Snapshot:
             self.visit(self.window, [], [])
         if self.bar is not None:
             self.menu_items(*self.bar, [])
-        self.steppers = self.gtk4_steppers()
-        self.choices = self.gtk4_choices()
+        self.keypad = self.gtk4_keypad()
+        self.steppers = [] if self.keypad else self.gtk4_steppers()
+        self.choices = () if self.keypad else self.gtk4_choices()
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
         if session.menus is not None:
             self.view["menus"] = self.menus
@@ -417,6 +420,30 @@ class Snapshot:
                 return label(text) or None
         return None
 
+    def gtk4_keypad(self):
+        # Count even uncallable buttons: a second minus (including its ASCII
+        # spelling) must never disappear merely because it lacks a click.
+        if (not self.gtk4 or self.session.menus or len(self.key_labels) != 15
+                or set(self.key_labels) != set(KEYPAD.values())
+                or not available(self.window).contains(S.ACTIVE)):
+            return {}
+        keys = [(c, n) for c, n in self.targets if c["label"] in KEYPAD]
+        if len(keys) != 15 or len({c["role"] for c, _ in keys}) != 1:
+            return {}
+        root = keys[0][0]["path"][:-1]
+        panel = keys[0][1].get_parent()
+        self.session.owner(panel)
+        if role_of(panel) != "PANEL":
+            return {}
+        for i, (c, n) in enumerate(keys):
+            if (c["role"] not in ("BUTTON", "PUSH_BUTTON") or not c["disabled"]
+                    or c.get("groups") or c["path"][:-1] != root
+                    or not self.gtk4_click(n, c, panel if i else None)):
+                return {}
+        for c, _ in keys:
+            c["disabled"] = False
+        return {c["label"]: (n, panel, c) for c, n in keys}
+
     def gtk4_steppers(self):
         # GNOME/gtk 4.18.6 gtk/a11y/gtkatspicontext.c:204-211 maps !DISABLED
         # to SENSITIVE without ENABLED. gtkatspiaction.c:194 checks effective
@@ -461,7 +488,7 @@ class Snapshot:
             c["disabled"] = False
         return (parent, *(n for _, n, _ in row))
 
-    def gtk4_click(self, node, target):
+    def gtk4_click(self, node, target, reviewed_parent=None):
         def interactive(item):
             states = available(item)
             return (visible(states) and states.contains(S.SENSITIVE) and not states.contains(S.ENABLED)
@@ -488,6 +515,10 @@ class Snapshot:
                     (parent != self.window and role_of(parent) not in
                      ("PANEL", "GROUPING", "SECTION", "SPLIT_PANE", "FILLER"))):
                 return False
+            # Within one keypad observation only, the first key has checked
+            # the full ancestry. Each sibling must still prove its own edge.
+            if reviewed_parent is not None:
+                return parent == reviewed_parent
             current = parent
         return (current == self.window and role_of(current) == "FRAME" and interactive(current)
                 and current.get_parent() == self.session.app
@@ -543,6 +574,8 @@ class Snapshot:
                 return
             control.update(kind="range", min=low, max=high, value=str(value))
         else:
+            if self.gtk4 and name in KEYPAD:
+                self.key_labels.append(KEYPAD[name])
             if "Action" not in interfaces or click(node) is None:
                 return
             control["kind"] = BUTTONS[role]
@@ -704,7 +737,10 @@ class Session:
             require(self.menus is None and previous.choices == fresh.choices
                     and request.get("strictView") is True
                     and target.get("value") is False, "CONTROL")
-        gtk_button = choice or node in fresh.steppers
+        key = target["label"] in fresh.keypad
+        if key or target["label"] in previous.keypad:
+            require(self.menus is None and previous.keypad == fresh.keypad, "CONTROL")
+        gtk_button = key or choice or node in fresh.steppers
         if gtk_button or old in previous.steppers:
             require(previous.gtk4 == fresh.gtk4 and previous.steppers == fresh.steppers, "CONTROL")
         if previous.dialog or fresh.dialog:
@@ -757,6 +793,12 @@ class Session:
         require(success, "ACTION")
         # GTK 4 can complete a toggle activation after the click returns.
         settle(0.35 if choice else 0.09)
+        if key:
+            # The display may change. The entire reviewed keypad may not.
+            after = Snapshot(self)
+            require(after.window == fresh.window and after.gtk4 == fresh.gtk4
+                    and after.keypad == fresh.keypad, "CONTROL")
+            return after
         if choice:
             # Only the selected member may change. Even identical labels on
             # replacement objects do not carry a reviewed row's authority.

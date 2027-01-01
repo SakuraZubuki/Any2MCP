@@ -4,6 +4,7 @@ import { ensureDesktop as check, type DesktopControl, type DesktopView } from '.
 import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } from './local.js'
 import { expandTrace, inferTrace, type Plan, type Trace } from './desktop-trace.js'
 import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
+import { equationDisplay, equationResult } from './desktop-keypad.js'
 import { findTask } from './desktop-task-search.js'
 import type { Candidate } from './desktop.js'
 import type { Operation } from './desktop-operations.js'
@@ -160,6 +161,7 @@ async function calibrate(
   // The window used for catalog inspection can sit idle while a client
   // chooses a tool. Its first edit may behave differently even if it still
   // looks identical. Run every client task from a newly started process.
+  const equation = b && operation && relation && finish && equationDisplay(b.start)
   let fresh = !expected
   async function replay(prepared: Prepared, exploring = false) {
     check(b, 'TASK_PROOF')
@@ -191,7 +193,16 @@ async function calibrate(
     }
     const independent = await b.read()
     check(same(view, independent), 'TASK_CHANGED')
-    return { view: independent, states, readings: b.readings(independent) }
+    const readings: Record<string, string> = equation
+      ? {
+          equation: equationResult(
+            b.start,
+            independent,
+            prepared.actions.map(({ i }) => controls[i]!.label).join(''),
+          ),
+        }
+      : b.readings(independent)
+    return { view: independent, states, readings }
   }
   const channels = (readings: Record<string, string>, output: string) =>
     Object.keys(readings)
@@ -294,6 +305,9 @@ async function calibrate(
     check(matches.length, 'TASK_OUTPUT')
   }
   const channel = matches[0]!
+  if (channel === 'equation')
+    check(operation && relation && finish && (!b || equation), 'TASK_PROOF')
+  else check(!equation, 'TASK_PROOF')
   const identity = {
     task: {
       name,
@@ -479,7 +493,11 @@ export function taskSession(
   function result(view: DesktopView) {
     check(stamp(view) === (last?.state ?? initial), 'TASK_CHANGED')
     const channel = last?.channel ?? tasks[0]!.proof.channel
-    const text = last ? b.readings(view)[channel] : ''
+    const text = last
+      ? channel === 'equation'
+        ? equationResult(b.start, view)
+        : b.readings(view)[channel]
+      : ''
     check(typeof text === 'string' && text === (last?.text ?? ''), 'TASK_CHANGED')
     return {
       title: view.title,

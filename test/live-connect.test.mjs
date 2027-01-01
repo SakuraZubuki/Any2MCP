@@ -23,6 +23,8 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
   t.after(() => rm(dir, { recursive: true, force: true }))
   const installed = join(dir, 'node_modules/any2mcp/dist')
   await mkdir(installed, { recursive: true })
+  if (proposalOptions.preview?.documentProposal?.guard?.header)
+    await symlink(new URL('../dist/live', import.meta.url), join(installed, 'live'), 'junction')
   await symlink(resolve('node_modules/commander'), join(dir, 'node_modules/commander'), 'junction')
   await copyFile(resolve('examples/live/connect.mjs'), join(dir, 'connect.mjs'))
   await copyFile(resolve('examples/live/ask.mjs'), join(dir, 'ask.mjs'))
@@ -2081,6 +2083,193 @@ const documentEvidence = {
 const guardedIdentity = { ...guardedWindow, trials: [documentTrial], documentEvidence }
 const guardedService = { actions: documentService.actions, identity: guardedIdentity }
 const documentFlag = ['--auto-document']
+
+test('connect desktop --auto on Linux asks for TRIAL without granting a menu or auxiliary field', async (t) => {
+  const target = '/usr/bin/notebook'
+  const flags = [...image, ...automatic]
+  const doc = localized.candidates[0]
+  const body = { ...doc, control: { ...doc.control, role: 'TEXT' } }
+  const plain = { ...autoDocument, discovery: { mode: 'document', menus: [] } }
+  for (const [preview, candidates, grant] of [
+    [plain, [body], ['--approve-visible', approval, '--allow-tool', documentName]],
+    [
+      guardedPreview,
+      [findField, body, replaceField],
+      ['--auto-document', '--approve-document', approval],
+    ],
+  ]) {
+    const identity = { initial, approval, image: image[1], candidates }
+    const service = {
+      ...documentService,
+      identity: {
+        ...identity,
+        trials: [documentTrial],
+        ...(preview.documentProposal.guard && { documentEvidence }),
+      },
+    }
+    const run = await desktopPreview(t, identity, { preview, service })
+    assert.deepEqual((await run('OPEN\n\n', flags, target)).grants, [flags])
+    const result = await run('OPEN\nTRIAL\n\n', flags, target)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [
+      flags,
+      [...image, ...grant, '--confirm-edit', '--confirm-trials'],
+    ])
+    assert.match(
+      result.stdout,
+      /仅试写空白文档[\s\S]*输入 TRIAL[\s\S]*可用工具 desktop_read · desktop_set_text/,
+    )
+  }
+
+  for (const [identity, preview] of [
+    [{ candidates: [body], menus: ['Edit'] }, plain],
+    [{ candidates: [body, localized.candidates[1]] }, plain],
+    [{ candidates: [body, findField] }, plain],
+    [{ candidates: [{ ...body, control: { ...body.control, role: 'BUTTON' } }] }, plain],
+    [{ candidates: [body, findField] }, guardedPreview],
+    [
+      { candidates: [findField, body, replaceField], menus: ['Edit'] },
+      {
+        ...guardedPreview,
+        discovery: { mode: 'document', menus: ['Edit'] },
+      },
+    ],
+  ]) {
+    const run = await desktopPreview(t, { initial, ...identity }, { preview })
+    const result = await run('OPEN\nTRIAL\n', flags, target)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [flags])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL/)
+  }
+  const mac = await desktopPreview(t, { initial, candidates: [body] }, { preview: plain })
+  const rejected = await mac('OPEN\nTRIAL\n', automatic)
+  assert.notEqual(rejected.status, 0)
+  assert.deepEqual(rejected.grants, [automatic])
+  assert.doesNotMatch(rejected.stdout, /输入 TRIAL/)
+})
+
+test('connect desktop --auto and --auto-document verify the Linux header but never grant its buttons', async (t) => {
+  const { automaticPreview, documentPreview, inspect } = await import('../dist/live/desktop.js')
+  const { control } = await import('../dist/live/desktop-host.js')
+  const { hash } = await import('../dist/live/local.js')
+  const target = '/usr/bin/gedit'
+  const fixed = { identifier: '', disabled: false }
+  const paths = [
+    [0, 1, 0, 1],
+    [0, 1, 0, 2],
+    [0, 1, 0, 3],
+    [0, 1, 1],
+    [0, 1, 2],
+    [0, 1, 5, 0],
+    [0, 1, 5, 1],
+  ]
+  const buttons = ['Minimize', 'Maximize', 'Close', 'Save', 'Menu', 'Open', 'Menu'].map(
+    (label, i) => ({
+      ...fixed,
+      label,
+      path: paths[i],
+      kind: 'press',
+      ...(label === 'Menu' ? { role: 'TOGGLE_BUTTON', value: false } : { role: 'BUTTON' }),
+    }),
+  )
+  const body = {
+    ...fixed,
+    label: 'Document',
+    role: 'TEXT',
+    kind: 'multiline',
+    value: '',
+    path: [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+  }
+  function draft(value = '') {
+    const caption = (value ? '*' : '') + 'Untitled Document 1'
+    return {
+      title: caption + ' - gedit',
+      lines: [caption],
+      controls: [...buttons, { ...body, value }].map((c) => control.parse(c)),
+    }
+  }
+  const stamp = (value) => hash(JSON.stringify(draft(value)))
+  const view = draft()
+  const initial = stamp()
+  const identity = { approval, initial, image: image[1], candidates: inspect(view) }
+  const preview = documentPreview(view)
+  const auto = (v) => automaticPreview(v, approval, { file: target, linux: {} })
+  assert.deepEqual(auto(view), preview)
+  const single = { ...view, controls: [...buttons.slice(0, -1), body] }
+  assert.equal(auto(single).discovery.mode, 'document')
+  assert.deepEqual(auto(single), documentPreview(single))
+  const { name, guard: headerGuard } = preview.documentProposal
+  assert.equal(name, 'desktop_set_document')
+  assert.deepEqual(headerGuard.header.buttons, buttons)
+  const evidence = {
+    repeats: 2,
+    second: stamp(headerGuard.sample),
+    guard: headerGuard,
+    status: { header: true },
+  }
+  const trial = { ...documentTrial, name, before: initial, after: stamp(sample) }
+  const service = {
+    actions: ['desktop_read', name],
+    identity: { ...identity, trials: [trial], documentEvidence: evidence },
+  }
+  const run = await desktopPreview(t, identity, { preview, service })
+  for (const flags of [automatic, documentFlag]) {
+    const start = [...image, ...flags]
+    const result = await run('OPEN\nTRIAL\n\n', start, target)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [
+      start,
+      [
+        ...image,
+        '--auto-document',
+        '--approve-document',
+        approval,
+        '--confirm-edit',
+        '--confirm-trials',
+      ],
+    ])
+    assert.match(result.stdout, /标题栏.*按钮.*不会点击.*Menu.*Menu[\s\S]*输入 TRIAL/)
+  }
+  const flags = [...image, ...automatic]
+  // These remain structurally valid and leave the candidate list unchanged.
+  const renamed = structuredClone(preview)
+  renamed.documentProposal.guard.header.title = 'Untitled Document 1 - Editor'
+  const moved = structuredClone(preview)
+  moved.documentProposal.guard.header.buttons[4].path = [0, 9]
+  for (const [expected, report] of [
+    [identity, renamed],
+    [identity, moved],
+    [{ ...identity, candidates: identity.candidates.slice(1) }, preview],
+    [
+      { ...identity, menus: ['Edit'] },
+      { ...preview, discovery: { mode: 'document', menus: ['Edit'] } },
+    ],
+  ]) {
+    const fake = await desktopPreview(t, expected, { preview: report })
+    const result = await fake('OPEN\nTRIAL\n', flags, target)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [flags])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL/)
+  }
+  for (const change of [
+    { trials: [{ ...trial, after: stamp('Other') }] },
+    { documentEvidence: { ...evidence, second: stamp('Wrong\nResult') } },
+    { documentEvidence: { ...evidence, status: documentEvidence.status } },
+  ]) {
+    const wrong = { ...service, identity: { ...service.identity, ...change } }
+    const failed = await desktopPreview(t, identity, { preview, service: wrong })
+    const result = await failed('OPEN\nTRIAL\n任务\n', flags, target)
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+
+  const mac = await desktopPreview(t, { ...identity, image: undefined }, { preview })
+  const rejected = await mac('OPEN\nTRIAL\n', documentFlag)
+  assert.notEqual(rejected.status, 0)
+  assert.deepEqual(rejected.grants, [documentFlag])
+  assert.doesNotMatch(rejected.stdout, /输入 TRIAL/)
+})
 
 test('connect desktop --auto-document reviews both samples and never grants auxiliary fields', async (t) => {
   const run = await desktopPreview(t, guardedWindow, {

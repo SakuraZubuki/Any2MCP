@@ -19,7 +19,13 @@ import {
 } from './desktop-suggestions.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { findTextRoutes } from './desktop-text-search.js'
-import { desktopSource, hash, type DesktopSource, type WindowPlan } from './local.js'
+import {
+  desktopSource,
+  hash,
+  priorStateEngines,
+  type DesktopSource,
+  type WindowPlan,
+} from './local.js'
 import type { LiveApp } from './types.js'
 
 type Action = {
@@ -56,10 +62,7 @@ export const batchEngines = [
   '0.57.0',
   '0.58.0',
   '0.59.0',
-  '0.60.0',
-  '0.61.0',
-  '0.62.0',
-  '0.63.0',
+  ...priorStateEngines,
   VERSION,
 ] as const
 

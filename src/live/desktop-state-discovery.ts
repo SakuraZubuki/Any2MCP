@@ -37,7 +37,7 @@ export function approvedDocument(m: Manifest) {
     .object({
       initial: digest,
       bridgeDigest: digest,
-      candidates: z.array(windowCandidate).min(1).max(5),
+      candidates: z.array(windowCandidate).min(1).max(13),
       trials: z.tuple([documentTrial]),
     })
     .safeParse(identity)

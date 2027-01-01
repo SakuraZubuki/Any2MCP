@@ -15,7 +15,7 @@ import {
   statSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { Command } from 'commander'
 const collect = (value, values) => [...values, value]
@@ -626,7 +626,7 @@ function automaticReport(
 
 // The router may nominate one existing approval flow. A route alone never
 // authorizes trials, an additional menu or manual selection.
-function reviewedRoute(preview) {
+function reviewedRoute(preview, linux) {
   const { discovery, identity, operationProposal } = preview
   if (
     !readOnly(preview) ||
@@ -648,7 +648,6 @@ function reviewedRoute(preview) {
     return { mode: adjustment, menus: [] }
   }
   const { mode, menus } = discovery ?? {}
-  const editor = (mode === 'document' && !autoDocument) || operationProposal?.kind === 'editor'
   const proposal = new Map([
     ['operations', 'operationProposal'],
     ['fields', 'fieldProposal'],
@@ -662,7 +661,10 @@ function reviewedRoute(preview) {
     !Array.isArray(menus) ||
     menus.length > 1 ||
     (autoDocument && (menus.length || !['document', 'read'].includes(mode))) ||
-    (mode !== 'read' && menus.length !== Number(editor)) ||
+    (mode === 'document' && !autoDocument && !linux && !menus.length) ||
+    (menus.length && preview.documentProposal?.guard !== undefined) ||
+    (!['read', 'document'].includes(mode) &&
+      menus.length !== Number(operationProposal?.kind === 'editor')) ||
     (menus.length
       ? !suggestionLabel(menus[0]) ||
         /[\u2028\u2029]/u.test(menus[0]) ||
@@ -972,7 +974,6 @@ function matchesAdjustment(preview, { identity, edit, actions }, mode) {
 
 function documentGuard(candidates, documentName, statusLines) {
   if (
-    !autoDocument ||
     candidates.length < 2 ||
     candidates.length > 5 ||
     !Number.isInteger(statusLines) ||
@@ -990,17 +991,27 @@ function documentGuard(candidates, documentName, statusLines) {
   return { fields, statusLines, sample: 'A2m Sample\nLine 2' }
 }
 
-async function approveDocument({ identity, documentProposal }) {
+// Use the verifier shipped next to the generator, never a report or app path.
+const documentVerifier = () => import(new URL('./live/desktop-document.js', pathToFileURL(cli)))
+
+async function approveDocument({ identity, documentProposal }, linux) {
   const fields = identity.candidates.filter((c) => c.control.kind !== 'menu')
   const { name, title, control } = formField(documentProposal.name, fields, true)
   const sample = 'A2m Sample'
-  const guard =
-    documentProposal.guard === undefined
-      ? undefined
-      : documentGuard(identity.candidates, name, documentProposal.guard?.statusLines)
+  const proposed = documentProposal.guard
+  let guard
+  if (proposed?.header !== undefined) {
+    if (!linux || identity.menus !== undefined) invalidSuggestion()
+    const { headerGuard } = await documentVerifier()
+    guard = headerGuard(identity.candidates, proposed.header, identity.initial)
+    if (!guard) invalidSuggestion()
+  } else if (proposed !== undefined) {
+    guard = documentGuard(identity.candidates, name, proposed?.statusLines)
+  }
   if (
     (!guard && fields.length !== 1) ||
     control.kind !== 'multiline' ||
+    (automatic && identity.menus === undefined && !['TEXT', 'ENTRY'].includes(control.role)) ||
     !digest(identity.initial) ||
     !isDeepStrictEqual(documentProposal, { name, title, sample, ...(guard && { guard }) })
   )
@@ -1008,8 +1019,16 @@ async function approveDocument({ identity, documentProposal }) {
   console.log('仅试写空白文档', pretty(title), pretty(name), '样本', pretty(sample))
   if (guard) {
     console.log('共试写两轮，每轮依次写入上面的样本和第二份样本', pretty(guard.sample))
-    console.log('辅助框和', guard.statusLines, '行状态只做校验，不对外公开。')
-    for (const field of guard.fields) console.log('辅助框', pretty(field.title), pretty(field.name))
+    if (guard.header) {
+      console.log(
+        '仅核对标题栏和文档名，以下按钮不会点击或对外公开',
+        pretty(guard.header.buttons.map((b) => b.label)),
+      )
+    } else {
+      console.log('辅助框和', guard.statusLines, '行状态只做校验，不对外公开。')
+      for (const field of guard.fields)
+        console.log('辅助框', pretty(field.title), pretty(field.name))
+    }
   }
   console.log('将用新实例重复试写，不点菜单，不保存。仅在可安全试写时继续。')
   if (!(await confirmTrials())) return { scope: [] }
@@ -1035,17 +1054,28 @@ function matchesDocumentEvidence(guard, evidence, before, after) {
   )
 }
 
-function matchesDocument(
+async function matchesDocument(
   { identity: preview, documentProposal: { name, sample, guard } },
   { identity, edit, actions },
 ) {
   const { trials: ignored, ...window } = preview
   const { trials, documentEvidence, ...published } = identity
+  if (
+    edit !== true ||
+    !isDeepStrictEqual(actions, ['desktop_read', name]) ||
+    !isDeepStrictEqual(window, published)
+  )
+    return false
+  if (guard?.header) {
+    try {
+      const { documentProof } = await documentVerifier()
+      return isDeepStrictEqual(documentProof(identity, name).documentEvidence.guard, guard)
+    } catch {
+      return false
+    }
+  }
   const { before, after, revealed } = trials?.[0] ?? {}
   return (
-    edit === true &&
-    isDeepStrictEqual(actions, ['desktop_read', name]) &&
-    isDeepStrictEqual(window, published) &&
     before === window.initial &&
     digest(after) &&
     after !== before &&
@@ -1312,7 +1342,7 @@ async function chooseControls(preview, linux, file, route) {
     return { scope: [] }
   }
   if (adjustments.includes(route?.mode)) return approveAdjustment(preview, route.mode)
-  if (route?.mode === 'document') return approveDocument(preview)
+  if (route?.mode === 'document') return approveDocument(preview, linux)
   if (discoverFields || route?.mode === 'fields') return approveFields(preview)
   if (batch) return approveBatch(preview, file)
   if (form) {
@@ -1709,7 +1739,7 @@ async function run() {
       model,
     )
   const preview = create(dir, native ? mode : previewFlags)
-  const route = autoFlag || adjustment ? reviewedRoute(preview) : undefined
+  const route = autoFlag || adjustment ? reviewedRoute(preview, linux) : undefined
   const fields = discoverFields || route?.mode === 'fields'
   const operations = discoverOperations || route?.mode === 'operations'
   let report = preview
@@ -1760,7 +1790,7 @@ async function run() {
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
         (adjustments.includes(route?.mode) && !matchesAdjustment(preview, report, route.mode)) ||
-        (route?.mode === 'document' && !matchesDocument(preview, report)) ||
+        (route?.mode === 'document' && !(await matchesDocument(preview, report))) ||
         ((batch || fields) && !matchesBatch(approved, report)) ||
         (form && !matchesForm(preview.formProposal, report)) ||
         (effects && !matchesEffects(effectLimit, report)) ||

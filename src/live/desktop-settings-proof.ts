@@ -5,7 +5,7 @@ import { VERSION } from '../version.js'
 import { control, ensureDesktop as check } from './desktop-host.js'
 import { settingFor, settingsProposal, type SettingsProposal } from './desktop-settings.js'
 import { uniqueCandidates, windowCandidate } from './desktop-suggestions.js'
-import { desktopSource, type DesktopSource } from './local.js'
+import { desktopSource, priorStateEngines, type DesktopSource } from './local.js'
 
 // Read just the per-control observations. Recompute the approved samples
 // and the rest of each trial without reopening the application.
@@ -43,7 +43,7 @@ export function priorSettings(
     check(
       (legacy
         ? !retainedFrom
-        : ['0.58.0', '0.59.0', '0.60.0', '0.61.0', '0.62.0', '0.63.0', VERSION].includes(engine)) &&
+        : ['0.58.0', '0.59.0', ...priorStateEngines, VERSION].includes(engine)) &&
         approval &&
         approval === identity.approval &&
         settingsApproval &&

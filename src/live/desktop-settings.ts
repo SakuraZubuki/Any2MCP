@@ -54,6 +54,7 @@ export function settingFor(
   // A row of calculator keys may consist entirely of toggle buttons.
   if (
     !suitableForTrial(title) ||
+    (c.kind === 'press' && /\bmenu\b|菜单|選單|打开|開啟|儲存/iu.test(title.normalize('NFKC'))) ||
     keyForLabel(c.label) !== undefined ||
     !/\p{L}.*\p{L}/u.test(c.label) ||
     /[›\p{Zl}\p{Zp}]/u.test(c.label)
