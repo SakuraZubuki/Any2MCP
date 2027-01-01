@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { isAbsolute, resolve } from 'node:path'
 import { z } from 'zod'
+import { hash } from '../live/local.js'
 import { identifier } from '../primitives.js'
 import {
   actionSchema,
@@ -25,7 +26,7 @@ import {
   type Projection,
   type Interval,
 } from './time.js'
-import { infer, inferArguments } from './infer.js'
+import { infer, inferArguments, render } from './infer.js'
 
 export type Fields = Catalog['actions'][number]['fields']
 export type Sample = {
@@ -33,8 +34,9 @@ export type Sample = {
   argv: string[]
   added: Record<string, unknown>
 }
+export type FileInputs = { directory: string; names: string[] }
 export type Mapping = {
-  argv: (string | (Projection & { prefix: string }))[]
+  argv: (string | (Projection & { prefix: string; files?: FileInputs }))[]
   readAs?: Record<string, Rule>
   columns: Record<string, string>
 }
@@ -106,6 +108,12 @@ export const recipeSchema = z.strictObject({
       'Fixed arguments of the list command, optionally with a single approved scope after the first token. Omit the executable and all sample output.',
     ),
   format: z.enum(['lines', 'json', 'json-pages']),
+  fileDirectory: file
+    .refine((s) => s.startsWith('/') && s !== '/' && !s.includes(','))
+    .optional()
+    .describe(
+      'Only for a list of exact absolute paths, one per line in append order. Supply the fixed directory without trailing slash. Use one id or text field with action.allowed listing every approved basename. Write one full path as a token or --option=/directory/name. The owner must pin the inputs separately.',
+    ),
   pages: z
     .int()
     .min(1)
@@ -138,7 +146,17 @@ export const recipeSchema = z.strictObject({
 export const draftSchema = recipeSchema.omit({ executable: true })
 export type Recipe = z.infer<typeof recipeSchema>
 const reference = z.strictObject({ path: file, sha256: pinSchema })
-export const binarySchema = reference.extend({ config: reference.optional() })
+export const binarySchema = reference.extend({
+  config: reference.optional(),
+  inputs: z.array(reference).min(1).max(64).optional(),
+  home: z
+    .strictObject({
+      path: file,
+      device: z.string().regex(/^\d+$/),
+      inode: z.string().regex(/^\d+$/),
+    })
+    .optional(),
+})
 export type Binary = z.infer<typeof binarySchema>
 export const idColumn = (r: Recipe) => r.idField ?? 'recordId'
 export const maxRows = 2048
@@ -156,7 +174,29 @@ export function naturalKey(r: Recipe, args: Record<string, string>) {
   return value
 }
 
-// No runtime parameter selects a command, an option, a URL or a path.
+// A file argument can only select among exact, separately pinned inputs.
+export function fileInputs(r: Recipe): FileInputs | undefined {
+  if (!r.fileDirectory) return
+  const fields = Object.keys(r.action.fields)
+  const field = fields[0]!
+  const names = r.action.allowed?.[field]
+  check(
+    r.format === 'lines' &&
+      fields.length === 1 &&
+      names &&
+      ['id', 'text'].includes(r.action.fields[field]!) &&
+      names.every((n) => !/[\\/,]/.test(n) && n !== '.' && n !== '..') &&
+      new Set(names.map((n) => n.normalize('NFC').toLowerCase())).size === names.length,
+    'FILES',
+  )
+  return { directory: r.fileDirectory, names }
+}
+
+export function recipeArguments(r: Recipe) {
+  return inferArguments(r.action.fields, r.examples, r.timeWindow, fileInputs(r))
+}
+
+// No runtime parameter selects a command, an option, a URL or an arbitrary path.
 // Even an explicitly enumerated value must obey its original field type.
 export function argumentSchema(r: Recipe, mapping?: Mapping) {
   const wholeMinutes =
@@ -298,9 +338,23 @@ export function validateRecipe(raw: unknown) {
       ),
       'QUERY',
     )
-  // A dynamic program or subcommand is never proposed to the owner.
-  const tokens = inferArguments(r.action.fields, r.examples, r.timeWindow)
-  check(typeof tokens[0] === 'string', 'COMMAND')
+  const tokens = recipeArguments(r)
+  const first = tokens[0]!
+  // A sole --option=PATH keeps its option name fixed. A positional file
+  // must follow a fixed command, never occupy the command slot.
+  check(
+    typeof first === 'string' ||
+      (tokens.length === 1 && first.files && first.prefix.startsWith('--')),
+    'COMMAND',
+  )
+  for (const token of tokens) {
+    if (typeof token === 'string' || !token.files) continue
+    const mapping = { argv: tokens, columns: { [token.field]: 'value' } }
+    for (const name of token.files.names) {
+      const write = render(mapping, { [token.field]: name })
+      check(argv.safeParse(write).success && !same(r.read, write), 'COMMAND')
+    }
+  }
   const count = r.readback?.count
   if (count)
     check(
@@ -363,12 +417,26 @@ export function additions(r: Recipe, trials: Witness[]) {
       const key = t.added[idColumn(r)]
       check(key === naturalKey(r, e.args) && digest(key) === t.id, 'IDENTITY')
     }
+    if (r.fileDirectory) {
+      const name = Object.values(e.args)[0]!
+      check(
+        t.id === digest(hash(r.fileDirectory + '/' + name)) && same(t.added, { value: name }),
+        'EVIDENCE',
+      )
+    }
     verifyPartitions(scope, t, scope && e.args[scope.field])
     return { ...e, added: t.added }
   })
   const { id, description, fields } = r.action
   if (r.timeWindow?.rejectOverlap) check(trials[0]!.count === 0, 'TIME_BASELINE')
-  const mapping = infer(fields, samples, idColumn(r), r.timeWindow, r.readback?.keyInput)
+  const mapping = infer(
+    fields,
+    samples,
+    idColumn(r),
+    r.timeWindow,
+    r.readback?.keyInput,
+    fileInputs(r),
+  )
   if (r.readback?.single)
     check(
       r.readback.single.every((c) => Object.values(mapping.columns).includes(c)),
@@ -398,6 +466,14 @@ export function additions(r: Recipe, trials: Witness[]) {
 export function derive(raw: unknown) {
   const record = recordingSchema.parse(raw)
   const r = validateRecipe(record.recipe)
+  const files = fileInputs(r)
+  check(
+    same(
+      record.binary.inputs?.map((f) => f.path),
+      files?.names.map((n) => files.directory + '/' + n),
+    ),
+    'EVIDENCE',
+  )
   const { trials, changes } = record
   const scope = readScope(r)
   const { mapping, catalog, lesson } = additions(r, trials)

@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -16,8 +26,11 @@ import {
   capture,
   executable as inspect,
   prepareAppend,
+  searchRecording,
 } from '../dist/app-kit/collection.js'
 import { validateRecipe, derive } from '../dist/app-kit/recording.js'
+import { execute, review } from '../dist/app-kit/execute.js'
+import { openService, record } from '../dist/app-kit/workspace.js'
 
 test('a line-based queue retains the relative order of existing entries', () => {
   const lines = (value) => collection({ format: 'lines' }, Buffer.from(value))
@@ -25,7 +38,78 @@ test('a line-based queue retains the relative order of existing entries', () => 
   assert.equal(addition(before, lines('a\nb\nc\n'), true).item.value, 'c')
   assert.throws(() => addition(before, lines('b\na\nc\n'), true), /APP_KIT_DELTA/)
   assert.throws(() => lines('a\na\n'), /APP_KIT_IDENTITY/)
+  assert.throws(() => lines('\n'), /APP_KIT_LINE/)
 })
+
+const tracks = ['A.wav', 'B.wav', 'C.wav', 'D next.wav', 'E.wav']
+const option = '--enqueue-files='
+const sha256 = (text) => createHash('sha256').update(text).digest('hex')
+function fileQueue(executable, fileDirectory) {
+  return {
+    app: 'Queue',
+    revision: '1',
+    executable,
+    fileDirectory,
+    format: 'lines',
+    read: ['list'],
+    action: {
+      id: 'enqueue',
+      description: 'Append one selected file',
+      fields: { track: 'text' },
+      allowed: { track: tracks },
+    },
+    examples: tracks.slice(0, 3).map((track) => ({
+      args: { track },
+      argv: [option + join(fileDirectory, track)],
+    })),
+    lookup: { name: 'find', description: 'Find a track', fields: ['track'] },
+  }
+}
+
+test(
+  'file queues distinguish the write option, absolute list rows and logical names',
+  { skip: process.platform === 'win32' },
+  () => {
+    const r = validateRecipe(fileQueue(process.execPath, '/tmp/Sample files'))
+    const path = (name) => join(r.fileDirectory, name)
+    const examples = (render) => r.examples.map(({ args }) => ({ args, argv: render(args.track) }))
+    validateRecipe({
+      ...r,
+      action: { ...r.action, fields: { track: 'id' }, allowed: { track: tracks.slice(0, 3) } },
+      examples: examples((name) => ['add', path(name)]),
+    })
+    for (const change of [
+      { fileDirectory: undefined },
+      { format: 'json', idField: 'id' },
+      { action: { ...r.action, allowed: undefined } },
+      { action: { ...r.action, allowed: { track: [...tracks, 'a.wav'] } } },
+      { read: [option + path(tracks[3])] },
+      { examples: examples((name) => [path(name)]) },
+      { examples: examples((name) => ['add', name]) },
+      { examples: examples((name) => ['add', 'file:' + path(name)]) },
+      { examples: examples((name) => [option + path(name), 'extra']) },
+      {
+        examples: examples((name) => [
+          option + (name === tracks[2] ? '/other/' + name : path(name)),
+        ]),
+      },
+    ])
+      assert.throws(() => validateRecipe({ ...r, ...change }))
+    const lines = (text) => collection(r, Buffer.from(text))
+    assert.equal(lines('\n').size, 0)
+    assert.equal(lines(path(tracks[3]) + '\n').size, 1)
+    for (const bad of [
+      '\n\n',
+      '\ufeff' + path('A.wav'),
+      'A.wav',
+      '/other/A.wav',
+      path('unselected.wav'),
+      option + path('A.wav'),
+      path('A.wav') + '\n\n',
+    ])
+      assert.throws(() => lines(bad))
+  },
+)
 
 test('a reviewed ordinal is checked in full, not ignored as volatile metadata', () => {
   const rules = { single: ['labels'], ordinal: { column: 'position', order: 'descending' } }
@@ -150,6 +234,113 @@ const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 const kit = async (...args) =>
   JSON.parse((await promisify(execFile)(process.execPath, [cli, 'app-kit', ...args])).stdout)
 const load = async (file) => JSON.parse(await readFile(file, 'utf8'))
+
+// This program returns the entire queue, including one LF for the empty list.
+async function playlist() {
+  const { readFileSync, writeFileSync } = await import('node:fs')
+  const [arg, ...extra] = process.argv.slice(2)
+  const data = readFileSync('playlist', 'utf8')
+  if (arg === 'list') return process.stdout.write(data)
+  const prefix = '--enqueue-files='
+  if (extra.length || !arg.startsWith(prefix)) process.exit(1)
+  const line = arg.slice(prefix.length) + '\n'
+  const rows = data === '\n' ? '' : data
+  // Only independent readback can detect the misplaced entry.
+  writeFileSync('playlist', line.endsWith('/E.wav\n') ? line + rows : rows + line)
+}
+
+test(
+  'a prepared queue pins every selected file and verifies append order',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'any2mcp-files-')))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const dir = join(root, 'Sample files')
+    const out = join(root, 'workspace')
+    const source = join(root, 'recipe.json')
+    const executable = join(root, 'player.mjs')
+    await writeFile(
+      executable,
+      '#!' + process.execPath + '\nawait (' + playlist.toString() + ')()\n',
+      { mode: 0o700 },
+    )
+    await writeFile(source, JSON.stringify(fileQueue(executable, dir)))
+    await mkdir(dir, { mode: 0o700 })
+    const paths = tracks.map((name) => join(dir, name))
+    const restore = (i) => writeFile(paths[i], tracks[i], { mode: 0o600 })
+    for (const i of [0, 1, 2, 4]) await restore(i)
+    await symlink(paths[0], paths[3])
+    await assert.rejects(record(source, out, { pinInputs: dir }))
+    await rm(paths[3])
+    await restore(3)
+    await assert.rejects(record(source, out, {}))
+    await assert.rejects(record(source, out, { pinInputs: root }))
+    assert.equal((await record(source, out, { pinInputs: dir })).binary.home, undefined)
+    const command = ['record', source, '--out', out, '--pin-inputs', dir, '--prepare-home']
+    const { binary, approval, executed } = await kit(...command)
+    assert.equal(executed, false)
+    assert.deepEqual(
+      binary.inputs,
+      paths.map((path, i) => ({ path, sha256: sha256(tracks[i]) })),
+    )
+    assert.equal(binary.home.path, join(out, 'state'))
+    const db = join(binary.home.path, 'playlist')
+    await writeFile(db, '\n')
+    const approve = () =>
+      kit(...command, '--approve', approval, '--confirm-trials', '--confirm-lookup')
+    await writeFile(paths[3], 'changed')
+    await assert.rejects(approve())
+    assert.equal(await readFile(db, 'utf8'), '\n')
+    await restore(3)
+    await writeFile(join(dir, 'unselected.wav'), 'other')
+    await approve()
+    await assert.rejects(approve())
+    const expected = (n) => paths.slice(0, n).join('\n') + '\n'
+    assert.equal(await readFile(db, 'utf8'), expected(3))
+    const incomplete = await load(join(out, 'recording.json'))
+    incomplete.binary.inputs.pop()
+    assert.throws(() => derive(incomplete))
+    const service = await openService(out, (await kit('build', out)).pin)
+    const run = (track, requestId = randomUUID()) =>
+      execute(service, 'enqueue', { track, requestId })
+    for (const name of ['unselected.wav', paths[3]]) await assert.rejects(run(name))
+    const request = async (track) => {
+      const id = randomUUID()
+      const pending = await run(track, id)
+      const grant = await review(out, pending.request, true)
+      assert.deepEqual(grant.write, [option + join(dir, track)])
+      return () => run(track, id)
+    }
+    const append = await request(tracks[3])
+    const changedHome = join(root, 'previous')
+    await rename(binary.home.path, changedHome)
+    await mkdir(binary.home.path, { mode: 0o700 })
+    await assert.rejects(append(), /APP_KIT_CHANGED/)
+    await rm(binary.home.path, { recursive: true })
+    await rename(changedHome, binary.home.path)
+    await writeFile(paths[4], 'changed')
+    await assert.rejects(append())
+    assert.equal(await readFile(db, 'utf8'), expected(3))
+    await restore(4)
+    assert.equal((await append()).status, 'verified')
+    assert.equal((await append()).status, 'prior_confirmation')
+    assert.equal((await (await request(tracks[3]))()).status, 'already_present')
+    assert.equal(await readFile(db, 'utf8'), expected(4))
+    const { items } = await searchRecording(out, service.learned, {})
+    assert.deepEqual(
+      items.map((r) => r.recordId),
+      paths.slice(0, 4).map(sha256),
+    )
+    assert.deepEqual(
+      items.map((r) => r.fields.track),
+      tracks.slice(0, 4),
+    )
+    const prepend = await request(tracks[4])
+    await assert.rejects(prepend(), /OUTCOME_UNKNOWN/)
+    await assert.rejects(prepend(), /OUTCOME_UNKNOWN/)
+    assert.equal(await readFile(db, 'utf8'), paths[4] + '\n' + expected(4))
+  },
+)
 
 // An independent executable. The launch log survives even a failed trial whose
 // workspace is removed. Success on stdout is deliberately unreliable.

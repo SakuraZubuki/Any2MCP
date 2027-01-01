@@ -1,13 +1,14 @@
 // Run only inside the disposable image. The owner reviews the CLI recipe,
 // while the developer's agent sees examples and a declarative plan over MCP.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { appendFile, mkdtemp, readFile, rm, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { withMedia, withPlaylists, withAudacious } from './media.mjs'
+import { withMedia, withPlaylists, withAudacious, withFiles } from './media.mjs'
 import { withLibrary } from './library.mjs'
 import { withCalendar } from './calendar.mjs'
 import { withTasks, withProjects, withDeadlines, withIntervals } from './tasks.mjs'
@@ -84,14 +85,16 @@ async function renameBooks(config, root, { lookup, edit }, records, renames) {
 }
 
 async function exercise(
-  { recipe, inputs, list, renames, baseline = [], pinFile, write, addTwoTags },
+  { recipe, inputs, list, renames, baseline = [], pinFile, write, addTwoTags, prepareHome },
   name,
   aliases,
   locked,
 ) {
   const folder = await mkdtemp('/tmp/app-kit-')
   const root = join(folder, 'workspace')
-  const records = () => list(join(root, 'state'))
+  const home = join(root, 'state')
+  let stop
+  const records = () => list(home)
   const rows = async () => (locked ? list() : (await records()).map(({ fields }) => fields))
   const project = (data) =>
     Object.fromEntries(Object.entries(aliases).map(([key, alias]) => [alias, data[key]]))
@@ -108,12 +111,32 @@ async function exercise(
     })
     const command = ['record', file, '--out', root]
     if (pinFile) command.push('--pin-file', pinFile)
+    if (recipe.fileDirectory) command.push('--pin-inputs', recipe.fileDirectory)
+    if (prepareHome) command.push('--prepare-home')
     const preview = await cli(...command)
     if (pinFile) assert.equal(preview.binary.config.path, pinFile)
     assert.deepEqual(preview.recipe, recipe)
     assert.equal(preview.executed, false)
     assert.equal(preview.writes, recipe.edit ? 6 : 3)
-    assert.deepEqual(await readdir(folder), ['draft'])
+    if (recipe.fileDirectory) {
+      const pins = await Promise.all(
+        inputs.map(async ({ filename }) => {
+          const path = join(recipe.fileDirectory, filename)
+          return {
+            path,
+            sha256: createHash('sha256')
+              .update(await readFile(path))
+              .digest('hex'),
+          }
+        }),
+      )
+      assert.deepEqual(new Set(preview.binary.inputs), new Set(pins))
+      assert.equal(preview.binary.home?.path, prepareHome ? home : undefined)
+    }
+    if (prepareHome) {
+      assert.deepEqual(await readdir(home), [])
+      stop = await prepareHome(home)
+    } else assert.deepEqual(await readdir(folder), ['draft'])
     const flags = ['--approve', preview.approval, '--confirm-trials']
     if (recipe.lookup) flags.push('--confirm-lookup')
     const recorded = await cli(...command, ...flags)
@@ -212,6 +235,10 @@ async function exercise(
         assert.deepEqual(grant.readback, recipe.readback)
         assert.deepEqual(grant.scope, scope)
         assert.equal(grant.action, recipe.action.id)
+        if (recipe.fileDirectory) {
+          assert.deepEqual(grant.program, preview.binary)
+          assert.deepEqual(grant.write, write(inputs[i + 3]))
+        }
         if (recipe.timeWindow) {
           assert.deepEqual(grant.timeWindow, recipe.timeWindow)
           const sample = inputs[i + 3]
@@ -384,6 +411,7 @@ async function exercise(
       }),
     )
   } finally {
+    await stop?.()
     await rm(folder, { recursive: true, force: true })
   }
 }
@@ -458,6 +486,8 @@ if (process.argv[2] === 'calendar-studio') {
   await withCalendar((opts) =>
     exercise(opts, 'schedule_event', { topic: 'title', startAt: 'start', minutes: 'length' }),
   )
+} else if (process.argv[2] === 'files') {
+  await withFiles((opts, name) => exercise(opts, name, { filename: 'sample' }))
 } else if (process.argv[2] === 'bridges') {
   await withIntervals((opts) =>
     exercise(opts, 'record_interval', { tag: 'label', start: 'startAt', minutes: 'duration' }),

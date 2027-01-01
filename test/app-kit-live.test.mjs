@@ -19,6 +19,11 @@ for (const [title, target, mode] of [
     process.env.ANY2MCP_BRIDGES_IMAGE,
     'bridges',
   ],
+  [
+    'verify pinned silent files in the paused Quod Libet queue and a GNU tar archive',
+    process.env.ANY2MCP_FILES_IMAGE,
+    'files',
+  ],
   ['verify compact UTC deadlines, tags and row counts in Taskwarrior', image, 'deadlines'],
   [
     'verify khal calendar intervals with separate ICS readback',

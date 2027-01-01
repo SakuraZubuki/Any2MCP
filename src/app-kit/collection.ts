@@ -12,6 +12,7 @@ import { render } from './infer.js'
 import { canonical, lookup, projectRecord, lookupInput } from './lookup.js'
 import {
   additions,
+  fileInputs,
   editArguments,
   type Change,
   argumentSchema,
@@ -32,8 +33,9 @@ type Snapshot = Map<string, Item>
 type Args = Record<string, string>
 
 export async function executable(
-  r: Pick<Recipe, 'executable'> & Partial<Pick<Recipe, 'read' | 'examples' | 'edit' | 'readback'>>,
+  r: Recipe | Pick<Recipe, 'executable'>,
   configFile?: string,
+  pinInputs?: string,
 ): Promise<Binary> {
   const path = await realpath(r.executable)
   const info = await lstat(path)
@@ -43,8 +45,9 @@ export async function executable(
     // Only the owner can opt in. A draft cannot choose an additional file to read.
     const config = resolve(configFile)
     check(
-      r.read?.includes(config) &&
-        r.examples?.every(({ argv }) => argv.includes(config)) &&
+      'read' in r &&
+        r.read.includes(config) &&
+        r.examples.every(({ argv }) => argv.includes(config)) &&
         (!r.readback?.count || r.readback.count.includes(config)) &&
         (!r.edit || r.edit.examples.every(({ argv }) => argv.includes(config))) &&
         (await realpath(config)) === config &&
@@ -53,7 +56,49 @@ export async function executable(
     )
     binary.config = { path: config, sha256: hash(await regular(config, 256 * 1024)) }
   }
+  const files = 'action' in r && fileInputs(r)
+  if (files) {
+    // The draft alone cannot cause even a preview to read input files.
+    check(pinInputs !== undefined && resolve(pinInputs) === files.directory, 'PIN_INPUTS')
+    let remaining = 32 * 1024 * 1024
+    const seen = new Set<string>()
+    binary.inputs = []
+    for (const name of files.names) {
+      const input = join(files.directory, name)
+      const info = await lstat(input)
+      check(
+        info.isFile() &&
+          info.nlink === 1 &&
+          !(info.mode & 0o022) &&
+          (await realpath(input)) === input,
+        'INPUT_FILE',
+      )
+      const data = await regular(input, remaining, seen)
+      remaining -= data.length
+      binary.inputs.push({ path: input, sha256: hash(data) })
+    }
+  } else check(pinInputs === undefined, 'PIN_INPUTS')
   return binary
+}
+
+// A running companion uses the very same private HOME created for this recording.
+export async function sessionHome(root: string) {
+  const path = join(root, 'state')
+  const info = await lstat(path, { bigint: true })
+  check(
+    info.isDirectory() &&
+      !(info.mode & 0o077n) &&
+      process.getuid?.() === Number(info.uid) &&
+      (await realpath(path)) === path,
+    'HOME',
+  )
+  return { path, device: String(info.dev), inode: String(info.ino) }
+}
+
+export async function checkProgram(root: string, r: Recipe, binary: Binary) {
+  const current = await executable(r, binary.config?.path, binary.inputs && r.fileDirectory)
+  if (binary.home) current.home = await sessionHome(root)
+  check(same(current, binary), 'CHANGED')
 }
 
 function parseRows(r: Recipe, bytes: Buffer) {
@@ -73,7 +118,10 @@ function parseRows(r: Recipe, bytes: Buffer) {
     return items
   }
   if (!bytes.length) return []
-  const raw = new TextDecoder('utf8', { fatal: true }).decode(bytes)
+  const files = fileInputs(r)
+  if (files && bytes.length === 1 && bytes[0] === 10) return []
+  const paths = files && new Map(files.names.map((name) => [files.directory + '/' + name, name]))
+  const raw = new TextDecoder('utf8', { fatal: true, ignoreBOM: !!files }).decode(bytes)
   const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/)
   check(lines.length <= maxRows, 'LIMIT')
   return lines.map((value) => {
@@ -84,7 +132,8 @@ function parseRows(r: Recipe, bytes: Buffer) {
         !/[\p{Cc}\p{Cf}]/u.test(value),
       'LINE',
     )
-    return { recordId: hash(value), value }
+    if (paths) check(paths.has(value), 'FILE_READBACK')
+    return { recordId: hash(value), value: paths ? paths.get(value)! : value }
   })
 }
 export function collection(r: Recipe, bytes: Buffer): Snapshot {
@@ -216,10 +265,8 @@ export function replacement(
 function commands(root: string, r: Recipe, binary: Binary) {
   const home = join(root, 'state')
   async function command(args: string[]) {
-    check(
-      (await realpath(home)) === home && same(await executable(r, binary.config?.path), binary),
-      'CHANGED',
-    )
+    check((await realpath(home)) === home, 'CHANGED')
+    await checkProgram(root, r, binary)
     // All literals come from the owner's reviewed invocation. There is no
     // shell, inherited account environment or model-selected program.
     const job = run(r.executable, args, {
@@ -281,8 +328,10 @@ function commands(root: string, r: Recipe, binary: Binary) {
     check(!queries.some((q) => same(q, args)) && !same(count, args), 'COMMAND')
     await command(args)
     const after = await read()
+    const added = addition(before, after, r.format === 'lines')
+    if (r.fileDirectory) check([...after.keys()].at(-1) === added.id, 'DELTA')
     return {
-      ...addition(before, after, r.format === 'lines'),
+      ...added,
       after,
       proof: difference(r, before, after, scope && values[scope.field]),
     }
@@ -319,6 +368,9 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
     if (!previous) {
       if (recipe.timeWindow?.rejectOverlap) check(!before.size, 'TIME_BASELINE')
       // A CLI may upsert. Reject a conflict anywhere in the batch before issuing any writes.
+      if (recipe.fileDirectory)
+        for (const { args } of recipe.examples)
+          check(!before.has(hash(recipe.fileDirectory + '/' + Object.values(args)[0])), 'IDENTITY')
       if (recipe.readback?.keyInput)
         for (const { args } of recipe.examples)
           check(!before.has(naturalKey(recipe, args)!), 'IDENTITY')

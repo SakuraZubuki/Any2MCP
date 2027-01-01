@@ -287,3 +287,107 @@ export async function withAudacious(action) {
     if (player.exitCode === null) player.kill()
   }
 }
+
+// Two native line-oriented CLIs. Only the live player needs the prepared HOME.
+export async function withFiles(action) {
+  await access('/.dockerenv')
+  assert.ok(Object.keys(networkInterfaces()).every((name) => name === 'lo'))
+  const fileDirectory = '/tmp/samples'
+  await mkdir(fileDirectory, { mode: 0o700 })
+  const files = ['Pollen.wav', 'Echo.wav', 'Blue.wav', 'Amber6.wav', 'Rain7.wav']
+  const path = (name) => fileDirectory + '/' + name
+  for (const file of files) await writeFile(path(file), silence(), { flag: 'wx', mode: 0o600 })
+  const inputs = files.map((filename) => ({ filename }))
+  const archive = '--file=' + (await mkdtemp('/tmp/archive-')) + '/samples.tar'
+  const options = (home) => ({
+    cwd: home,
+    env: { HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+    timeout: 4000,
+  })
+  for (const player of [false, true]) {
+    const executable = player ? '/usr/bin/quodlibet' : '/usr/bin/tar'
+    const read = player
+      ? ['--print-queue', '--with-pattern=<~filename>']
+      : ['--list', '--absolute-names', archive]
+    const write = ({ filename }) =>
+      player
+        ? ['--enqueue-files=' + path(filename)]
+        : ['--append', '--absolute-names', '--no-recursion', archive, '--', path(filename)]
+    if (!player)
+      await run(executable, ['--create', archive, '--files-from=/dev/null'], options('/tmp'))
+    const { stdout } = await run('/usr/bin/dpkg-query', [
+      '-W',
+      '-f=${Version}',
+      player ? 'quodlibet' : 'tar',
+    ])
+    const recipe = {
+      app: player ? 'Quod Libet' : 'GNU tar',
+      revision: stdout,
+      executable,
+      read,
+      format: 'lines',
+      fileDirectory,
+      action: {
+        id: 'append_sample',
+        description:
+          'Append one approved silent file to the temporary ' + (player ? 'queue.' : 'archive.'),
+        fields: { filename: 'text' },
+        allowed: { filename: files },
+      },
+      examples: inputs.slice(0, 3).map((args) => ({ args, argv: write(args) })),
+      lookup: {
+        name: 'find_sample',
+        description: 'Find an approved silent file by name.',
+        fields: ['filename'],
+      },
+    }
+    async function prepareHome(home) {
+      await mkdir(home + '/.config/quodlibet', { recursive: true, mode: 0o700 })
+      await writeFile(home + '/.config/quodlibet/config', '[player]\ngst_pipeline = fakesink\n', {
+        flag: 'wx',
+        mode: 0o600,
+      })
+      const server = spawn(
+        '/usr/bin/xvfb-run',
+        ['-a', executable, '--start-hidden', '--no-plugins'],
+        {
+          cwd: home,
+          env: options(home).env,
+          detached: true,
+          stdio: 'ignore',
+        },
+      )
+      const closed = new Promise((resolve) => server.once('error', resolve).once('close', resolve))
+      const stop = () => {
+        if (server.pid && server.exitCode === null) process.kill(-server.pid, 'SIGTERM')
+        return closed
+      }
+      for (let i = 0; i < 50 && server.pid && server.exitCode === null; i++) {
+        if ((await run(executable, read, options(home)).catch(() => null))?.stdout === '\n')
+          return stop
+        await delay(100)
+      }
+      await stop()
+      assert.fail('Quod Libet queue did not start empty')
+    }
+    async function list(home) {
+      const opts = options(home)
+      if (player) assert.match((await run(executable, ['--status'], opts)).stdout, /^paused /)
+      const { stdout } = await run(executable, read, opts)
+      if (stdout === (player ? '\n' : '')) return []
+      assert.ok(stdout.endsWith('\n'))
+      return stdout
+        .slice(0, -1)
+        .split('\n')
+        .map((line) => {
+          const index = files.findIndex((file) => path(file) === line)
+          assert.notEqual(index, -1)
+          return { fields: inputs[index] }
+        })
+    }
+    await action(
+      { recipe, inputs, list, write, prepareHome: player ? prepareHome : undefined },
+      player ? 'queue_sample' : 'archive_sample',
+    )
+  }
+}

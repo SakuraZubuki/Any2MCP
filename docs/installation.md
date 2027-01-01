@@ -46,6 +46,18 @@ CLI=./node_modules/.bin/any2mcp
 
 新增示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
 
+**从固定目录追加文件**　有些程序可以接收一个绝对路径，再按追加顺序逐行列出完整路径。在草案中填 `format: "lines"`、`fileDirectory`（真实绝对目录，不含末尾斜杠）及唯一一个 `id` 或 `text` 参数。用 `action.allowed` 枚举 3 至 64 个文件名，含未用于示范的文件。示范的 `args` 和业务调用只给文件名。写入命令中的路径可以是固定命令后的一个参数，也可以是 `--选项名=完整路径` 形态的英文长选项。查询须只返回这批文件的完整路径，一行一项，不能重复。空列表接受零字节或单个换行。普通 `lines` 仍拒绝空行。
+
+操作者在两次 `record` 时用 `--pin-inputs` 选定同一目录。仅使用非敏感、非空的普通文件，合计不超过 32 MiB，不能是链接或允许组和其他用户写入。命令执行前逐项核对选定文件的路径与摘要。请审查预览里的 `binary.inputs`、`read` 和全部写入参数。每次新增必须出现在列表末尾，原有项目与顺序须保持不变。
+
+需要事先运行的应用可在两次 `record` 都加 `--prepare-home`。首次预览会独占创建工作区和空的 `state` 目录，返回 `binary.home.path`。操作者用该目录作为隔离应用的 HOME，确认就绪后再批准录制。程序不会自行启动后台服务，也不会接管已登录的桌面会话。目录身份变更会使审批失效，试写中断后须用新的工作区。以下命令适用于已授权查询的草案，`INPUTS` 是已核对的绝对目录。
+
+```sh
+"$CLI" app-kit record "$RECIPE" --out .any2mcp/queue --pin-inputs "$INPUTS" --prepare-home
+# Start the isolated app with HOME set to the returned binary.home.path before approval.
+"$CLI" app-kit record "$RECIPE" --out .any2mcp/queue --pin-inputs "$INPUTS" --prepare-home --approve "$APPROVAL" --confirm-trials --confirm-lookup
+```
+
 **核对原生 JSON**　如果程序返回单个 JSON 数组，记录 ID 取自业务字段，或程序会给旧记录重新编号，可在 `idField` 旁声明 `readback`。下例直接读取 Timewarrior 的导出。示范中的 `start` 是 UTC 输入，实际 ID 取自紧凑时间戳列 `start`。
 
 ```json

@@ -1,7 +1,7 @@
 import { identifier } from '../primitives.js'
 import { check } from './contract.js'
 import { encode, projections, normalized } from './time.js'
-import type { Fields, Mapping, Sample, Recipe } from './recording.js'
+import type { FileInputs, Fields, Mapping, Sample, Recipe } from './recording.js'
 
 const prefix = /^(?:--[A-Za-z][A-Za-z0-9_-]*=|[A-Za-z][A-Za-z0-9_-]*:)?$/
 const safe = (name: string) => identifier.safeParse(name).success
@@ -25,6 +25,10 @@ export function render(mapping: Mapping, args: Sample['args']): string[] {
     check(unused.delete(token.field) && safe(token.field) && prefix.test(token.prefix), 'ARGV')
     const value = encode(token, args)
     check(typeof value === 'string', 'TIME_PRECISION')
+    if (token.files) {
+      check(!token.transform && token.files.names.includes(value), 'INPUT')
+      return token.prefix + token.files.directory + '/' + value
+    }
     return token.prefix + value
   })
   check(!unused.size, 'ARGV')
@@ -36,6 +40,7 @@ export function inferArguments(
   fields: Fields,
   examples: Command[],
   window?: Recipe['timeWindow'],
+  files?: FileInputs,
 ): Mapping['argv'] {
   check(examples.length >= 3 && examples.length <= 12, 'EXAMPLES')
   const names = Object.keys(fields).sort()
@@ -68,12 +73,16 @@ export function inferArguments(
       const value = encode(p, first.args)
       if (typeof value !== 'string' || !token.endsWith(value)) return []
       const fixed = token.slice(0, -value.length)
-      return prefix.test(fixed) &&
+      const directory = files ? files.directory + '/' : ''
+      if (!fixed.endsWith(directory)) return []
+      const option = fixed.slice(0, fixed.length - directory.length)
+      return prefix.test(option) &&
+        (!files || option === '' || option.startsWith('--')) &&
         train.every((s) => {
           const v = encode(p, s.args)
           return typeof v === 'string' && s.argv[i] === fixed + v
         })
-        ? [{ ...p, prefix: fixed }]
+        ? [{ ...p, prefix: option, ...(files && { files }) }]
         : []
     })
     const match = matches[0]
@@ -91,7 +100,8 @@ export function inferArguments(
       argv.every((t, i) => {
         if (typeof t === 'string') return t === last.argv[i]
         const value = encode(t, last.args)
-        return typeof value === 'string' && t.prefix + value === last.argv[i]
+        const directory = t.files ? t.files.directory + '/' : ''
+        return typeof value === 'string' && t.prefix + directory + value === last.argv[i]
       }),
     'HOLDOUT',
   )
@@ -104,8 +114,9 @@ export function infer(
   idField: string,
   window?: Recipe['timeWindow'],
   keyInput?: string,
+  files?: FileInputs,
 ): Mapping {
-  const argv = inferArguments(fields, examples, window)
+  const argv = inferArguments(fields, examples, window, files)
   check(safe(idField), 'FIELDS')
   const train = examples.slice(0, -1)
   const first = train[0]!

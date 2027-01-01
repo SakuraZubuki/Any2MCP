@@ -106,7 +106,7 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
           ...selected,
           executed: false,
           guidance:
-            'Draft one action with a list command and at least three synthetic additions. To verify a named collection use one {scope:"field"} in read, enumerate 2-6 values in action.allowed[field], and demonstrate each. The owner reviews all queries. Use argv arrays without the executable. Read a JSON array with a stable idField, json-pages with an exact pages count for one array per line, or lines without idField. For a single JSON list, readback can verify a natural key, single-item arrays, position numbers, and a second fixed count query. Declare only rules supported by the program guide. For UTC scheduling set timeWindow to the approved list coverage. Demonstrate one utc start, optionally one minutes duration. Start and computed end can each use ISO UTC, compact UTC, or YYYY-MM-DD HH:mm[:ss] in UTC. JSON readback can also use integer Unix seconds or milliseconds. Use rejectOverlap only for empty disposable training collections. No credentials. Review the resulting file outside this MCP.',
+            'Draft one action with a list command and at least three synthetic additions. To verify a named collection use one {scope:"field"} in read, enumerate 2-6 values in action.allowed[field], and demonstrate each. The owner reviews all queries. Use argv arrays without the executable. Read a JSON array with a stable idField, json-pages with an exact pages count for one array per line, or lines without idField. To append a local file use fileDirectory with lines, a single enumerated basename field and a full-path list query. Only the owner can pin files or prepare a private HOME for a running instance. For a single JSON list, readback can verify a natural key, single-item arrays, position numbers, and a second fixed count query. Declare only rules supported by the program guide. For UTC scheduling set timeWindow to the approved list coverage. Demonstrate one utc start, optionally one minutes duration. Start and computed end can each use ISO UTC, compact UTC, or YYYY-MM-DD HH:mm[:ss] in UTC. JSON readback can also use integer Unix seconds or milliseconds. Use rejectOverlap only for empty disposable training collections. No credentials. Review the resulting file outside this MCP.',
           fields: {
             text: '1-160 characters. Start with a Unicode letter or number. Continue with letters, marks, numbers, spaces, period, underscore, parentheses or hyphen. No trailing spaces.',
             id: '1-96 ASCII characters. Start with a letter or digit. Continue with letters, digits, period, underscore or hyphen.',
@@ -370,6 +370,14 @@ export function appKitCommands(program: Command) {
     .option(
       '--pin-file <file>',
       'Pin one non-sensitive configuration file used as a fixed argument of every command',
+    )
+    .option(
+      '--pin-inputs <dir>',
+      'Pin the exact enumerated files in the approved directory, including held-out names',
+    )
+    .option(
+      '--prepare-home',
+      'Reserve a fresh private state directory at preview for an owner-started application. Repeat at approval.',
     )
     .option('--approve <digest>', 'Use the previously reviewed recipe, program and destination')
     .option(

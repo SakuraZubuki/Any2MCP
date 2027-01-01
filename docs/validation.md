@@ -78,6 +78,26 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 
 **已支持的软件对照**　另一个独立 Codex Agent 在 0.71 的 Mousepad 上只看任务和开发用 MCP，约 17 秒提交首份双字段草案，通过审批和试写。两次调用分别生成“事项 木星项目”和“事项 Review 22”，第二行的负责人分别为楚禾和 Sam。回读与导出逐字相同。另在同一窗口验证连续调用和错误参数拒绝。此对照与修复后的复测均不计入原版结果。
 
+### 直接学习文件追加
+
+0.79 使用同一套[文件录制规则](installation.md#用自己的-agent-开发业务工具)。在运行新 Agent 前登记以下任务。Quod Libet 是第三轮的修复复测，GNU tar 的接口已在开发中验证。另选从未在本仓库试过的终端播放器 cmus 作迁移检验。只把 cmus 计入陌生软件结果。
+
+| 应用 | 要求 | 两次新输入，按顺序 |
+| --- | --- | --- |
+| Quod Libet | 直接通过公开命令查询和追加到暂停的队列 | Amber6.wav、Rain7.wav |
+| GNU tar | 用原生命令查询并按顺序追加到空白测试归档，不解包 | 交接 8.txt、Review 19.txt |
+| cmus | 用配套命令行程序直接查询和追加到未播放的队列 | Amber6.wav、Rain7.wav |
+
+固定安装包后只允许配置和启动临时实例，不写适配器、不改核心、不处理命令返回值。开发 Agent 可看选定程序的帮助、许可名单、隔离条件和前三个示范文件。另一上下文只用生成的 MCP 申请新写入，操作者逐项审核。至少两条训练、一条留样，核对完整列表顺序、重连重放及拒绝未选输入。使用断网容器、合成文档和静音样本。不能示范或无法完整回读均计失败。
+
+以下命令重放前两项的[共用集成用例](../examples/app-kit/media.mjs)，统一使用静音样本。只在容器内运行，不调用模型。
+
+```sh
+docker build --target files -t any2mcp-files:0.79 - < examples/desktop-live/Dockerfile
+npm run build
+ANY2MCP_FILES_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-files:0.79) node --test --test-name-pattern='pinned silent files' test/app-kit-live.test.mjs
+```
+
 ### 第三轮冻结验收
 
 固定 0.77.0（`e5a22bb`），本地安装包 SHA-256 为 `67aa81a1d29d21159522b308ca1309a3522c163b5504e369709bbfd7d17a990d`。以下任务在首次启动前登记，保留全部结果。Kate 与 KWrite 共用 KDE 编辑组件。样本用于验证能否迁移到新程序，不能推算任意软件接入率。

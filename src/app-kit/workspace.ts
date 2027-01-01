@@ -8,10 +8,16 @@ import { inspectRegistration } from '../live/sdef.js'
 import { parseJson } from '../strict-json.js'
 import { VERSION } from '../version.js'
 import { catalogSchema, check, digest, learn, lessonSchema, pinSchema } from './contract.js'
-import { capture, executable } from './collection.js'
-import { binarySchema, derive, draftSchema, recipeSchema, validateRecipe } from './recording.js'
+import { capture, executable, checkProgram, sessionHome } from './collection.js'
+import {
+  binarySchema,
+  derive,
+  draftSchema,
+  recipeSchema,
+  validateRecipe,
+  recipeArguments,
+} from './recording.js'
 import { readScope } from './scope.js'
-import { inferArguments } from './infer.js'
 import { blankAdapter, demoKit } from './examples.js'
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url))
@@ -105,7 +111,7 @@ export async function draft(directory: string, pin: string, raw: unknown) {
   return {
     file,
     executed: false,
-    argv: inferArguments(recipe.action.fields, recipe.examples, recipe.timeWindow),
+    argv: recipeArguments(recipe),
     ...(scope && { scope }),
     writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
   }
@@ -115,33 +121,53 @@ export async function draft(directory: string, pin: string, raw: unknown) {
 export async function record(
   source: string,
   out: string,
-  options: { approve?: string; confirmTrials?: boolean; confirmLookup?: boolean; pinFile?: string },
+  options: {
+    approve?: string
+    confirmTrials?: boolean
+    confirmLookup?: boolean
+    pinFile?: string
+    pinInputs?: string
+    prepareHome?: boolean
+  },
 ) {
   const recipe = validateRecipe(await load(source))
-  const binary = await executable(recipe, options.pinFile)
+  const binary = await executable(recipe, options.pinFile, options.pinInputs)
   const scope = readScope(recipe)
+  const preview = options.approve === undefined && !options.confirmTrials && !options.confirmLookup
+  async function fresh() {
+    const root = await createRoot(out)
+    await mkdir(join(root, 'state'), { mode: 0o700 })
+    return root
+  }
+  if (options.prepareHome)
+    binary.home = await sessionHome(preview ? await fresh() : await realpath(resolve(out)))
+  binarySchema.parse(binary)
   const review = {
     engine: VERSION,
     out: resolve(out),
     binary,
     recipe,
     ...(scope && { scope }),
-    ...(recipe.timeWindow && {
-      argv: inferArguments(recipe.action.fields, recipe.examples, recipe.timeWindow),
-    }),
+    ...((recipe.timeWindow || recipe.fileDirectory) && { argv: recipeArguments(recipe) }),
   }
   const approval = digest(review)
-  if (options.approve === undefined && !options.confirmTrials && !options.confirmLookup)
+  if (preview) {
+    if (binary.home) await save(join(dirname(binary.home.path), 'prepared.json'), { approval })
     return {
       approval,
       ...review,
       writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
       executed: false,
     }
+  }
   check(options.approve === approval && options.confirmTrials, 'APPROVAL')
   check(Boolean(recipe.lookup) === Boolean(options.confirmLookup), 'LOOKUP_APPROVAL')
-  const root = await createRoot(out)
-  await mkdir(join(root, 'state'), { mode: 0o700 })
+  const root = binary.home ? dirname(binary.home.path) : await fresh()
+  if (binary.home) {
+    check(same(await load(join(root, 'prepared.json')), { approval }), 'APPROVAL')
+    // Claim exactly once, even if the process stops mid-trial.
+    await save(join(root, 'started.json'), { approval })
+  }
   const learned = await capture(root, recipe, binary)
   await save(join(root, 'recording.json'), learned.record)
   const author = await workspace(root, null, learned)
@@ -178,16 +204,10 @@ export async function snapshot(directory: string) {
   check(captured !== (await existing(code)), 'ADAPTER')
   const module = await regular(captured ? recording : code, captured ? 512 * 1024 : 128 * 1024)
   const learned = captured ? derive(parseJson(module)) : undefined
-  if (learned)
-    check(
-      target === null &&
-        same(catalog, learned.catalog) &&
-        same(
-          await executable(learned.record.recipe, learned.record.binary.config?.path),
-          learned.record.binary,
-        ),
-      'CHANGED',
-    )
+  if (learned) {
+    check(target === null && same(catalog, learned.catalog), 'CHANGED')
+    await checkProgram(root, learned.record.recipe, learned.record.binary)
+  }
   const adapter = hash(module)
   const source = digest([
     VERSION,
