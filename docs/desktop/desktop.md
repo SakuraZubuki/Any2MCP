@@ -26,7 +26,7 @@ node dist/cli.js live-agent .any2mcp/code --pin "$CODE_PIN" \
   --confirm-open --confirm-edit --confirm-share \
   --endpoint http://127.0.0.1:18742 --model local-operator \
   --goal '第一个软件把这段 JSON 格式化，第二个软件把格式化结果原样导出成一份 ODT，保留所有换行和空格，不加标题。{"team":{"name":"流星","total":37}}' \
-  --out .any2mcp/delivery
+  --out .any2mcp/office-export
 ```
 
 检查 `session.json` 中两步的输出和输入是否一致。第一份应用结果在 `native.json`，第二份在 `other-native.json`。导出资源只在本次连接内有效，每种格式保留最后一次成功结果。客户端核对文件大小和 SHA-256 后保存为 `other-result.odt`。Writer 输入最多 4096 个 UTF-16 码元、128 行，限纯文本，不接受网址或文件路径参数。

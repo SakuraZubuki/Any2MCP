@@ -6,6 +6,8 @@
 
 ## 先看整个过程
 
+完整演示会操作网页，需安装 Chrome 或按[验证说明](../validation.md#网页示范和协作)选用 Chromium。只学习本机 Prettier 时可跳到下一节，无需浏览器。
+
 ```sh
 npm ci --ignore-scripts
 npm run discover

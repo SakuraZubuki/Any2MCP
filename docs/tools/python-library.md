@@ -4,7 +4,7 @@
 
 ## 单独运行
 
-在仓库根目录指定新目录。脚本会直接试算受支持的函数，如需先看计划再批准执行，请按[批量审核与生成](#批量审核与生成)操作。
+在仓库根目录指定新目录。演示脚本会自动预览并批准试算。要在首次执行前人工审核，请自行准备计划，跳过演示并按[批量审核与生成](#批量审核与生成)操作。
 
 ```sh
 npm ci --ignore-scripts
@@ -41,7 +41,7 @@ node "$repo/examples/library/python.mjs" --installed --out ./python-installed
 
 ## 批量审核与生成
 
-执行 `npm run build` 后，可自行编写计划或使用示例生成的 `python-plan.json`。根对象为 `{"version":1,"tools":[...]}`，每项含 `name`、`snapshot`、`candidates`、`examples`，可选 `bind` 使用 `["rate=monthly"]` 形式。`snapshot` 填入已核对的 `sourceDigest`。计划不含程序路径，必须逐个批准引用的来源，不能遗漏或多给。以下命令假设使用完整示例计划。预览只查签名与预算，不试算候选。
+执行 `npm run build` 后，可自行编写计划或使用示例生成的 `python-plan.json`。根对象为 `{"version":1,"tools":[...]}`，每项含 `name`、`snapshot`、`candidates`、`examples`，可选 `bind` 使用 `["rate=monthly"]` 形式。`snapshot` 填入已核对的 `sourceDigest`。计划不含程序路径，必须逐个批准引用的来源，不能遗漏或多给。下例复核此前演示留下的完整计划。首次人工审批时请把 `PLAN` 换成自己的文件，并按实际模块调整授权。预览只查签名与预算，不试算候选。
 
 ```sh
 node dist/cli.js inspect-python stdlib:calendar

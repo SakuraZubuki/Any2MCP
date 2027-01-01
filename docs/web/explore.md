@@ -43,7 +43,7 @@ node dist/cli.js live-agent .any2mcp/my-page --pin PIN \
 先按[共用网页样本说明](explore-sources.md#准备共用网页样本)获取或离线复核四个原版应用，审阅来源和许可。无需提供示范、CSS 选择器、动作清单或站点代码。演示会重新核对每份文件的摘要。
 
 ```sh
-npm run explore -- --mode all --out .any2mcp/review \
+npm run explore -- --mode all --out .any2mcp/explore-run \
   --endpoint http://127.0.0.1:18742
 ```
 
@@ -59,7 +59,7 @@ npm run explore:local -- --mode notes --visible --out .any2mcp/new-note \
 
 ```sh
 npm run explore:local -- --target ./my-app.html --visible \
-  --goal '用页面上的工具比较两行文本 North 和 South。' --out .any2mcp/another
+  --goal '用页面上的工具比较两行文本 North 和 South。' --out .any2mcp/explore-custom
 ```
 
 | 模式 | 验收依据 |

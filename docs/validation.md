@@ -74,7 +74,7 @@ ANY2MCP_NATIVE_CODE_TEST=1 ANY2MCP_LSP_BUNDLE_TEST=1 \
 ## 网页、示范和协作
 
 - [网页样本](web/explore-sources.md)含断网副本的准备方法。[笔记应用](web/documents.md)涵盖切换、搜索和重新连接。写入后从新的只读连接核验标题、正文和其他文档。
-- `npm run demo` 需要 Chrome。[示范](web/show.md)、[跨工具生成](workflows/generate.md)、[独立回读](maintenance/readback.md)和[写入日志](maintenance/journal.md)分别说明输入示例、受控调用、结果验证和中断处理。
+- 网页示例（包括 `npm run demo`）默认使用已安装的 Chrome。已安装 Playwright Chromium 时可设置 `ANY2MCP_BROWSER=chromium`。[示范](web/show.md)、[跨工具生成](workflows/generate.md)、[独立回读](maintenance/readback.md)和[写入日志](maintenance/journal.md)分别说明输入示例、受控调用、结果验证和中断处理。
 - [REA 导入](api/rea.md)只接受可校验的接口声明。[命令行工具](tools/toolpacks.md)需要本机安装相应程序。请分别记录生成的候选、验证成功的动作和模型独立完成的任务，不能用候选数量推算成功率。
 
 ## 历史实测

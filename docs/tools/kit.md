@@ -5,9 +5,9 @@
 ```sh
 npm ci --ignore-scripts
 npm run build
-node dist/cli.js learn-kit --out .any2mcp/kit
-node dist/cli.js catalog --tools .any2mcp/kit
-node dist/cli.js catalog 'sort read' --tools .any2mcp/kit
+node dist/cli.js learn-kit --out .any2mcp/catalog-kit
+node dist/cli.js catalog --tools .any2mcp/catalog-kit
+node dist/cli.js catalog 'sort read' --tools .any2mcp/catalog-kit
 ```
 
 输出目录必须是新路径。若部分程序缺失或校验未通过，只保留通过的工具。所有候选都不可用时命令失败。报告中的 `authorization` 为 `none`，生成阶段不会写入任何 MCP 客户端配置。
@@ -48,9 +48,9 @@ npm run profiles -- --out .any2mcp/profiles
 如果 `sort_unique` 可用，可以按下列方式枚举、调用和生成配置。
 
 ```sh
-node dist/cli.js list --tools .any2mcp/kit --allow-pack sort --only sort_unique
-node dist/cli.js call sort_unique '{"text":"z\na\nz\n"}' --tools .any2mcp/kit --allow-pack sort --only sort_unique
-node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_unique
+node dist/cli.js list --tools .any2mcp/catalog-kit --allow-pack sort --only sort_unique
+node dist/cli.js call sort_unique '{"text":"z\na\nz\n"}' --tools .any2mcp/catalog-kit --allow-pack sort --only sort_unique
+node dist/cli.js config --tools .any2mcp/catalog-kit --allow-pack sort --only sort_unique
 ```
 
 `--only` 可以重复传入。每个名字必须对应已授权的清单。单独指定名字不会授予任何权限。使用 `--workflow` 时，限制作用于流程依赖的底层工具，外部客户端只会看见指定流程。详见[工作流建议](../workflows/suggest.md)。
@@ -60,11 +60,11 @@ node dist/cli.js config --tools .any2mcp/kit --allow-pack sort --only sort_uniqu
 在本机有 sort 和 wc 时可执行以下命令。它通过独立 MCP 进程检查去重、行数和字节数。失败时命令将以非零状态退出。[回归检查](../maintenance/verification.md)会先检查整批工具权限和参数，再实际读取数据。
 
 ```sh
-node dist/cli.js verify examples/verification/local-tools.json --tools .any2mcp/kit --allow-pack sort --allow-pack wc
+node dist/cli.js verify examples/verification/local-tools.json --tools .any2mcp/catalog-kit --allow-pack sort --allow-pack wc
 ```
 
 ## 扩展目录
 
-在同一目录添加明确选择的网页示范、OpenAPI 文档或桌面能力时，可使用各命令的 `--tools .any2mcp/kit`。目录中的文件名必须与工具名一致。帮助文本、工作流、版本报告和客户端配置应另存，避免被当作工具读取。
+在同一目录添加明确选择的网页示范、OpenAPI 文档或桌面能力时，可使用各命令的 `--tools .any2mcp/catalog-kit`。目录中的文件名必须与工具名一致。帮助文本、工作流、版本报告和客户端配置应另存，避免被当作工具读取。
 
 更新时请生成完整候选目录，按[维护流程](../maintenance/maintenance.md)检查新增、删除、参数与来源变化。发布新的清单目录后，还需独立复测软件行为。

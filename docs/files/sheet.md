@@ -55,14 +55,14 @@ node dist/cli.js config --tools "$OUT/tools" --allow-sheet "$BOOK" \
 - 需要补充示范时运行 `compare-sheet`。保持与学习时相同的文件、示范、摘要及绑定。该命令不发布工具。
 
 ```sh
-node examples/sheet/review.mjs --out .any2mcp/review
+node examples/sheet/review.mjs --out .any2mcp/sheet-review
 ```
 
 [复验脚本](../../examples/sheet/review.mjs)先保留两条训练和一条验收。2 间考场需要 5 人，3 间需要 7 人。此时 D 和 E 列都符合。它以如下方式提问，其中 `REVIEW_PIN` 取自 `before-preview.json`。
 
 ```sh
-node dist/cli.js compare-sheet .any2mcp/review/before.xlsx \
-  --pin "$REVIEW_PIN" --examples .any2mcp/review/uncertain.json \
+node dist/cli.js compare-sheet .any2mcp/sheet-review/before.xlsx \
+  --pin "$REVIEW_PIN" --examples .any2mcp/sheet-review/uncertain.json \
   --confirm-sheet --show-examples
 ```
 

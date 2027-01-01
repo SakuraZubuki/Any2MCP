@@ -15,7 +15,7 @@
 备料和调度的启动步骤见表中链接。运行图书实验或下方最小例子前，在仓库根目录执行 `npm ci --ignore-scripts` 和 `npm run build`。每次使用新的输出目录。
 
 ```sh
-node examples/branches/books.mjs --out .any2mcp/books
+node examples/branches/books.mjs --out .any2mcp/book-labels
 ```
 
 图书实验把本机合成服务的书号和馆号分别限定为 3 和 4 个字符。方法按名称授权，提供方有具名和按位置传参两种方式。指定 `book` 或 `plain` 时，格式化工具应用对应书名样式。同一次 `lookupBook` 返回标题和馆号，`formatTitle` 与 `lookupHall` 各自使用一个字段。脚本对四组新配对逐一核对实际 RPC 方法列表，确认错误样式在收到请求前被拒绝。脚本结束即关闭图书服务，临时服务的配置仅用于本次验收。需要可重启的示例时可用前两个任务。

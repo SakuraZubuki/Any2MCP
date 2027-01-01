@@ -20,10 +20,10 @@ npm ci --ignore-scripts
 npm run build
 node dist/cli.js live-explore examples/navigation/desk/index.html \
   --page edit.html --page review.html --asset style.css --asset app.js \
-  --confirm-open --confirm-edit --visible --out .any2mcp/desk
+  --confirm-open --confirm-edit --visible --out .any2mcp/navigation
 ```
 
-读一下 `.any2mcp/desk/report.json` 和 `mcp.json`，将其中的 `mcpServers` 条目加入支持 stdio 的客户端。保持原文件、构建产物和服务目录的路径不变。在同一个连接里试试下面的任务。
+读一下 `.any2mcp/navigation/report.json` 和 `mcp.json`，将其中的 `mcpServers` 条目加入支持 stdio 的客户端。保持原文件、构建产物和服务目录的路径不变。在同一个连接里试试下面的任务。
 
 > 请先读工作台待办，按海风明信片的要求新建一条打样。暂存后核对费用，确认打样并回到工作台。告诉我哪些项目还没完成。
 

@@ -44,7 +44,7 @@ node dist/cli.js call scores '{"text":"A\t23\nB\t8"}' \
 
 ```sh
 node dist/cli.js synthesize examples/synthesis/words.json \
-  --out .any2mcp/count.json --tools .any2mcp/synthesis-tools \
+  --out .any2mcp/synthesized-count.json --tools .any2mcp/synthesis-tools \
   --allow-pack wc --allow-pack sort --only wc_lines --only sort_unique
 ```
 

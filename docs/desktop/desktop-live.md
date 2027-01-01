@@ -331,8 +331,8 @@ npm run ask:local -- .any2mcp/ledger --pin "$pin" --confirm-open --confirm-edit 
 默认不读取菜单。`npm run connect -- /path/to/MyApp.app --menus` 只列出可用顶层菜单名。改用 `--menu Review` 才读取该分支，最多指定六个顶层菜单。菜单内容可能暴露文件名或用户数据，请只选择允许模型查看的分支。
 
 ```sh
-node examples/desktop-live/build.mjs --review --out .any2mcp/review
-npm run connect -- .any2mcp/review/ReviewDesk.app --menu Review
+node examples/desktop-live/build.mjs --review --out .any2mcp/review-desk
+npm run connect -- .any2mcp/review-desk/ReviewDesk.app --menu Review
 ```
 
 在预览中依次选择 `North › Title`、`North › Apply`、`South › Title`、`South › Apply` 和 `Review › Swap results`。输入 `TRIAL` 后会真实执行两轮所选动作。客户端可以要求 AI 分别填写两栏、应用并交换结果。核对两项结果已互换且草稿未动。新菜单路径已在离屏控件上测试，系统跨进程操作仍待验证。

@@ -103,7 +103,7 @@ npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --w
 | BOX-102 | H-20、West、2035 克 | 900 | H-40、South、1400 克 | 900 |
 | BOX-103 | H-40、South、1850 克 | 1200 | H-10、East、410 克 | 120 |
 
-运行 `npm run walkthrough` 可用[本机网页](../../examples/walkthrough/demo.mjs)替换 CSV。程序识别可见表格并推断主键，接入两个已验证的本地 MCP 方法。第一轮只给输入输出，系统返回 `GENERATE_AMBIGUOUS`。第三笔留作验证，不能查看正确答案来挑选方案。第二轮通过 `a2m_learn` 提供以下示范。
+装好[浏览器](../validation.md#网页示范和协作)后，运行 `npm run walkthrough` 可用[本机网页](../../examples/walkthrough/demo.mjs)替换 CSV。程序识别可见表格并推断主键，接入两个已验证的本地 MCP 方法。第一轮只给输入输出，系统返回 `GENERATE_AMBIGUOUS`。第三笔留作验证，不能查看正确答案来挑选方案。第二轮通过 `a2m_learn` 提供以下示范。
 
 ```json
 {

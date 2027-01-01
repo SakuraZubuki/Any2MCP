@@ -111,7 +111,7 @@ npm run python-desk -- --out .any2mcp/poster-check --check
 [示例脚本](../../examples/python/demo.mjs)把本机计算函数、`calendar.monthrange` 和[套餐 CSV](../../examples/python/plans.csv)组合为只读工具 `desk_quote`。使用虚构套餐，金额单位为分，不产生账单或扣款。审阅[试算模块](../../examples/python/desk.py)后运行。
 
 ```sh
-npm run python -- --out .any2mcp/desk
+npm run python -- --out .any2mcp/python-desk
 ```
 
 已有构建时可直接运行 `node examples/python/demo.mjs --out .any2mcp/desk2`，也可[验收独立安装](#验收独立安装)。

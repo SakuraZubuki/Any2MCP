@@ -40,7 +40,7 @@ npm run wizard-desk -- --out .any2mcp/frames
 仅使用已经审阅、获准试算的纯计算页面。系统可能尝试多个按钮。不要提供会更改数据、发送消息、要求登录或涉及敏感输入的页面。
 
 ```sh
-npm run wizard-desk -- --out .any2mcp/my-page --url http://127.0.0.1:4321/cover
+npm run wizard-desk -- --out .any2mcp/wizard-custom --url http://127.0.0.1:4321/cover
 ```
 
 - 使用显式端口 1024 至 65535 和简单路径，不附加查询、片段或凭据。提交前不访问指定网址。学习和每次调用各自只获取一份 HTML，离线回放，使用新的浏览器上下文，不携带用户会话。自选页面不在窗口内渲染或截图。

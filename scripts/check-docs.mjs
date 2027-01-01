@@ -17,7 +17,7 @@ const commands = new Set()
 const examples = new Set()
 const samples = []
 const shellSources = new Map()
-const outputCommands = new Map()
+const outputPaths = new Map()
 let shellExamples = 0
 let checked = 0
 
@@ -49,6 +49,20 @@ for (const file of [
     if (copy) console.warn('Repeated JSON example in ' + copy.context + ' and ' + context)
     samples.push({ sample, context })
   }
+  // Different commands can still compete for a directory that must be new.
+  // Check literal paths in both snippets and inline recipes. A fetch --verify
+  // invocation consumes previously acquired samples instead of creating them.
+  for (const line of raw.replace(/[ \t]*\\\n[ \t]*/g, ' ').split('\n')) {
+    if (/node examples\/[\w-]+\/fetch\.mjs .*--verify\b/.test(line)) continue
+    for (const [, path] of line.matchAll(/--out\s+["']?(\.any2mcp\/[\w./-]+)(?=[\s"'`]|$)/g)) {
+      const previous = outputPaths.get(path)
+      assert.ok(
+        !previous || previous === context,
+        path + ' output reused in ' + previous + ' and ' + context,
+      )
+      outputPaths.set(path, context)
+    }
+  }
   // Syntax only. Do not run example commands or source shell startup files.
   if (process.platform !== 'win32') {
     for (const [, code] of raw.matchAll(/^```sh[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {
@@ -60,17 +74,6 @@ for (const file of [
       if (first && first !== context)
         console.warn('Repeated shell example in ' + first + ' and ' + context)
       else shellSources.set(key, context)
-      // A second copy inside a different recipe can fail when --out
-      // needs a fresh directory. Report it once for human review.
-      if (!first) {
-        for (const line of key.replace(/[ \t]*\\\n[ \t]*/g, ' ').split('\n')) {
-          if (!/\s--out\s/.test(line)) continue
-          const previous = outputCommands.get(line)
-          if (previous && previous !== context)
-            console.warn('Repeated --out command in ' + previous + ' and ' + context + ': ' + line)
-          else outputCommands.set(line, context)
-        }
-      }
       shellExamples++
     }
   }
@@ -114,6 +117,8 @@ assert.deepEqual(linked.sort(), files, 'List each guide in docs/README.md once')
 console.log(
   checked +
     ' local links, ' +
+    outputPaths.size +
+    ' output paths, ' +
     samples.length +
     ' JSON examples, ' +
     shellExamples +

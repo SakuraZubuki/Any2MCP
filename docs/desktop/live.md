@@ -13,7 +13,7 @@
 可以只使用生成器。安装依赖并运行 `npm run build`。准备允许交给 AI 的纯文本文件，或审核一份本机待办应用，然后任选入口。
 
 ```sh
-node dist/cli.js live-code ./notes.txt --confirm-open --confirm-edit --out .any2mcp/editor
+node dist/cli.js live-code ./notes.txt --confirm-open --confirm-edit --out .any2mcp/code-session
 node dist/cli.js live-web http://127.0.0.1:8787/ --confirm-open --confirm-edit --visible --out .any2mcp/board
 ```
 
