@@ -23,6 +23,10 @@ FROM catalog AS drafts
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y gedit gnome-calculator abiword gir1.2-gtk-3.0 && rm -rf /var/lib/apt/lists/*
 USER app
 
+FROM catalog AS blank
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y kwrite xpad x11-utils && rm -rf /var/lib/apt/lists/*
+USER app
+
 FROM catalog AS bluefish
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y bluefish && rm -rf /var/lib/apt/lists/*
 USER app

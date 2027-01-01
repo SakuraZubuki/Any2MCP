@@ -50,6 +50,7 @@ async function teach(
     join(root, 'view'),
     ...options,
   )
+  const blankDocument = options[0] === '--blank-document' ? options[1] : undefined
   const author = (await load(view.author)).mcpServers.author
   const draft = await connect(author, async (client, tools) => {
     assert.deepEqual(tools, ['a2m_catalog', 'a2m_draft', 'a2m_plan'])
@@ -59,9 +60,14 @@ async function teach(
       assert.equal(matches.length, 1, title)
       return matches[0].name
     }
+    const title = blankDocument === 'file' ? 'Untitled.txt' : 'Document'
     const chosen = fields
       ? fields.map((label) => control(label, 'range'))
-      : [control(view.clock ? undefined : 'Document', 'multiline')]
+      : [control(view.clock ? undefined : title, 'multiline')]
+    if (blankDocument) {
+      assert.deepEqual(controls, [{ name: chosen[0], title, kind: 'multiline' }])
+      assert.deepEqual(view.controls, controls)
+    }
     const lesson = examples(chosen[0], (title) => control(title, 'menu'), chosen)
     await assert.rejects(call(client, chosen[0], { value: 'unapproved' }), /APP_KIT_TOOL/)
     await assert.rejects(call(client, 'a2m_publish', lesson), /APP_KIT_TOOL/)
@@ -88,6 +94,8 @@ async function teach(
     }))
   assert.deepEqual(review.lesson, lesson)
   assert.deepEqual(review.clock, view.clock)
+  assert.equal(review.blankDocument, blankDocument)
+  if (blankDocument) assert.deepEqual(review.controls, view.controls)
   if (options.includes('--selection-text')) {
     assert.match(review.selectionText, /Select All.*paste.*copy/)
     assert.deepEqual(review.controls, view.controls)
@@ -211,6 +219,8 @@ test(
 for (const [editor, targetImage, options] of [
   ['focuswriter', process.env.ANY2MCP_WINDOW_QT_IMAGE, []],
   ['abiword', process.env.ANY2MCP_WINDOW_DRAFTS_IMAGE, ['--selection-text']],
+  ['kwrite', process.env.ANY2MCP_WINDOW_BLANK_IMAGE, ['--blank-document', 'file']],
+  ['xpad', process.env.ANY2MCP_WINDOW_BLANK_IMAGE, ['--blank-document', 'new']],
 ])
   test(
     'App Kit verifies repeated drafts and independent text exports in ' + editor,
@@ -228,18 +238,20 @@ for (const [editor, targetImage, options] of [
           repeat: true,
           compose,
           training: [draft('复核库存', '林遥'), draft('整理培训材料', '陈星河')],
-          heldOut: [draft('更新 B 组排班表', '苏晴')],
+          heldOut: [draft('更新 B 组排班表', '柳青')],
         }),
         {
           image: targetImage,
           options,
           async validate(client, name) {
+            const initial = await call(client, 'desktop_read', {})
             for (const owner of [42, '张三\n另一行']) {
               const invalid = await client.callTool({
                 name,
                 arguments: { topic: '拒绝写入', owner },
               })
               assert.equal(invalid.isError, true)
+              assert.deepEqual(await call(client, 'desktop_read', {}), initial)
             }
           },
         },
@@ -249,8 +261,10 @@ for (const [editor, targetImage, options] of [
       else assert.equal(clock, undefined)
       assert.equal(task.plan.steps[0].kind, 'template')
       assert.ok(!task.channel.startsWith('line:'))
-      const first = draft('木星项目', '楚禾')
-      await replay(first, draft('Review 22', 'Sam'))
+      const [first, second] = options.includes('--blank-document')
+        ? [draft('排练编号 17', '苏晴'), draft('Update 9', 'Evan')]
+        : [draft('木星项目', '楚禾'), draft('Review 22', 'Sam')]
+      await replay(first, second)
       await replay(first)
     },
   )

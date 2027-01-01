@@ -24,6 +24,7 @@ import { parseJson } from '../strict-json.js'
 export type DesktopOptions = {
   linuxImage?: string
   selectionText?: boolean
+  blankDocument?: DesktopSource['blankDocument']
   confirmEdit?: boolean
   allowControl?: string[]
   allowTool?: string[]
@@ -191,6 +192,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     ...(linux ? await inspectLinux(file, options.linuxImage) : { digest: await fingerprint(file) }),
     controls: labels.slice().sort(),
     ...(options.selectionText && { selectionText: true }),
+    ...(options.blankDocument !== undefined && { blankDocument: options.blankDocument }),
     ...(whole ? { approval: options.approveVisible } : {}),
     ...(selected.length
       ? {
@@ -357,6 +359,7 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
           source.image,
           source.menus,
           source.selectionText,
+          source.blankDocument,
         )
       : {
           command: '/usr/bin/swift',
@@ -486,6 +489,19 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
             source.menus.every((root) => roots.includes(root)) &&
               new Set(roots.map((root) => root.normalize('NFC'))).size === roots.length,
             'RESPONSE',
+          )
+        }
+        if (source.blankDocument) {
+          const fields = view.controls.filter((c) => c.kind !== 'press')
+          ensureDesktop(
+            source.image &&
+              !view.clock &&
+              !view.calculation &&
+              fields.length === 1 &&
+              fields[0]?.kind === 'multiline' &&
+              !fields[0].groups &&
+              !fields[0].disabled,
+            'BLANK_SCOPE',
           )
         }
         if (source.selectionText)

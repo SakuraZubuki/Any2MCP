@@ -317,6 +317,10 @@ export function appKitCommands(program: Command) {
     .option('--linux-image <sha256>', 'Use a trusted local image by its immutable ID')
     .option('--menu <title...>', 'Inspect only these menu branches')
     .option(
+      '--blank-document <mode>',
+      'Disposable Linux draft only. Open a private empty Untitled.txt (file) or use a fresh config directory and --new (new)',
+    )
+    .option(
       '--selection-text',
       'Only in a disposable Linux image: inspect a blank drawing area for verified plain-text drafts via private X selections',
     )

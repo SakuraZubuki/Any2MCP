@@ -32,7 +32,15 @@ import { createDesktop, openDesktop, getDesktopSource, type DesktopPreview } fro
 import { openCode } from './code.js'
 import { openExplorer } from './explore.js'
 import { openWeb } from './web.js'
-import { getSource, readCode, hash, jsonFile, mounted, type Source } from './local.js'
+import {
+  getSource,
+  readCode,
+  hash,
+  jsonFile,
+  mounted,
+  type Source,
+  type DesktopSource,
+} from './local.js'
 import type { LiveApp } from './types.js'
 import { openChain, prepareComposition, type ComposeOptions } from './desktop-compose.js'
 
@@ -45,6 +53,7 @@ type Create = Grant & {
   menus?: boolean
   menu?: string[]
   selectionText?: boolean
+  blankDocument?: DesktopSource['blankDocument']
   approveVisible?: string
   approveTask?: string
   suggest?: string[]
@@ -189,6 +198,11 @@ export async function createLive(
   if ((o.learnText || o.discoverText) && family !== 'desktop') throw Error('DESKTOP_TEXT_SCOPE')
   if (o.selectionText && (family !== 'desktop' || !o.linuxImage || o.menu || o.menus))
     throw Error('DESKTOP_SELECTION_SCOPE')
+  if (
+    o.blankDocument !== undefined &&
+    (family !== 'desktop' || !o.linuxImage || o.menu || o.menus || o.selectionText)
+  )
+    throw Error('DESKTOP_BLANK_SCOPE')
   if (o.linuxImage !== undefined && family !== 'desktop') throw Error('DESKTOP_IMAGE')
   if (
     o.confirmStore &&

@@ -813,7 +813,9 @@ class Snapshot:
 
 
 class Session:
-    def __init__(self, process, executable, desktop, menus, selection=False):
+    def __init__(self, process, executable, desktop, menus, selection=False, blank=False):
+        self.blank = blank
+        self.blank_node = None
         self.selection = SelectionText() if selection else None
         self.process = process
         self.executable = executable
@@ -965,6 +967,11 @@ class Session:
         fresh = Snapshot(self)
         node = fresh.find(target)
         require(node == old and previous.caption == fresh.caption, "CONTROL")
+        if self.blank:
+            require(request.get("strictView") is True and self.blank_node is not None
+                    and node == self.blank_node and target["kind"] == "multiline"
+                    and target.get("value") == "" and text_of(node) == "", "CONTROL")
+            self.blank_node = None  # One attempted write per disposable display.
         choice = node in fresh.choices[1:]
         if choice or old in previous.choices[1:]:
             require(self.menus is None and previous.choices == fresh.choices
@@ -1059,6 +1066,13 @@ class Session:
 
     def serve(self):
         current = self.begin()
+        if self.blank:
+            fields = [(c, node) for c, node in current.targets if c["kind"] != "press"]
+            require(len(fields) == 1, "CONTROL")
+            field, self.blank_node = fields[0]
+            require(field["kind"] == "multiline" and field["role"] in ("TEXT", "ENTRY")
+                    and field.get("value") == "" and not field["disabled"]
+                    and not field.get("groups"), "CONTROL")
         if current.document:
             self.draft = (current.document, "")
         bundle = "linux." + re.sub("[^A-Za-z0-9.-]", "-", os.path.basename(self.executable))
@@ -1102,13 +1116,27 @@ def advertise_bus(root):
     require(result.returncode == 0, "SESSION")
 
 
+def blank_args(executable, root, mode):
+    if mode == "file":
+        path = os.path.join(root, "Untitled.txt")
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        return [path]
+    require(mode == "new", "INPUT")
+    config = os.path.join(root, ".config")
+    os.mkdir(config, 0o700)
+    os.mkdir(os.path.join(config, os.path.basename(executable)), 0o700)
+    return ["--new"]
+
+
 def run():
     require(sys.platform == "linux" and len(sys.argv) in (3, 4) and os.geteuid() != 0, "INPUT")
     executable, root = sys.argv[1:3]
     selection = sys.argv[3:] == ["--selection-text"]
-    if selection:
-        require(root == "/run/any2mcp" and os.path.isfile("/.dockerenv"), "SELECTION")
-    menus = menu_scope(sys.argv[3]) if len(sys.argv) == 4 and not selection else None
+    option = sys.argv[3] if len(sys.argv) == 4 else None
+    blank = {"--blank-document=file": "file", "--blank-document=new": "new"}.get(option)
+    if selection or blank:
+        require(root == "/run/any2mcp" and os.path.isfile("/.dockerenv"), "SESSION")
+    menus = menu_scope(option) if option is not None and not (selection or blank) else None
     require(re.fullmatch(r"/usr/bin/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}", executable)
             and os.path.realpath(executable) == executable and os.path.isfile(executable)
             and os.access(executable, os.X_OK) and os.stat(executable).st_uid == 0
@@ -1135,10 +1163,11 @@ def run():
     # A private bus has no desktop session manager to enable Qt's bridge.
     env = dict(os.environ, NO_AT_BRIDGE="0", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
                QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1")
-    process = subprocess.Popen([executable], env=env, cwd=root, stdin=subprocess.DEVNULL,
+    args = blank_args(executable, root, blank) if blank else []
+    process = subprocess.Popen([executable, *args], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        Session(process, executable, desktop, menus, selection).serve()
+        Session(process, executable, desktop, menus, selection, bool(blank)).serve()
     finally:
         # Never signal a process looked up via metadata or an accessibility node.
         if process.poll() is None:

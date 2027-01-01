@@ -3,6 +3,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
@@ -26,6 +27,23 @@ def node(role, name="", *children, actions=(), hidden=False):
 
 
 class EntryTests(unittest.TestCase):
+    def test_blank_start_never_reuses_a_file_or_configuration(self):
+        with TemporaryDirectory() as root:
+            create = lambda mode: bridge.blank_args("/usr/bin/editor", root, mode)
+            path = Path(root) / "Untitled.txt"
+            self.assertEqual(create("file"), [str(path)])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_bytes(), b"")
+            path.write_bytes(b"existing")
+            self.assertEqual(create("new"), ["--new"])
+            self.assertEqual(list((Path(root) / ".config/editor").iterdir()), [])
+            for mode in ("file", "new"):
+                with self.assertRaises(FileExistsError):
+                    create(mode)
+            self.assertEqual(path.read_bytes(), b"existing")
+            with self.assertRaisesRegex(bridge.Failure, "INPUT"):
+                create("--arbitrary")
+
     def test_title_placeholder_is_only_registration_metadata(self):
         entry_spec = importlib.util.spec_from_file_location(
             "entry", Path(bridge.__file__).with_name("Inspect.py"))
@@ -413,6 +431,36 @@ class SessionTests(unittest.TestCase):
         frame.get_name = lambda: caption.get_name() + " (Draft)"
         frame.flags.add(S.ACTIVE)
         return doc, pane, button, frame
+
+    def test_blank_mode_allows_only_one_strict_write_to_the_initial_empty_body(self):
+        doc, _, button, _ = self.draft()
+        doc.flags.add(S.ENABLED)
+        self.session.app = self.session.menus = None
+        self.session.blank = True
+        node_frame = node("FRAME", "", doc, button)
+        self.session.window = lambda: node_frame
+        before = bridge.Snapshot(self.session)
+        body, action = before.view["controls"]
+        request = {"target": body, "value": "Draft", "strictView": True}
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, request)
+        self.session.blank_node = doc
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, {"target": action, "strictView": True})
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, {"target": body, "value": "Draft"})
+        doc.value = "existing"
+        loaded = bridge.Snapshot(self.session)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(loaded, {**request, "target": loaded.targets[0][0]})
+        self.action.do_action.assert_not_called()
+        setter = bridge.Atspi.EditableText.set_text_contents
+        setter.assert_not_called()
+        doc.value = ""
+        self.session.act(before, request)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, request)
+        setter.assert_called_once_with(doc, "Draft")
 
     def test_gtk4_only_the_reviewed_draft_can_change_and_be_read_back(self):
         doc, _, _, _ = self.draft()

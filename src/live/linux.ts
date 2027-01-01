@@ -1,7 +1,14 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { hash, regular, linuxImage, linuxRegistration } from './local.js'
+import {
+  hash,
+  regular,
+  linuxImage,
+  linuxRegistration,
+  blankDocumentMode,
+  type DesktopSource,
+} from './local.js'
 import { parseJson } from '../strict-json.js'
 
 // A client must supply an immutable ID of a trusted local image. No host
@@ -98,8 +105,14 @@ export function linuxDriver(
   image?: string,
   menus?: string[],
   selectionText?: boolean,
+  blankDocument?: DesktopSource['blankDocument'],
 ) {
   if (selectionText && (!image || menus)) throw Error('DESKTOP_SELECTION_SCOPE')
+  if (
+    blankDocument !== undefined &&
+    (!image || menus || selectionText || !blankDocumentMode.safeParse(blankDocument).success)
+  )
+    throw Error('DESKTOP_BLANK_SCOPE')
   const home = image ? '/run/any2mcp' : root
   const env = {
     PATH: '/usr/bin:/bin',
@@ -128,11 +141,9 @@ export function linuxDriver(
       driver,
       file,
       home,
-      ...(selectionText
-        ? ['--selection-text']
-        : menus === undefined
-          ? []
-          : [JSON.stringify(menus)]),
+      ...(selectionText ? ['--selection-text'] : []),
+      ...(blankDocument ? ['--blank-document=' + blankDocument] : []),
+      ...(menus === undefined ? [] : [JSON.stringify(menus)]),
     ]
   if (!image) return { command, args, env }
   const settings = Object.entries(env).map(([k, v]) => k + '=' + v)

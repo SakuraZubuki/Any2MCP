@@ -135,6 +135,7 @@ export const windowSuggestions = z.strictObject({
 })
 export type WindowSuggestions = z.infer<typeof windowSuggestions>
 
+export const blankDocumentMode = z.enum(['file', 'new'])
 export const desktopSource = z
   .strictObject({
     type: z.literal('desktop'),
@@ -143,6 +144,7 @@ export const desktopSource = z
     linux: linuxRegistration.optional(),
     image: linuxImage.optional(),
     selectionText: z.literal(true).optional(),
+    blankDocument: blankDocumentMode.optional(),
     controls: z.array(z.string().trim().min(1).max(120)).max(64),
     approval: digest.optional(),
     selected: desktopSelection.optional(),
@@ -167,8 +169,9 @@ export const desktopSource = z
   })
   .refine(
     (s) =>
-      !s.selectionText ||
-      (s.image &&
+      (!s.selectionText && !s.blankDocument) ||
+      (!(s.selectionText && s.blankDocument) &&
+        s.image &&
         s.linux &&
         !s.menus &&
         !s.controls.length &&
@@ -368,6 +371,7 @@ export const priorDraftEngines = [
   '0.71.0',
   '0.72.0',
   '0.73.0',
+  '0.74.0',
 ] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const

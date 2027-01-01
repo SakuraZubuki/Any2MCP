@@ -20,6 +20,8 @@
 
 也可以[让 Agent 从桌面窗口学习](docs/installation.md#从软件窗口学习业务工具)。例如给出几段正文和对应的行、列、字符数，Agent 在 Bluefish 中提议要用的控件。你确认范围后，程序用独立样本检查状态栏读数，再生成可调用的工具。[窗口测试](docs/validation.md#从软件窗口学习业务工具)还覆盖在带时钟的编辑器中写交接稿、拟写会议文稿、菜单操作和 RGB 转换。
 
+[四个服务的组合验收](docs/validation.md#四个服务的组合验收)让 Agent 从日历和歌单取值，按时长分别在 KWrite 和 Xpad 拟交接稿。另测了两个歌单没有同名文件时停止写入。两个编辑器都只支持临时空白稿。
+
 如果公开命令无法直接录制，可以[让自己的 Agent 补充命令行接口](docs/validation.md#让自己的-agent-补充命令行接口)。示例用 Audacious 追加静音样本，用 Timewarrior 登记工作时段，均需先审查应用专用代码。
 
 其他业务可用自定义适配器。源码包含[腾讯会议预约示例](examples/app-kit/tmeet.mjs)和[网易云歌单模板](examples/app-kit/ncm.mjs)，均默认关闭，尚未用真实账号验证。

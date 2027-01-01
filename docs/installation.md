@@ -99,6 +99,17 @@ CLI=./node_modules/.bin/any2mcp
 
 检查预览。若显示 `clock`，请核对它指向的只读标签。仅在隔离 Linux 镜像的单一空白多行编辑框中，两次启动的时刻不同、标签均与系统时间吻合、其余内容和控件均一致时，才将时钟读数排除在任务输出和跨进程比对之外。标签位置和标识仍绑定审批。时钟消失、正文非空或多出控件时，原审批无法继续使用。更换 Linux 窗口桥后需重新录制。
 
+**启动后没有空白正文**　如果软件默认显示欢迎页或帮助，先核对它的公开启动参数。以下入口仅限可信的隔离 Linux 镜像。`file` 独占创建容器内的空文件 `/run/any2mcp/Untitled.txt`，只传入这个文件名。`new` 在全新的临时主目录中建立空目录 `.config/<程序名>`，只传入 `--new`。两者均不接受用户路径、额外启动参数、`--menu` 或 `--selection-text`。
+
+```sh
+docker build --target blank -t any2mcp-blank:0.75 - < examples/desktop-live/Dockerfile
+BLANK=$(docker image inspect --format '{{.Id}}' any2mcp-blank:0.75)
+"$CLI" app-kit window /usr/bin/kwrite --linux-image "$BLANK" --blank-document file --confirm-open --out .any2mcp/document-studio
+"$CLI" app-kit window /usr/bin/xpad --linux-image "$BLANK" --blank-document new --confirm-open --out .any2mcp/note-studio
+```
+
+每次只允许向一个初始为空的多行正文框写一次。把相应的 `author.json` 交给 Agent，用 `compose` 和 `repeat: true` 提交示范。审阅 `record-window` 输出中的 `startup`、镜像和正文控件。仅在临时窗口拟稿，关闭后不会保留便签或文件。需要保留文本时，在同一 MCP 连接中取回 `live://session/export/txt`。
+
 **绘图区的纯文本草稿**　对于正文没有标准文本接口的 GTK 编辑器，可单独尝试下列预览。`EDIT` 必须是装有 AbiWord、GTK 3 和 Python GTK 绑定的隔离镜像 ID。预览只检查结构。不能与 `--menu` 合用。
 
 ```sh

@@ -75,14 +75,14 @@ const lesson = {
   heldOut: [sample('Roadmap', 'Lee')],
 }
 
-test('selection drafts bind one complete text step and disjoint paths in an isolated image', () => {
+test('isolated drafts bind the startup mode and one complete repeated text step', () => {
   const digest = hash('dummy')
   const { compose, ...task } = lesson
   task.training = lesson.training.map((row) => ({
     ...row,
     steps: [{ tool: compose, value: row.output }],
   }))
-  const source = {
+  const preview = {
     type: 'desktop',
     file: '/usr/bin/editor',
     digest,
@@ -94,27 +94,43 @@ test('selection drafts bind one complete text step and disjoint paths in an isol
       launcherDigest: digest,
       executableDigest: digest,
     },
-    selectionText: true,
+    trials: false,
+  }
+  const approvals = [undefined, 'file', 'new'].map((blankDocument) =>
+    desktopApproval({ ...preview, blankDocument }, { initial: digest, candidates: [] }),
+  )
+  assert.equal(new Set(approvals).size, 3)
+  const trial = {
     approval: digest,
     selected: [field],
     trials: true,
     task,
   }
-  desktopSource.parse(source)
-  for (const change of [
-    { image: undefined },
-    { menus: ['Edit'] },
-    { selected: [field, 'desktop_press_copy'] },
-    { task: undefined },
-    { task: { ...task, repeat: undefined } },
-    {
-      task: {
-        ...task,
-        training: task.training.map((row) => ({ ...row, steps: row.steps.concat(row.steps) })),
-      },
-    },
-  ])
-    assert.equal(desktopSource.safeParse({ ...source, ...change }).success, false)
+  const [first, second] = task.training
+  const withSteps = (...steps) => ({ task: { ...task, training: [first, { ...second, steps }] } })
+  const modes = [{ selectionText: true }, { blankDocument: 'file' }, { blankDocument: 'new' }]
+  for (const mode of modes) {
+    desktopSource.parse({ ...preview, ...mode })
+    const source = desktopSource.parse({ ...preview, ...mode, ...trial })
+    for (const change of [
+      { image: undefined },
+      { linux: undefined },
+      { menus: ['Edit'] },
+      { selectionText: true, blankDocument: 'file' },
+      { blankDocument: 'other' },
+      { selected: [field, 'desktop_press_copy'] },
+      { selected: ['desktop_set_other'] },
+      { task: undefined },
+      { task: { ...task, repeat: undefined } },
+      withSteps(...second.steps, ...second.steps),
+      withSteps(field),
+      withSteps({ tool: field, value: first.output }),
+    ])
+      assert.equal(desktopSource.safeParse({ ...source, ...change }).success, false)
+  }
+})
+
+test('selection draft controls require disjoint paths', () => {
   const selection = {
     body: [0],
     copy: [1],
@@ -147,12 +163,21 @@ test('selection drafts bind one complete text step and disjoint paths in an isol
 test('window catalog masks private controls and cannot mix author modes', async (t) => {
   const { root, pin, out } = await windowFixture(t)
   await assert.rejects(inspectWindow('untrusted', { out }), /APP_KIT_OPEN/)
-  for (const options of [{}, { linuxImage: 'sha256:' + 'a'.repeat(64), menu: ['Edit'] }]) {
+  const linuxImage = 'sha256:' + 'a'.repeat(64)
+  for (const options of [
+    { selectionText: true },
+    { selectionText: true, linuxImage, menu: ['Edit'] },
+    { blankDocument: 'file' },
+    { blankDocument: 'new', linuxImage, menu: ['Edit'] },
+    { blankDocument: 'new', linuxImage, selectionText: true },
+    { blankDocument: 'other', linuxImage },
+  ]) {
     await assert.rejects(
-      inspectWindow('untrusted', { out, confirmOpen: true, selectionText: true, ...options }),
+      inspectWindow('untrusted', { out, confirmOpen: true, ...options }),
       /APP_KIT_WINDOW_SCOPE/,
     )
   }
+  assert.deepEqual(await readdir(root), ['preview'])
   const catalog = await windowCatalog(root, pin)
   assert.deepEqual(catalog.controls, [{ name: field, title: 'Document', kind: 'multiline' }])
   const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))

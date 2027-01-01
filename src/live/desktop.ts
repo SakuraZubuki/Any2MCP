@@ -291,6 +291,7 @@ export function desktopApproval(
     candidates,
     clock,
     ...(source.menus ? { menuScope: source.menus } : {}),
+    ...(source.blankDocument && { blankDocument: source.blankDocument }),
   })
 }
 
@@ -912,6 +913,8 @@ export async function openDesktop(
       host = bindClock(await clockWindow(host), baseline, true)
     }
     const start = await settle(host, host.view)
+    if (source.blankDocument)
+      check(start.controls.find((c) => c.kind === 'multiline')?.value === '', 'BLANK_SCOPE')
     const candidates = inspect(start)
     const initial = digest(start)
     const approval = desktopApproval(source, {
@@ -1124,7 +1127,12 @@ export async function openDesktop(
           view,
           target,
           value,
-          settingsGrant || stepperGrant || choiceGrant || editor || source.selectionText
+          settingsGrant ||
+            stepperGrant ||
+            choiceGrant ||
+            editor ||
+            source.selectionText ||
+            source.blankDocument
             ? true
             : undefined,
           draft,

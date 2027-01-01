@@ -102,6 +102,27 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 | KWrite | 约 5 秒，零候选 | 另一次观察有 264 个可访问节点，未见可编辑正文。 |
 | Gpick | 约 18 秒，重试一次 | 目录的 9 个动作均为按钮。自动规划和限定 RGB、Input 的规划均未绑定三项输入。 |
 
+### 两个空白窗口复测
+
+0.75 保留了原版 0/5。操作者先核对公开启动参数，在安装相同应用版本的隔离镜像中分别为 KWrite 选择 `file`，为 Xpad 选择 `new`。两个模式共用[空白正文入口](installation.md#从软件窗口学习业务工具)，需要操作者指定。默认启动仍不满足条件。
+
+- **开发**　一名独立 Codex Agent 只拿到目标和两个开发用 MCP，从首次列工具到两份草案全部提交约 30 秒。每份用两条训练、一条独立留样，输入为 `topic` 和 `owner`。审批仅含正文。三份文本各在独立窗口运行两遍，验证一致后才生成业务服务。
+- **使用**　另一名 Agent 只看业务 MCP 和第二轮两组验收输入。两个服务各有一个拟稿工具和一个读取工具。每个服务拟稿两次，共四次，无纠正或重试，`desktop_read` 和导出均逐字相同。临时内容未保存或发送。
+- **复验**　另用安装包做连续调用、重连重放、非字符串和换行拒绝，再在[重建镜像](#从软件窗口学习业务工具)用不同示范跑自动测试。脚本回放不计入模型通过次数。原窗口桥的摘要已变化，升级后须重新录制 Linux 窗口。
+
+Gpick 仍未生成服务。另行观察发现 Text Parser 可接收 `rgb(…)`，结果能从新增调色板行回读。该流程要切换对话框和主窗口，超出单窗口授权范围。没有用本地换算替代界面结果。
+
+### 四个服务的组合验收
+
+保留原始的[三条日程](#用自己的-agent-预约本地日程)和[两张歌单](#用自己的-agent-操作两张歌单)，只给这两项的 `reader.json` 及上面两项的 `mcp.json`。用两个独立的 Codex 上下文分别执行下列任务。事先写下预期的调用顺序、参数与不应写入的条件。客户端只传递工具参数并取回回读和导出，没有纠正模型选择。模型使用会话默认版本，未锁定快照，结果只代表本次运行。
+
+| 任务 | 首次执行结果 |
+| --- | --- |
+| 按时长递减处理 2030 年 5 月至少 45 分钟的日程。排除有 09:00 UTC 整开始的日程的日期。满一小时取 Liked，在 Xpad 交 Alex，其他取 Focus，在 KWrite 交宁舟。事项为标题、` / ` 及歌单里唯一以空格、数字、`.wav` 结尾的文件名。 | 查日历、歌单各一次。先在 Xpad 写 `Check schedule / Lake 2.wav`，再在 KWrite 写 `Review budget / Cloud 3.wav`。负责人、窗口回读和导出均匹配，跳过 35 分钟的活动。 |
+| 仅在有至少一小时的日程，且两个歌单中有完全同名的文件时才给程嘉拟稿。 | 两次查询，确认有 70 分钟的日程，歌单无共同文件。写入零次。 |
+
+两题均无重试。独立比对三份 `.ics` 和两份 `.m3u`，内容不变。输入指定了软件分工，未测自主发现软件。初始数据没有 09:00 整开始的活动，未检验实际排除该日期。
+
 ### 让自己的 Agent 补充命令行接口
 
 当直接录制失败时，先核对真实的查询输出和操作环境。若问题在于记录身份、数据格式或连接方式，可以用本地程序把软件已有的公开接口整理成[命令录制](installation.md#用自己的-agent-开发业务工具)需要的形式。下面两个例子使用原版 0.74.0。它们分别包含专用代码，没有改变上表成绩。
@@ -148,13 +169,14 @@ Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说
 
 ## 从软件窗口学习业务工具
 
-先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`，再用 [Qt 镜像](desktop/desktop-live.md#qt-应用)准备 `QT`，重建[草稿镜像](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT`。六项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
+先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`，再用 [Qt 镜像](desktop/desktop-live.md#qt-应用)准备 `QT`，重建[草稿镜像](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT`。按[空白正文示例](installation.md#从软件窗口学习业务工具)准备 `BLANK`。八项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
 
 ```sh
 docker build --target bluefish -t any2mcp-bluefish:0.69 - < examples/desktop-live/Dockerfile
 BLUEFISH=$(docker image inspect --format '{{.Id}}' any2mcp-bluefish:0.69)
 ANY2MCP_WINDOW_IMAGE="$IMG" ANY2MCP_WINDOW_FORMS_IMAGE="$FORMS" ANY2MCP_BLUEFISH_IMAGE="$BLUEFISH" \
-  ANY2MCP_WINDOW_QT_IMAGE="$QT" ANY2MCP_WINDOW_DRAFTS_IMAGE="$EDIT" node --test test/app-kit-window-live.test.mjs
+  ANY2MCP_WINDOW_QT_IMAGE="$QT" ANY2MCP_WINDOW_DRAFTS_IMAGE="$EDIT" ANY2MCP_WINDOW_BLANK_IMAGE="$BLANK" \
+  node --test test/app-kit-window-live.test.mjs
 ```
 
 **AbiWord 复测**　原模式下仍为零候选。0.74 显式启用[隔离选区](installation.md#从软件窗口学习业务工具)，使用重建镜像中的 AbiWord 3.0.6 和 GTK 3。独立 Codex Agent 只看任务与开发用 MCP，提交两组训练和一组保留样本。审批后生成交接稿工具，两份新稿均首次成功，正文与导出逐字相同。自动测试用同一套示范分别验证 FocusWriter 和 AbiWord。已确认 gedit 的常规文本框不会被当作绘图区。此路径需要可独立验证的全选和工具栏操作，不能推及任意画布。原版 0/3 结果不变。
@@ -240,7 +262,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" \
 
 三题各发起一次写入，参数均正确，没有重试。使用本次会话默认模型，未锁定独立版本号。工具集和历史实验不同，不能直接比较模型成绩。[自动回归](../test/live-linux-goals.test.mjs)可复验红蓝次序和结果，无法复验模型选择。
 
-**历史小模型实验**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
+**历史小模型实验**　Qwen3-4B 的记录只用于追溯早期错误，不再作为模型验收依据。原始实验见 `git show 146f9c1:docs/validation.md`。[参数检查](../src/live/agent-fields.ts)和 `--pipe-result` 传值均属执行层，不能据此认定模型独立选对工具或参数。
 
 原生接口实测需要受信任的应用、对应版本和本机编译工具。先检查[编辑器](../test/live-application.test.mjs)及[办公软件](../test/live-native-office.test.mjs)的条件。仅启用本机具备的测试。
 
@@ -252,7 +274,7 @@ ANY2MCP_NATIVE_CODE_TEST=1 ANY2MCP_LSP_BUNDLE_TEST=1 \
 
 ### 已验证的范围
 
-- 测试面板 ReviewDesk 有两组同名输入框和按钮。Qwen3-4B 在离屏 AppKit 环境两次选择了不同操作顺序，交换结果后分别读到 Moss / Cedar 和 Willow / Harbor，两栏草稿均保持原位。当前未验证新增菜单在系统辅助功能接口下的实际派发。
+- 测试面板 ReviewDesk 有两组同名输入框和按钮。离屏 AppKit 测试中的交换结果与原草稿可以独立读回。尚未验证新增菜单在系统辅助功能接口下的实际派发。
 - VS Code 1.151.0 和 Qoder CN IDE 1.32.0 的内置语言服务各曾验证 9 个动作，LibreOfficeDev 26.8 曾验证 Writer 三种导出和 Calc 两种导出。模型曾将 Qoder 提取的 JSON 符号与行号交给 Calc 生成 XLSX，另行解包核对单元格。[升级测试](../test/live-application.test.mjs)在私有副本移除 CSS 服务后阻止旧清单继续运行。
 - 此前真实窗口测试使用[计算器和报价应用](desktop/desktop-sources.md)以及两个测试面板。模型曾读出计算器的 84 和 78，分别写入网页笔记并回读。报价软件使用内存偏好测试版。一次并行回归中按等号失败，未自动重试，原因未确认。
 
