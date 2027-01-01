@@ -133,26 +133,29 @@ function operation(
   return { name, change }
 }
 
+export async function exampleReader(dir: string) {
+  check(dir.length > 0)
+  const path = resolve(dir)
+  const root = await realpath(path)
+  // macOS exposes its system temporary directories via /var and /tmp.
+  check(
+    path === root ||
+      (process.platform === 'darwin' && /^\/(tmp|var)\//.test(path) && root === '/private' + path),
+  )
+  async function read(name: string, limit: number) {
+    const file = join(root, name)
+    const stat = await lstat(file)
+    check(stat.isFile() && stat.nlink === 1 && (await realpath(file)) === file)
+    const data = await regular(file, limit)
+    check((await realpath(file)) === file)
+    return data
+  }
+  return read
+}
+
 export async function readDesktopExample(dir: string): Promise<DesktopExample> {
   try {
-    check(dir.length > 0)
-    const path = resolve(dir)
-    const root = await realpath(path)
-    // macOS exposes its system temporary directories via /var and /tmp.
-    check(
-      path === root ||
-        (process.platform === 'darwin' &&
-          /^\/(tmp|var)\//.test(path) &&
-          root === '/private' + path),
-    )
-    async function read(name: string, limit: number) {
-      const file = join(root, name)
-      const stat = await lstat(file)
-      check(stat.isFile() && stat.nlink === 1 && (await realpath(file)) === file)
-      const data = await regular(file, limit)
-      check((await realpath(file)) === file)
-      return data
-    }
+    const read = await exampleReader(dir)
     async function exported(name: string, state: z.infer<typeof result>) {
       check(same(parseJson(await read(name + '.json', 64 * 1024)), state))
       const bytes = await read(name + '.txt', 16 * 1024)

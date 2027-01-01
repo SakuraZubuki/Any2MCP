@@ -469,10 +469,13 @@ export function liveCommands(program: Command) {
     .requiredOption('--pin <digest>')
     .requiredOption('--with <bundle>', 'second service, a verified task or editor')
     .requiredOption('--with-pin <digest>')
-    .requiredOption('--demo <folder>', 'live-agent --pipe-result or --pipe-text output')
+    .requiredOption(
+      '--demo <folder>',
+      'live-agent state-to-document, --pipe-result or --pipe-text output',
+    )
     .requiredOption(
       '--check <folder>',
-      'a second session with the same actions and different results',
+      'a second session with different results. Unchanged settings may retain their initial values',
     )
     .option('--linux-image <id>', imageHelp)
     .option('--approve-plan <digest>', 'approve the exact preview and both demonstrations')

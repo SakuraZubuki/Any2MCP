@@ -32,6 +32,14 @@ function meter(view: DesktopView) {
   return { index: view.lines.indexOf(numeric[0]!), value }
 }
 
+export function stepperApproval(
+  window: string,
+  plan: Omit<StepperProposal, 'approval'>,
+  engine = VERSION,
+) {
+  return stamp([engine, 'stepper', window, plan, offsets, radius])
+}
+
 export function proposeStepper(
   view: DesktopView,
   window: string,
@@ -74,7 +82,7 @@ export function proposeStepper(
   if (candidates.some((c) => c.name === tool)) return null
   const button = ({ name, title }: Candidate) => ({ name, title })
   const plan = { title, tool, initial: reading.value, increase: button(up), decrease: button(down) }
-  return { approval: stamp([VERSION, 'stepper', window, plan, offsets, radius]), ...plan }
+  return { approval: stepperApproval(window, plan), ...plan }
 }
 
 export async function prepareStepper(

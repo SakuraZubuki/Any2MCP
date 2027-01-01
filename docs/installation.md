@@ -214,7 +214,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 ### 把跨软件操作发布成一个工具
 
-两次 `live-agent` 选择同一对服务、操作和接收字段，使用不同的输入、交接值和结果。首步为编辑器时用 `--pipe-text`，为桌面任务时用 `--pipe-result`。`compose-desktop` 用 `--demo` 和 `--check` 预览，审核后加 `--approve-plan`、`--confirm-share` 和启动、编辑、试验授权，复验通过才发布。使用不同镜像时，`live-agent`、`compose-desktop`、`live-serve` 都要加 `--with-linux-image "$SECOND_IMAGE"`。步骤见 `docs/desktop/desktop-live.md`。
+两次 `live-agent` 选择同一对服务、操作和接收字段，使用不同的输入、交接值和结果。首步为编辑器时用 `--pipe-text`，为桌面任务时用 `--pipe-result`。从设置读数到空白文档时，使用普通 `--with` 会话并加 `--confirm-share`。至少一次按完整顺序设置，再把实际读数原样写到第二个窗口唯一的空白多行控件。`compose-desktop` 用 `--demo` 和 `--check` 预览，审核后加 `--approve-plan`、`--confirm-share` 和启动、编辑、试验授权，复验通过才发布。使用不同镜像时，`live-agent`、`compose-desktop`、`live-serve` 都要加 `--with-linux-image "$SECOND_IMAGE"`。步骤见 `docs/desktop/desktop-live.md`。
 
 ### 升级后复验桌面工具
 

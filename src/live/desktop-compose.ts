@@ -5,6 +5,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { call } from '../client.js'
+import { stateExamples, stateSource, verifyStateSources } from './desktop-state-plan.js'
 import { chainDesktop } from './desktop-chain.js'
 import { inputSha256, mergeFields, targetFields } from './desktop-params.js'
 import { readDesktopExample, type DesktopExample } from './desktop-example.js'
@@ -25,7 +26,8 @@ export type ComposeOptions = Grant & {
   out?: string
 }
 
-function plannedName(first: string, second: string) {
+function plannedName(first: string, second: string, state?: ChainSource['plan']['state']) {
+  if (state) first = 'desktop_' + state.fields.map((f) => f.tool.slice('desktop_'.length)).join('_')
   const short = (name: string) => name.replace(/^desktop_(?:task_|effect_(?:press|menu)_)?/, '')
   const a = short(first),
     b = short(second)
@@ -36,7 +38,11 @@ function plannedName(first: string, second: string) {
     s.length <= 15 ? s : s.slice(-15).replace(/^[^_]*_/, '') || s.slice(-15)
   return 'desktop_task_' + tail(a) + '_then_' + tail(b) + '_' + hash(name).slice(0, 12)
 }
-function argumentsFor(e: DesktopExample, target: ChainSource['plan']['target']) {
+type Example = Omit<DesktopExample, 'mode' | 'input'> & {
+  mode: ChainSource['plan']['mode']
+  input: Record<string, unknown>
+}
+function argumentsFor(e: Example, target: ChainSource['plan']['target']) {
   if (!target) {
     check(!e.target, 'COMPOSE_EXAMPLES')
     return e.input
@@ -44,7 +50,7 @@ function argumentsFor(e: DesktopExample, target: ChainSource['plan']['target']) 
   check(e.target?.field === target.field, 'COMPOSE_EXAMPLES')
   return mergeFields(e.input, target, e.target.args)
 }
-function witness(e: DesktopExample, target: ChainSource['plan']['target']) {
+function witness(e: Example, target: ChainSource['plan']['target']) {
   return {
     digest: e.digest,
     traceSha256: e.traceSha256,
@@ -99,7 +105,7 @@ async function dependencies(s: ChainSource) {
   check(
     s.first.pin !== s.second.pin &&
       s.first.directory !== s.second.directory &&
-      plan.name === plannedName(plan.first, plan.second) &&
+      plan.name === plannedName(plan.first, plan.second, plan.state) &&
       plan.name !== plan.first &&
       plan.name !== plan.second &&
       demo.inputSha256 !== held.inputSha256 &&
@@ -111,7 +117,7 @@ async function dependencies(s: ChainSource) {
   async function select(
     ref: ChainSource['first'],
     name: string,
-    mode: 'task' | 'text',
+    mode: 'task' | 'text' | 'state' | 'document',
     image?: string,
   ) {
     check((await realpath(ref.directory)) === ref.directory, 'COMPOSE_SOURCE')
@@ -123,7 +129,11 @@ async function dependencies(s: ChainSource) {
         m.edit &&
         a.length === 1 &&
         m.actions.some((t) => t.name === 'desktop_read' && !t.mutates) &&
-        desktopMode(source) === mode,
+        (mode === 'state'
+          ? stateSource(source)
+          : mode === 'document'
+            ? !desktopMode(source)
+            : desktopMode(source) === mode),
       'COMPOSE_SOURCE',
     )
     check(source.image === image, 'IMAGE_GRANT')
@@ -145,9 +155,20 @@ async function dependencies(s: ChainSource) {
   const second = await select(
     s.second,
     plan.second,
-    plan.target ? 'task' : 'text',
+    plan.state ? 'document' : plan.target ? 'task' : 'text',
     s.withImage ?? s.image,
   )
+  if (plan.state) {
+    const properties = verifyStateSources(plan.state, first.m, second.m, plan.second)
+    return {
+      first: {
+        ...first,
+        properties,
+        schema: { ...first.schema, properties, required: Object.keys(properties) },
+      },
+      second,
+    }
+  }
   if (plan.target) {
     const expected = targetFields(
       Object.keys(first.properties),
@@ -163,17 +184,32 @@ function evidence(s: ChainSource) {
     approval: hash(JSON.stringify({ engine: VERSION, source: s })),
     plan: s.plan,
     pins: [s.first.pin, s.second.pin],
-    binding: {
-      from: 'first.text',
-      to: 'second.' + (s.plan.target?.field ?? 'value'),
-      verification: 'window+resource',
-    },
+    binding: s.plan.state
+      ? {
+          from: s.plan.state.read ? 'first.controls.' + s.plan.state.read + '.value' : 'first.text',
+          to: 'second.' + s.plan.second + '.value',
+          verification: 'both-windows+resource',
+        }
+      : {
+          from: 'first.text',
+          to: 'second.' + (s.plan.target?.field ?? 'value'),
+          verification: 'window+resource',
+        },
     demo: s.demo,
     check: s.check,
   }
 }
 export async function prepareComposition(directory: string, o: ComposeOptions) {
-  const [demo, held] = await Promise.all([readDesktopExample(o.demo), readDesktopExample(o.check)])
+  const current = await pinnedLive(directory, o.pin)
+  let demo: Example, held: Example, state: ChainSource['plan']['state']
+  if (stateSource(current.source)) {
+    const learned = await stateExamples(o)
+    demo = learned.demo
+    held = learned.held
+    state = learned.state
+  } else {
+    ;[demo, held] = await Promise.all([readDesktopExample(o.demo), readDesktopExample(o.check)])
+  }
   const { first, second, mode } = demo
   const target =
     demo.target &&
@@ -188,7 +224,14 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
     withImage: o.withLinuxImage,
     first: { directory: await realpath(directory), pin: o.pin },
     second: { directory: await realpath(o.with), pin: o.withPin },
-    plan: { name: plannedName(first, second), first, second, mode, ...(target ? { target } : {}) },
+    plan: {
+      name: plannedName(first, second, state),
+      first,
+      second,
+      mode,
+      ...(state ? { state } : {}),
+      ...(target ? { target } : {}),
+    },
     demo: witness(demo, target),
     check: witness(held, target),
   })
@@ -202,8 +245,8 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
   const secondChange = resultChange(apps.second.m, second)
   for (const e of [demo, held]) {
     check(
-      e.pin === o.pin &&
-        e.withPin === o.withPin &&
+      e.pin === (state?.prior?.pin ?? o.pin) &&
+        e.withPin === (state?.prior?.withPin ?? o.withPin) &&
         e.first === first &&
         e.second === second &&
         e.mode === mode &&
@@ -260,11 +303,16 @@ export async function prepareComposition(directory: string, o: ComposeOptions) {
   return { source, preview, verify }
 }
 
-async function reopen({ m, source }: Awaited<ReturnType<typeof dependencies>>['first']) {
+async function reopen(
+  { m, source }: Pick<Awaited<ReturnType<typeof dependencies>>['second'], 'm' | 'source'>,
+  blankDocument?: string,
+) {
   const app = await openDesktop(
     source,
     m.identity,
     m.actions.map((t) => t.name),
+    undefined,
+    blankDocument,
   )
   try {
     verifyApp(m, app)
@@ -284,7 +332,10 @@ export async function openChain(s: ChainSource, expected?: Manifest['identity'])
       const apps = await dependencies(s)
       const first = await reopen(apps.first)
       try {
-        return { first, second: await reopen(apps.second) }
+        return {
+          first,
+          second: await reopen(apps.second, s.plan.state ? s.plan.second : undefined),
+        }
       } catch (e) {
         await first.close()
         throw e

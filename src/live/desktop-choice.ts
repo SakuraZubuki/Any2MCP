@@ -45,6 +45,14 @@ const safe = (name: string) =>
     name,
   )
 
+export function choiceApproval(
+  window: string,
+  plan: Omit<ChoiceProposal, 'approval'>,
+  engine = VERSION,
+) {
+  return stamp([engine, 'choice', window, plan])
+}
+
 // A single selected toggle is only a hypothesis. A user can authorize
 // experiments on one complete group, never a subset left after filtering.
 export function proposeChoice(
@@ -95,7 +103,7 @@ export function proposeChoice(
   const tool = 'desktop_select_' + title.toLowerCase()
   const stepper = proposeStepper(view, window, candidates)
   const plan = { title, tool, initial: active[0]!.label, options, ...(stepper ? { stepper } : {}) }
-  return { approval: stamp([VERSION, 'choice', window, plan]), ...plan }
+  return { approval: choiceApproval(window, plan), ...plan }
 }
 
 export function choiceActions({ options, stepper }: ChoiceProposal) {

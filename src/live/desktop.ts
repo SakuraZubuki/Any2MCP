@@ -775,6 +775,7 @@ export async function openDesktop(
   expected?: Record<string, unknown>,
   scope?: string[],
   request?: Request,
+  blankDocument?: string,
 ): Promise<LiveApp & { source: DesktopSource; preview?: DesktopPreview }> {
   const bridge = await script(!!source.linux)
   const bridgeDigest = hash(bridge)
@@ -892,6 +893,22 @@ export async function openDesktop(
         )
     }
     const chosen = choose(source, start, candidates)
+    if (blankDocument !== undefined) {
+      const c = start.controls[0]
+      check(
+        expected &&
+          !request &&
+          chosen.length === 1 &&
+          chosen[0]!.name === blankDocument &&
+          start.controls.length === 1 &&
+          c?.kind === 'multiline' &&
+          c.value === '' &&
+          !c.disabled &&
+          locate(start, chosen[0]!.control) === c &&
+          start.lines.join('\n') === '',
+        'CHAIN_READBACK',
+      )
+    }
     const fields = request && 'fields' in request ? windowInventory(start, candidates) : undefined
     if (source.suggestions)
       verifySuggestions(source, candidates, windowInventory(start, candidates))
@@ -1070,12 +1087,22 @@ export async function openDesktop(
       try {
         const before = await settle(host)
         if (!candidate) return read(before)
+        // The state-to-document adapter may write only to the initial blank.
+        // Also require a matching fresh observation inside the native bridge.
+        if (blankDocument !== undefined)
+          check(candidate.name === blankDocument && same(before, start), 'CHAIN_READBACK')
         const target = locate(before, candidate.control)
         if (!target || target.disabled)
           return { applied: false, reason: 'Control unavailable or changed.', ...read(before) }
         if (matches(target, value))
           return { applied: false, reason: 'Already set.', ...read(before) }
-        const { after, applied } = await perform(host, before, target, value)
+        const { after, applied } = await perform(
+          host,
+          before,
+          target,
+          value,
+          blankDocument !== undefined ? true : undefined,
+        )
         const addedLines = after.lines.filter((line) => !before.lines.includes(line))
         return {
           applied,

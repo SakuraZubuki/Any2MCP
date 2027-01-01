@@ -53,7 +53,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY
 | [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
 | [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。设置 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，运行全套 Linux 测试。核对 Mousepad 菜单改名，以及 Pluma 只保留获批的小写转换，在移除原目录后换值调用。 |
 
-要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[节拍器与 Mousepad](../test/live-linux-auto.test.mjs)核对两次跨窗口传值，第二次仅改速度，保持原拍号。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
+要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[节拍器与 Mousepad](../test/live-linux-auto.test.mjs)从两次跨窗口传值[合成工具](desktop/desktop-live.md#把两次传值合成一个工具)，第二次保持初始拍号。再用新拍号和速度连续调用，核对两侧回读、TXT 和重连清空。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 
 **模型已知局限**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
 

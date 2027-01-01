@@ -2,6 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
+import { bindState } from './desktop-state-chain.js'
 import { traceSha256 } from './desktop-example.js'
 import { textInput } from './desktop-text.js'
 import { textResource } from './desktop-text-search.js'
@@ -121,21 +122,29 @@ export async function chainDesktop(
     first: raw.first,
     second: raw.second,
     mode: raw.mode,
+    ...(raw.state ? { state: structuredClone(raw.state) } : {}),
     ...(raw.target ? { target: structuredClone(raw.target) } : {}),
   })
   check(
     identifier.safeParse(plan.name).success &&
       plan.name !== 'desktop_read' &&
       [plan.first, plan.second].every((name) => desktopSelection.safeParse([name]).success) &&
-      (plan.mode === 'task' || plan.mode === 'text'),
+      (plan.mode === 'state'
+        ? !!plan.state && !plan.target && plan.first === plan.state.fields[0]?.tool
+        : !plan.state && (plan.mode === 'task' || plan.mode === 'text')),
     'CHAIN_SCOPE',
   )
   async function open() {
     const apps = await connect()
     try {
       check(apps.first !== apps.second, 'CHAIN_SCOPE')
-      const first = bind(apps.first, plan.first, plan.mode)
-      const second = bind(apps.second, plan.second, plan.target ? 'task' : 'text')
+      const { first, second } =
+        plan.mode === 'state'
+          ? bindState(apps.first, apps.second, plan.state!, plan.second)
+          : {
+              first: bind(apps.first, plan.first, plan.mode),
+              second: bind(apps.second, plan.second, plan.target ? 'task' : 'text'),
+            }
       if (plan.target) {
         const mapping = targetFields(
           Object.keys(first.tool.inputSchema),
@@ -301,7 +310,7 @@ export async function chainDesktop(
           const parsed = input.safeParse(args)
           check(
             parsed.success &&
-              (plan.mode === 'task' || textInput.safeParse({ value: parsed.data.value }).success),
+              (plan.mode !== 'text' || textInput.safeParse({ value: parsed.data.value }).success),
             'CHAIN_INPUT',
           )
           return run(parsed.data)

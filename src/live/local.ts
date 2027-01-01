@@ -299,24 +299,52 @@ const witness = z.strictObject({
   handoffSha256: digest,
   outputSha256: digest,
 })
+const stateSetter = z.string().regex(/^desktop_(?:set|select)_[a-z0-9_]{1,48}$/)
+export const statePlan = z
+  .strictObject({
+    start: digest,
+    blank: digest,
+    prior: z.strictObject({ engine: z.literal('0.60.0'), pin: digest, withPin: digest }).optional(),
+    fields: z
+      .array(z.strictObject({ tool: stateSetter, parameter: identifier }))
+      .min(1)
+      .max(8),
+    read: stateSetter.optional(),
+  })
+  .refine(
+    ({ fields, read }) =>
+      new Set(fields.map((f) => f.tool)).size === fields.length &&
+      new Set(fields.map((f) => f.parameter)).size === fields.length &&
+      (!read || (fields.length === 1 && read === fields[0]!.tool)),
+  )
 export const chainSource = z.strictObject({
   type: z.literal('chain'),
   image: linuxImage.optional(),
   withImage: linuxImage.optional(),
   first: dependency,
   second: dependency,
-  plan: z.strictObject({
-    name: identifier,
-    mode: z.enum(['text', 'task']),
-    first: identifier,
-    second: identifier,
-    target: z
-      .strictObject({
-        field: identifier,
-        parameters: z.record(identifier, identifier).refine((p) => Object.keys(p).length <= 2),
-      })
-      .optional(),
-  }),
+  plan: z
+    .strictObject({
+      name: identifier,
+      mode: z.enum(['text', 'task', 'state']),
+      state: statePlan.optional(),
+      first: identifier,
+      second: identifier,
+      target: z
+        .strictObject({
+          field: identifier,
+          parameters: z.record(identifier, identifier).refine((p) => Object.keys(p).length <= 2),
+        })
+        .optional(),
+    })
+    .refine((p) =>
+      p.mode === 'state'
+        ? !!p.state &&
+          p.first === p.state.fields[0]?.tool &&
+          !p.target &&
+          /^desktop_set_/.test(p.second)
+        : p.state === undefined,
+    ),
   demo: witness,
   check: witness,
 })

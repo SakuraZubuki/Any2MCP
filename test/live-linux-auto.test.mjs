@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { call } from '../dist/client.js'
 import { operate } from '../dist/live/cli.js'
-import { createLive, withLive } from '../dist/live/index.js'
+import { composeDesktop, createLive, withLive } from '../dist/live/index.js'
+import { hash } from '../dist/live/local.js'
 
 // Require an explicit disposable image even when the test runner itself is Linux.
 const qt = process.env.ANY2MCP_ATSPI_QT_IMAGE
@@ -269,9 +270,86 @@ test(
   },
 )
 
+async function composeMetronome(first, sources, grant) {
+  // Only the two recordings and pinned sources cross this boundary. Neither
+  // composition nor the published tool gets the planner's model or endpoint.
+  const preview = await composeDesktop(first, sources)
+  const { name, mode } = preview.plan
+  assert.equal(mode, 'state')
+  assert.ok(!['desktop_select_time', 'desktop_set_bpm', 'desktop_set_document'].includes(name))
+  assert.match(preview.approval, /^[a-f0-9]{64}$/)
+  const checkSchema = (schema) => {
+    assert.deepEqual(Object.keys(schema.properties).sort(), ['bpm', 'time'])
+    assert.deepEqual(schema.required.slice().sort(), ['bpm', 'time'])
+    assert.equal(schema.additionalProperties, false)
+    const { time, bpm } = schema.properties
+    assert.equal(time.type, 'string')
+    assert.deepEqual(time.enum, ['2/4 Time', '3/4 Time', '4/4 Time', '6/8 Time'])
+    assert.equal(bpm.type, 'integer')
+    assert.deepEqual([bpm.minimum, bpm.maximum], [88, 112])
+  }
+  checkSchema(preview.inputSchema)
+  const out = first + '-composed'
+  const shared = { ...grant, confirmShare: true }
+  const options = { ...sources, ...shared, confirmTrials: true, out }
+  await assert.rejects(
+    composeDesktop(first, { ...options, approvePlan: sources.pin }),
+    /DESKTOP_COMPOSE_APPROVAL/,
+  )
+  await assert.rejects(readdir(out), { code: 'ENOENT' })
+  const report = await composeDesktop(first, { ...options, approvePlan: preview.approval })
+  const expected = ['desktop_read', name].sort()
+  assert.deepEqual(report.actions.slice().sort(), expected)
+  await assert.rejects(withLive(out, report.pin, grant, assert.fail), /LIVE_CONFIRM_SHARE/)
+  const uri = 'live://session/export/txt'
+  await withLive(out, report.pin, shared, async (client) => {
+    const { tools } = await client.listTools()
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), expected)
+    checkSchema(tools.find((tool) => tool.name === name).inputSchema)
+    const read = () => call(client, 'desktop_read', {})
+    const empty = await read()
+    assert.equal(empty.text, '')
+    assert.deepEqual(empty.controls.map((c) => c.tool).filter(Boolean), [name])
+    for (const invalid of [
+      { bpm: 102 },
+      { time: '3/4 Time' },
+      { time: '5/4 Time', bpm: 102 },
+      { time: '3/4 Time', bpm: '102' },
+      { time: '3/4 Time', bpm: 113 },
+      { time: '3/4 Time', bpm: 102, value: 'override' },
+    ])
+      await assert.rejects(call(client, name, invalid))
+    assert.deepEqual(await read(), empty)
+    await assert.rejects(client.readResource({ uri }))
+    for (const input of [
+      { time: '3/4 Time', bpm: 102 },
+      { time: '2/4 Time', bpm: 99 },
+    ]) {
+      const text = input.time + '\n' + input.bpm
+      const { applied, ...result } = await call(client, name, input)
+      assert.equal(applied, true)
+      assert.deepEqual(await read(), result)
+      assert.equal(result.text, text)
+      assert.equal(result.verification, 'chain')
+      assert.equal(result.handoffSha256, hash(text))
+      assert.match(result.traceSha256, /^[a-f0-9]{64}$/)
+      assert.deepEqual(result.document, { uri, bytes: Buffer.byteLength(text), sha256: hash(text) })
+      const { contents } = await client.readResource({ uri })
+      assert.equal(contents.length, 1)
+      assert.equal(contents[0].uri, uri)
+      assert.equal(contents[0].mimeType, 'text/plain')
+      assert.equal(contents[0].blob, Buffer.from(text).toString('base64'))
+    }
+  })
+  await withLive(out, report.pin, shared, async (client) => {
+    assert.equal((await call(client, 'desktop_read', {})).text, '')
+    await assert.rejects(client.readResource({ uri }))
+  })
+}
+
 test(
   'AT-SPI2 auto verifies independent GNOME Metronome time signatures and BPM without playback',
-  isolated(stepper),
+  { ...isolated(stepper), timeout: 540000 },
   async (t) => {
     const { view, open, target, out } = await preview(t, stepper, 'gnome-metronome', 'choice')
     assert.equal(view.identity.choiceEvidence, undefined)
@@ -374,7 +452,7 @@ test(
 
     const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
     await t.test(
-      'local model copies both observed values to Mousepad and preserves an unspecified choice',
+      'two local model sessions teach a reusable Metronome to Mousepad tool',
       { skip: !port },
       async () => {
         const editor = '/usr/bin/mousepad'
@@ -394,6 +472,8 @@ test(
           allowTool: [document],
         })
         assert.deepEqual(other.actions, ['desktop_read', document])
+        const sources = { pin, with: pad, withPin: other.pin, linuxImage: open.linuxImage }
+        const recordings = []
         for (const [goal, signature, rate] of [
           [
             '先在第一个软件把拍号换成 6/8，把速度调到 103 BPM。然后把第一个窗口返回的最新 text 两行原样写入第二个软件的空白文档。请保留换行，不要加其他文字。不要播放。',
@@ -406,13 +486,12 @@ test(
             98,
           ],
         ]) {
+          const recording = out + '-run-' + rate
           const session = await operate(out, {
             ...grant,
-            pin,
-            with: pad,
-            withPin: other.pin,
+            ...sources,
             confirmShare: true,
-            out: out + '-run-' + rate,
+            out: recording,
             endpoint: 'http://127.0.0.1:' + port,
             model: 'local-operator',
             maxSteps: '8',
@@ -433,7 +512,10 @@ test(
           assert.deepEqual(session.other.controls, [
             { kind: 'multiline', label: 'Document', value: session.final.text, tool: document },
           ])
+          recordings.push(recording)
         }
+        const [demo, heldOut] = recordings
+        await composeMetronome(out, { ...sources, demo, check: heldOut }, grant)
       },
     )
   },
