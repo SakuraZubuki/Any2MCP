@@ -1,12 +1,11 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
-import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
-import { bindState } from './desktop-state-chain.js'
+import { bindDocument, bindState } from './desktop-state-chain.js'
 import { traceSha256 } from './desktop-example.js'
 import { textInput } from './desktop-text.js'
 import { textResource } from './desktop-text-search.js'
-import { desktopSelection, hash, taskOutput, type ChainSource } from './local.js'
+import { chainSource, desktopSelection, hash, taskOutput, type ChainSource } from './local.js'
 import type { LiveApp } from './types.js'
 import { inputSha256, mergeFields, splitFields, targetFields } from './desktop-params.js'
 
@@ -102,6 +101,34 @@ function bind(app: LiveApp, name: string, mode: Plan['mode']) {
   return { tool, contract, blank, run, verify, file }
 }
 
+export function bindResultDocument(
+  first: LiveApp,
+  second: LiveApp,
+  mode: 'task' | 'text',
+  name: string,
+  document: string,
+  blank: string,
+) {
+  check(first !== second && (mode === 'task' || mode === 'text'), 'CHAIN_SCOPE')
+  const source = bind(first, name, mode)
+  let stamp: string | undefined
+  async function run(input: Record<string, unknown>) {
+    stamp = undefined
+    const result = await source.run(input)
+    stamp = result.stamp
+    return result
+  }
+  async function verify() {
+    const fresh = await source.verify()
+    check(fresh.stamp === stamp, 'CHAIN_READBACK')
+    return fresh
+  }
+  return {
+    first: { ...source, run, verify },
+    second: bindDocument(second, document, blank, verify),
+  }
+}
+
 export async function dispose(pair: Pair) {
   const results = await Promise.allSettled(
     [...new Set([pair.first, pair.second])].map(async (app) => app.close()),
@@ -117,23 +144,16 @@ export async function chainDesktop(
   connect: () => Promise<Pair>,
   examples: readonly ChainSource['demo'][] = [],
 ): Promise<LiveApp> {
-  const plan = Object.freeze({
-    name: raw.name,
-    first: raw.first,
-    second: raw.second,
-    mode: raw.mode,
-    ...(raw.state ? { state: structuredClone(raw.state) } : {}),
-    ...(raw.target ? { target: structuredClone(raw.target) } : {}),
-  })
+  const parsed = chainSource.shape.plan.safeParse(raw)
   check(
-    identifier.safeParse(plan.name).success &&
-      plan.name !== 'desktop_read' &&
-      [plan.first, plan.second].every((name) => desktopSelection.safeParse([name]).success) &&
-      (plan.mode === 'state'
-        ? !!plan.state && !plan.target && plan.first === plan.state.fields[0]?.tool
-        : !plan.state && (plan.mode === 'task' || plan.mode === 'text')),
+    parsed.success &&
+      parsed.data.name !== 'desktop_read' &&
+      [parsed.data.first, parsed.data.second].every(
+        (name) => desktopSelection.safeParse([name]).success,
+      ),
     'CHAIN_SCOPE',
   )
+  const plan = Object.freeze(parsed.data)
   async function open() {
     const apps = await connect()
     try {
@@ -141,10 +161,19 @@ export async function chainDesktop(
       const { first, second } =
         plan.mode === 'state'
           ? bindState(apps.first, apps.second, plan.state!, plan.second)
-          : {
-              first: bind(apps.first, plan.first, plan.mode),
-              second: bind(apps.second, plan.second, plan.target ? 'task' : 'text'),
-            }
+          : plan.document
+            ? bindResultDocument(
+                apps.first,
+                apps.second,
+                plan.mode,
+                plan.first,
+                plan.second,
+                plan.document.blank,
+              )
+            : {
+                first: bind(apps.first, plan.first, plan.mode),
+                second: bind(apps.second, plan.second, plan.target ? 'task' : 'text'),
+              }
       if (plan.target) {
         const mapping = targetFields(
           Object.keys(first.tool.inputSchema),

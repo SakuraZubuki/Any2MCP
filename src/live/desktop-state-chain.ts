@@ -69,19 +69,11 @@ function observe<T>(app: LiveApp, schema: z.ZodType<T>, project: (v: T) => strin
 
 export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, document: string) {
   const plan = statePlan.safeParse(state)
-  check(
-    first !== second &&
-      plan.success &&
-      second.tools.length === 2 &&
-      /^desktop_set_[a-z0-9_]+$/.test(document),
-    'CHAIN_SCOPE',
-  )
+  check(first !== second && plan.success, 'CHAIN_SCOPE')
   const { fields, read, start, blank, discovery } = plan.data
   const labels = discovery?.projection === 'labels'
   const steps = fields.map(({ tool, parameter }) => ({ action: lookup(first, tool), parameter }))
-  const writer = lookup(second, document)
   const source = observe(first, stateView, (view) => projectState(view, read, labels))
-  const target = observe(second, documentView, (view) => view.controls[0]!.value)
   const tool = {
     description:
       (labels ? 'Write one line per setting as label=value, in the following order. ' : '') +
@@ -112,17 +104,6 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
     return view
   }
 
-  async function blankDocument() {
-    const view = await target.current()
-    check(
-      stateStamp(view) === blank &&
-        view.controls[0].tool === document &&
-        view.controls[0].value === '',
-      'CHAIN_READBACK',
-    )
-    return view
-  }
-
   async function adjust(input: Record<string, unknown>) {
     const args = z.strictObject(tool.inputSchema).safeParse(input)
     check(args.success, 'CHAIN_INPUT')
@@ -141,6 +122,43 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
     const checked = await source.commit(view)
     return { ...checked, output: { states: [...states, checked.stamp] } }
   }
+  return {
+    first: {
+      tool,
+      contract: steps.map(({ action, parameter }) => ({ parameter, ...contract(action) })),
+      blank: async () => {
+        await initial()
+      },
+      run: adjust,
+      verify: source.verify,
+      file: source.file,
+    },
+    second: bindDocument(second, document, blank, source.verify),
+  }
+}
+
+// Both state reports and computed results can fill only the reviewed blank
+// document. Recheck the producer before the last inspection of that document.
+export function bindDocument(
+  app: LiveApp,
+  document: string,
+  blank: string,
+  verifySource: () => Promise<{ text: string }>,
+) {
+  check(app.tools.length === 2 && /^desktop_set_[a-z0-9_]+$/.test(document), 'CHAIN_SCOPE')
+  const writer = lookup(app, document)
+  const target = observe(app, documentView, (view) => view.controls[0]!.value)
+
+  async function blankDocument() {
+    const view = await target.current()
+    check(
+      stateStamp(view) === blank &&
+        view.controls[0].tool === document &&
+        view.controls[0].value === '',
+      'CHAIN_READBACK',
+    )
+    return view
+  }
 
   async function fill(input: Record<string, unknown>) {
     const value = input.value
@@ -149,7 +167,7 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
       parsed.success &&
         parsed.data.value === value &&
         taskString.safeParse(value).success &&
-        value === (await source.verify()).text,
+        value === (await verifySource()).text,
       'CHAIN_HANDOFF',
     )
     const before = await blankDocument()
@@ -169,25 +187,13 @@ export function bindState(first: LiveApp, second: LiveApp, state: StatePlan, doc
     return { ...checked, output: { states: [blank, checked.stamp] } }
   }
   return {
-    first: {
-      tool,
-      contract: steps.map(({ action, parameter }) => ({ parameter, ...contract(action) })),
-      blank: async () => {
-        await initial()
-      },
-      run: adjust,
-      verify: source.verify,
-      file: source.file,
+    tool: { description: writer.description, inputSchema: writer.inputSchema },
+    contract: contract(writer),
+    blank: async () => {
+      await blankDocument()
     },
-    second: {
-      tool: { description: writer.description, inputSchema: writer.inputSchema },
-      contract: contract(writer),
-      blank: async () => {
-        await blankDocument()
-      },
-      run: fill,
-      verify: target.verify,
-      file: target.file,
-    },
+    run: fill,
+    verify: target.verify,
+    file: target.file,
   }
 }

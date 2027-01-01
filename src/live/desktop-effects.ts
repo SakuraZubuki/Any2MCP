@@ -28,28 +28,71 @@ export function effectName(command: string) {
   return name.length <= 63 ? name : name.slice(0, 50) + '_' + hash(name).slice(0, 12)
 }
 
-// A command is named after its approved path, not a guessed business rule.
-// Its only output channel is the field the user allowed us to change.
-export async function calibrateEffects(b: TaskBinding, expected?: Record<string, unknown>) {
-  const { start, actions, locate } = b
+function checkScope(actions: string[]) {
   check(
     desktopSelection.safeParse(actions).success && actions.length >= 2 && actions.length <= 6,
     'EFFECT_SCOPE',
   )
+}
+
+// The approved command path determines its name. Its only output channel
+// is the field the user allowed us to change.
+export async function calibrateEffects(b: TaskBinding, expected?: Record<string, unknown>) {
+  const { start, actions, locate } = b
+  checkScope(actions)
   const controls = actions.map((_, i) => {
     const c = locate(start, i)
     check(c, 'EFFECT_SCOPE')
     return c
   })
+  return calibrate(actions, controls, stamp(start), expected, b)
+}
+
+// Offline review has no host. Only return contracts and paired observations,
+// never a runnable task or a numeric result copied from a trial.
+export async function verifyEffectContracts(
+  actions: string[],
+  controls: DesktopControl[],
+  initial: string,
+  proof: unknown,
+) {
+  checkScope(actions)
+  check(controls.length === actions.length, 'EFFECT_SCOPE')
+  const { tasks, identity } = await calibrate(actions, controls, initial, { effects: proof })
+  const numeric = controls.some((c) => c.kind === 'range')
+  for (const t of identity.effects.trials) {
+    // Each sample is deliberately different from the starting value. Only
+    // numeric controls can reformat an unchanged input, e.g. "12" as "12.0".
+    check(t.states[1] !== initial, 'EFFECT_PROOF')
+    if (t.outcome === 'changed') check(t.output !== hash(''), 'EFFECT_PROOF')
+    else if (!numeric && t.outcome !== 'invalid') check(t.output === hash(t.input), 'EFFECT_PROOF')
+  }
+  return tasks.map(({ proof: { name }, description, inputSchema }, i) => {
+    const operation = identity.effects.operations[i]!
+    const path = operation.plan.steps.map((s) => s.tool)
+    const trials = identity.effects.trials.filter((t) => same(t.path, path))
+    check(trials.length === 6, 'EFFECT_PROOF')
+    return {
+      contract: { name, mutates: true, description, inputSchema },
+      trials: trials.filter((_, j) => j % 2 === 0).map(({ input, output }) => ({ input, output })),
+    }
+  })
+}
+
+async function calibrate(
+  actions: string[],
+  controls: DesktopControl[],
+  initial: string,
+  expected: Record<string, unknown> | undefined,
+  b?: TaskBinding,
+) {
   const indices = controls.map((_, i) => i)
   const commands = indices.filter((i) => ['menu', 'press'].includes(controls[i]!.kind))
   const fields = indices.filter((i) => !commands.includes(i))
   check(fields.length === 1, 'EFFECT_SCOPE')
   const field = fields[0]!
   const source = controls[field]!
-  const samples = effectSamples(source)
   const channel = actions[field]!
-  const initial = stamp(start)
   const numeric = source.kind === 'range'
   const inputSchema = { value: effectArgument(source) }
   const schema = z.strictObject(inputSchema)
@@ -61,9 +104,9 @@ export async function calibrateEffects(b: TaskBinding, expected?: Record<string,
 
   const otherFields = (view: DesktopView, main: DesktopControl) =>
     view.controls.filter((c) => c !== main && c.kind !== 'menu' && c.kind !== 'press')
-  const neighbors = otherFields(start, source)
+  const neighbors = b && otherFields(b.start, source)
   function readField(view: DesktopView) {
-    const c = locate(view, field)
+    const c = b?.locate(view, field)
     check(
       c && !c.disabled && typeof c.value === 'string' && same(neighbors, otherFields(view, c)),
       'TASK_CHANGED',
@@ -74,12 +117,13 @@ export async function calibrateEffects(b: TaskBinding, expected?: Record<string,
   const pathNames = (path: number[]) => path.map((i) => actions[i]!)
 
   async function run(path: number[], input: string, probing = false) {
+    check(b, 'EFFECT_PROOF')
     let view = await b.next()
     check(stamp(view) === initial, 'TASK_RESET')
     const states = [initial]
     let disabled = false
     for (const [step, i] of path.entries()) {
-      const target = locate(view, i)
+      const target = b.locate(view, i)
       check(target, 'TASK_CHANGED')
       if (probing && step === path.length - 1 && target.disabled) {
         disabled = true
@@ -132,6 +176,12 @@ export async function calibrateEffects(b: TaskBinding, expected?: Record<string,
       })
       .safeParse(expected)
   if (expected) check(saved?.success, 'EFFECT_PROOF')
+  // The initial value is private. During offline review take the three
+  // inputs in first-observed order. A live binding always regenerates them.
+  const samples = b
+    ? effectSamples(source)
+    : [...new Set(saved?.data?.effects.trials.map((t) => t.input))]
+  check(samples.length === 3, 'EFFECT_PROOF')
   const trials: Trial[] = []
   async function probe(path: number[], input: string) {
     const trial = saved
@@ -256,7 +306,7 @@ export async function calibrateEffects(b: TaskBinding, expected?: Record<string,
   check(tasks.length > 0, 'EFFECT_UNVERIFIED')
   const effects = { trials, operations }
   if (expected) check(same(expected.effects, effects), 'EFFECT_PROOF')
-  else check(stamp(await b.next()) === initial, 'TASK_RESET')
+  else check(b && stamp(await b.next()) === initial, 'TASK_RESET')
   return { tasks: tasks.map(sessionTask), identity: { effects } }
 }
 

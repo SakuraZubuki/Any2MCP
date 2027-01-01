@@ -214,7 +214,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 ### 把跨软件操作发布成一个工具
 
-**自动组合**　有独立设置、互斥选项或增减按钮服务时，用 `"$CLI" connect /usr/bin/mousepad --auto-document` 接入唯一的空白文档。Geany 和 FeatherPad 还会列出只做核对的辅助框，授权后分别试写一行和两行，检查状态栏。核对两端服务目录与摘要，再用 `"$CLI" compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" --discover-state` 预览全部设置、传值方向和两组试验。镜像参数和发布授权见下文。此模式无需模型，不能同时指定示范。
+**自动组合**　用 `"$CLI" connect /usr/bin/mousepad --auto-document` 接入唯一空白文档。Geany 和 FeatherPad 还会检查辅助框和行数。将来源服务、文档服务及各自指纹填入 `"$CLI" compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" --discover-result`，从 `choices` 选一项，核对两组试验输入和结果摘要。传递所有设置时改用 `--discover-state`，直接核对顶层方案。两种方式均无需模型或示范录制。
 
 **按示范组合**　两次 `live-agent` 选择同一对服务、操作和接收字段，使用不同的输入、交接值和结果。首步为编辑器时用 `--pipe-text`，为桌面任务时用 `--pipe-result`。从设置读数到空白文档时，使用普通 `--with` 会话并加 `--confirm-share`。至少一次按完整顺序设置，再把实际读数原样写到第二个窗口唯一的空白多行控件。`compose-desktop` 用 `--demo` 和 `--check` 预览。
 

@@ -43,7 +43,7 @@ export function priorSettings(
     check(
       (legacy
         ? !retainedFrom
-        : ['0.58.0', '0.59.0', '0.60.0', '0.61.0', '0.62.0', VERSION].includes(engine)) &&
+        : ['0.58.0', '0.59.0', '0.60.0', '0.61.0', '0.62.0', '0.63.0', VERSION].includes(engine)) &&
         approval &&
         approval === identity.approval &&
         settingsApproval &&

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { call } from '../client.js'
 import { stateExamples, stateSource, verifyStateSources } from './desktop-state-plan.js'
+import { resultChoices, tryResults, verifyResultDiscovery } from './desktop-result-discovery.js'
 import { chainDesktop } from './desktop-chain.js'
 import {
   discoveryPlan,
@@ -28,6 +29,7 @@ export type ComposeOptions = Grant & {
   demo?: string
   check?: string
   discoverState?: boolean
+  discoverResult?: boolean
   approvePlan?: string
   confirmTrials?: boolean
   out?: string
@@ -150,7 +152,7 @@ async function dependencies(s: ChainSource) {
   const second = await select(
     s.second,
     plan.second,
-    plan.state ? 'document' : plan.target ? 'task' : 'text',
+    plan.state || plan.document ? 'document' : plan.target ? 'task' : 'text',
     s.withImage ?? s.image,
   )
   if (plan.state) {
@@ -165,6 +167,7 @@ async function dependencies(s: ChainSource) {
       second,
     }
   }
+  if (plan.document) await verifyResultDiscovery(s, first.m, second.m)
   if (plan.target) {
     const expected = targetFields(
       Object.keys(first.properties),
@@ -178,33 +181,44 @@ async function dependencies(s: ChainSource) {
 function evidence(s: ChainSource) {
   return {
     approval:
-      s.plan.state?.discovery?.approval ?? hash(JSON.stringify({ engine: VERSION, source: s })),
+      s.plan.document?.approval ??
+      s.plan.state?.discovery?.approval ??
+      hash(JSON.stringify({ engine: VERSION, source: s })),
     plan: s.plan,
     pins: [s.first.pin, s.second.pin],
-    binding: s.plan.state
+    binding: s.plan.document
       ? {
-          from:
-            s.plan.state.discovery?.projection === 'labels'
-              ? 'first.controls'
-              : s.plan.state.read
-                ? 'first.controls.' + s.plan.state.read + '.value'
-                : 'first.text',
+          from: 'first.text',
           to: 'second.' + s.plan.second + '.value',
           verification: 'both-windows+resource',
         }
-      : {
-          from: 'first.text',
-          to: 'second.' + (s.plan.target?.field ?? 'value'),
-          verification: 'window+resource',
-        },
+      : s.plan.state
+        ? {
+            from:
+              s.plan.state.discovery?.projection === 'labels'
+                ? 'first.controls'
+                : s.plan.state.read
+                  ? 'first.controls.' + s.plan.state.read + '.value'
+                  : 'first.text',
+            to: 'second.' + s.plan.second + '.value',
+            verification: 'both-windows+resource',
+          }
+        : {
+            from: 'first.text',
+            to: 'second.' + (s.plan.target?.field ?? 'value'),
+            verification: 'window+resource',
+          },
     demo: s.demo,
     check: s.check,
   }
 }
 export async function prepareComposition(directory: string, o: ComposeOptions) {
-  if (o.discoverState !== undefined) {
+  if (o.discoverState !== undefined || o.discoverResult !== undefined) {
     check(
-      o.discoverState === true && o.demo === undefined && o.check === undefined,
+      ((o.discoverState === true && o.discoverResult === undefined) ||
+        (o.discoverResult === true && o.discoverState === undefined)) &&
+        o.demo === undefined &&
+        o.check === undefined,
       'COMPOSE_SCOPE',
     )
     return discoverComposition(directory, o)
@@ -342,7 +356,11 @@ export async function openChain(s: ChainSource, expected?: Manifest['identity'])
     s.plan,
     async () => {
       const apps = await dependencies(s)
-      return openPair(apps.first.m, apps.second.m, s.plan.state ? s.plan.second : undefined)
+      return openPair(
+        apps.first.m,
+        apps.second.m,
+        s.plan.state || s.plan.document ? s.plan.second : undefined,
+      )
     },
     [s.demo, s.check],
   )
@@ -374,17 +392,39 @@ async function discoverComposition(directory: string, o: ComposeOptions) {
     check((await realpath(ref.directory)) === ref.directory, 'COMPOSE_SOURCE')
     return pinnedLive(ref.directory, ref.pin)
   }
-  const preview = discoveryPlan(refs, await load(refs.first), await load(refs.second))
+  const first = await load(refs.first),
+    second = await load(refs.second)
   // The offline suggestion has no authority to open or change either app.
   // Bind every calibration run to the reviewed proposal and both pins.
-  const approved =
+  const grant =
     o.confirmOpen === true &&
     o.confirmEdit === true &&
     o.confirmShare === true &&
-    o.confirmTrials === true &&
-    o.approvePlan === preview.approval
+    o.confirmTrials === true
+      ? o.approvePlan
+      : undefined
+  if (o.discoverResult) {
+    const choices = await resultChoices(refs, first, second)
+    const choice = choices.find((c) => c.approval === grant)
+    async function learn() {
+      check(choice, 'COMPOSE_SCOPE')
+      const { document, trials } = await tryResults(choice, async () =>
+        openPair(await load(refs.first), await load(refs.second), choice.plan.second),
+      )
+      const source = chainSource.parse({
+        type: 'chain',
+        ...refs,
+        plan: { ...choice.plan, document },
+        demo: witness(trials[0], undefined),
+        check: witness(trials[1], undefined),
+      })
+      return { source, verify: verifyTrials(source, [...trials]) }
+    }
+    return { preview: { choices: structuredClone(choices) }, learn }
+  }
+  const preview = discoveryPlan(refs, first, second)
   async function learn() {
-    check(approved, 'COMPOSE_SCOPE')
+    check(grant === preview.approval, 'COMPOSE_SCOPE')
     const { state, trials } = await trySettings(preview, async () =>
       openPair(await load(refs.first), await load(refs.second), preview.plan.second),
     )

@@ -249,43 +249,47 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 对于 Galculator 和 Gcolor3，核对 `first.text` 传给 `second.red`。调用 `desktop_task_add_then_rgb_to_hex` 时传入 `{"left":"32","right":"77","then_green":"18","then_blue":"147"}`，预期得到 `#6d1293`。客户端将计算器显示的 `109` 填入红色分量，调用方不能覆盖。其余字段通常加 `then_` 前缀，重名或超长时以预览的 `plan.target.parameters` 为准。
 
-也可从两次普通双窗口会话学习“调整设置，再把读数写入空白文档”。用[节拍器](#互斥选项与增减按钮)作为 `A`，在同一个 `STEP` 镜像中[接入 Mousepad 的空白文档](#自动生成跨软件设置报告)作为 `B`。第二个服务只能有一个空白多行控件，不带菜单。沿用[跨窗口命令](#跨窗口原样传值)，将镜像改为 `"$STEP"`，去掉 `--pipe-text` 及其原文。分别要求模型执行以下任务，使用两个新输出目录。
+也可从两次普通双窗口会话学习“调整设置，再把读数写入空白文档”。用[节拍器](#互斥选项与增减按钮)作为 `A`，在同一个 `STEP` 镜像中[接入 Mousepad 的空白文档](#自动把结果写入另一款软件)作为 `B`。第二个服务只能有一个空白多行控件，不带菜单。沿用[跨窗口命令](#跨窗口原样传值)，将镜像改为 `"$STEP"`，去掉 `--pipe-text` 及其原文。分别要求模型执行以下任务，使用两个新输出目录。
 
 1. 选 6/8 拍，再设为 103 BPM，把读到的两行原样写入第二个窗口。
 2. 保持初始拍号，只改到 98 BPM，再把两行原样写入第二个窗口。
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.63 可用 0.60 至 0.62 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.64 可用 0.60 至 0.63 的设置示范，但须重新生成并核对两端服务，除版本和对应的审批摘要外，两个清单都必须一致。
 
-### 自动生成跨软件设置报告
+### 自动把结果写入另一款软件
 
-有两份已经通过试验的服务时，可以跳过模型和示范录制。用[独立设置](#独立设置)中的 Gucharmap 服务作为 `A`，按下列命令接入 Mousepad。镜像准备见[桌面软件验证](../validation.md#桌面软件)。
+准备[镜像](../validation.md#桌面软件)。以下示例将 Galculator 的实际计算结果原样写入 Geany。无需模型或跨窗口示范。
 
 ```sh
-npm run connect -- /usr/bin/mousepad --auto-document --linux-image "$STEP"
+npm run connect -- /usr/bin/galculator --auto --linux-image "$IMG"
+npm run connect -- /usr/bin/geany --auto-document --linux-image "$STEP"
 ```
 
-输入 `OPEN`，检查唯一空白正文和样本，再用 `TRIAL` 同意试写。只开放 `desktop_read` 和正文写入，不看菜单。把生成的服务目录设为 `B`，核对两份 `report.json`，将各自的 `pin` 设为 `PIN_A`、`PIN_B`。
+分别输入 `OPEN`，核对操作和样本后用 `TRIAL` 同意试验。将两个服务目录设为 `A`、`B`，将各自 `report.json` 中的 `pin` 设为 `PIN_A`、`PIN_B`。
 
-也可将 `mousepad` 换成 `geany`，或换成 `featherpad` 并把本节两处 `"$STEP"` 都换成 [`"$QT"`](#qt-应用)。这类窗口还须核对 1 至 4 个空白单行框和状态行数。每轮先后试写一行和两行，重复两轮。仅当标题增加前导星号、辅助框不变、两次写入后的状态仅行数不同才接受。后续按正文行数复核状态，任何额外变化都会结束会话。试验证据见 `identity.documentEvidence`。
+`--auto-document` 只批准唯一空白正文，不看菜单。可换用 Mousepad 或 [Qt 镜像](#qt-应用)中的 FeatherPad。Geany、FeatherPad 还要检查辅助框和状态栏。每轮试写一行和两行，重复两轮。仅当标题增加前导星号、1 至 4 个辅助框保持空白、写入后的状态仅行数不同才接受。后续按正文行数复核，额外变化会结束会话。证据见 `identity.documentEvidence`。
 
 ```sh
-settings_report() {
+compose_report() {
   node dist/cli.js compose-desktop "$A" --pin "$PIN_A" --with "$B" --with-pin "$PIN_B" \
-    --linux-image "$FORMS" --with-linux-image "$STEP" --discover-state "$@"
+    --linux-image "$IMG" --with-linux-image "$STEP" --discover-result "$@"
 }
-settings_report
+compose_report
 ```
 
-预览只读两个清单。检查 `applications`、`binding`、`inputSchema`、`samples`。两组输入来自设置试验中出现过的值，组合使用仍需单独验证。会传递全部已批准的设置，调用方不能覆盖交接内容。接受试验和跨窗口共享时，将返回的 `approval` 赋给 `PLAN`。
+预览只读两个清单。每项 `choices` 列出一个已验证操作、参数、传值方向、两组试验输入和预期输出摘要。用自备示范时，预览会显示样本输入。选择 `plan.first` 为 `desktop_multiply` 的那一项，将它的 `approval` 赋给 `PLAN`。确认可在两端试写和共享结果后执行。
 
 ```sh
-settings_report --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials \
-  --out .any2mcp/settings-report
+compose_report --approve-plan "$PLAN" --confirm-open --confirm-edit --confirm-share --confirm-trials \
+  --out .any2mcp/product-report
 ```
 
-每组输入在新的临时窗口中试写，再由 MCP 客户端各重放一次。导入 `.any2mcp/settings-report/mcp.json`，让 AI “开启粗体、关闭斜体、把字号调到 34，将设置写到文档里”。对应输入为 `{"bold":true,"italic":false,"font_size":34}`。用 `desktop_read` 核对 `Bold=true`、`Italic=false`、`Font Size=34.0` 三行，通过同一连接的 `live://session/export/txt` 取回文本。换用[互斥选项与增减按钮](#互斥选项与增减按钮)时，传递应用返回的原始多行读数。保留两份服务和镜像。每次调用打开新窗口，不保存到原软件。
+两组输入各在新窗口试用，再由 MCP 客户端各重放一次。导入 `.any2mcp/product-report/mcp.json`，让 AI “算 37 乘 16，把实际结果写进文档”。输入 `{"left":"37","right":"16"}` 应读到 `592`。用 `desktop_read` 复核两端，通过同一连接的 `live://session/export/txt` 取回文本。只开放所选组合及回读。保留两份来源和镜像，每次调用打开新窗口，不保存到原软件。
+
+- **换来源**　`--discover-result` 也可选经验证的文本变换、表单或示范任务。传递的原文限 1 至 512 个 UTF-16 码元。更换任一端时同步更新路径、镜像和指纹，重新预览并使用新目录。
+- **设置报告**　用[独立设置](#独立设置)的 Gucharmap 服务作为 `A`，将函数中的 `"$IMG"` 和 `--discover-result` 换成 `"$FORMS"` 和 `--discover-state`。此模式使用预览顶层的 `approval`，传递全部设置。输入 `{"bold":true,"italic":false,"font_size":34}` 应得到 `Bold=true`、`Italic=false`、`Font Size=34.0` 三行。[互斥选项与增减按钮](#互斥选项与增减按钮)传递应用返回的原始读数。
 
 ### 复验新版编辑器
 

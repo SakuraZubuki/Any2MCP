@@ -38,8 +38,8 @@ DIALOGS=$(docker image inspect --format '{{.Id}}' any2mcp-qt:dialogs)
 EARLY=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:earlier)
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_STEPPER_IMAGE="$STEP" \
   ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" ANY2MCP_ATSPI_DIALOGS_IMAGE="$DIALOGS" ANY2MCP_ATSPI_EARLY_IMAGE="$EARLY" \
-  node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|AT-SPI2 discovers a Gucharmap|AT-SPI2 explicit stepper|FeatherPad|operation group for kcalc|discovers both|Gucharmap review' \
-  test/live-linux-auto.test.mjs test/live-linux-state.test.mjs test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs test/live-linux-review.test.mjs
+  node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|AT-SPI2 discovers a result transfer|AT-SPI2 discovers a Gucharmap|AT-SPI2 explicit stepper|FeatherPad|operation group for kcalc|discovers both|Gucharmap review' \
+  test/live-linux-auto.test.mjs test/live-linux-state.test.mjs test/live-linux-result.test.mjs test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs test/live-linux-review.test.mjs
 ```
 
 | 回归入口 | 重点核对 |
@@ -50,7 +50,8 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY
 | [多目标接入](../test/live-linux-goals.test.mjs) | Gcolor3 先以[字段试写](desktop/desktop-live.md#从字段变化发现工具)发现两组换算，排除透明度。另给 Gcolor3、Pluma 和 Galculator 各两个目标。在同一连接交替调用，核对实测参数、独立回读和导出。预览文件移除后仍可连接。 |
 | [字段变化](../test/live-linux-effects.test.mjs) | Gucharmap、Geany 和 Pluma 跨连接核对操作方向和读数。Geany 的欢迎语可能在首次编辑时变化，测试会等待状态栏稳定，窗口不一致仍会停止。 |
 | [免示范发现](../test/live-linux-operations.test.mjs) | Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE、Geany 与 Mousepad。L3afpad 只生成读取服务。 |
-| [免录制组合](../test/live-linux-state.test.mjs) | Gucharmap 分别向 Mousepad、FeatherPad 和 Geany 写入[设置报告](desktop/desktop-live.md#自动生成跨软件设置报告)。核对辅助框隔离、两组新参数、原始小数显示、导出和重连。 |
+| [免录制组合](../test/live-linux-state.test.mjs) | Gucharmap 分别向 Mousepad、FeatherPad 和 Geany 写入[设置报告](desktop/desktop-live.md#自动把结果写入另一款软件)。核对辅助框隔离、两组新参数、原始小数显示、导出和重连。 |
+| [结果传递](../test/live-linux-result.test.mjs) | Galculator → Geany、Pluma → FeatherPad、Gcolor3 → Mousepad 核对单项审批、两组新输入、回读和 TXT 导出。 |
 | [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
 | [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。设置 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，运行全套 Linux 测试。核对 Mousepad 菜单改名，以及 Pluma 只保留获批的小写转换，在移除原目录后换值调用。 |
 

@@ -37,6 +37,30 @@ function matches(c: DesktopControl, actual: string, requested: string) {
     : actual === requested
 }
 
+export function formContract(
+  keys: string[],
+  fields: DesktopControl[],
+  button: boolean,
+  channel: string,
+  approvedName?: string,
+) {
+  const base = 'desktop_form_' + channel.slice('desktop_set_'.length)
+  const name =
+    approvedName ?? (base.length <= 63 ? base : base.slice(0, 50) + '_' + hash(base).slice(0, 12))
+  return {
+    name,
+    mutates: true,
+    description:
+      'Fill ' +
+      keys.join(', ') +
+      (button ? ' and press the approved button' : '') +
+      '. Read ' +
+      channel +
+      ' as text. Repeats in two new instances to check consistency only.',
+    inputSchema: Object.fromEntries(keys.map((k, i) => [k, effectArgument(fields[i]!)])),
+  }
+}
+
 // The write order and the distinct result field are fixed before any trial.
 // Other fields can legitimately move together, so compare complete views
 // across identical runs rather than requiring unrelated fields to stay still.
@@ -82,10 +106,13 @@ export async function calibrateForm(
     digits: {},
   }
   if (button) plan.steps.push({ kind: 'fixed', tool: actions.at(-1)! })
-  const base = 'desktop_form_' + channel.slice('desktop_set_'.length)
-  const name =
-    approvedName ?? (base.length <= 63 ? base : base.slice(0, 50) + '_' + hash(base).slice(0, 12))
-  const inputSchema = Object.fromEntries(keys.map((k, i) => [k, effectArgument(fields[i]!)]))
+  const { name, inputSchema, description } = formContract(
+    keys,
+    fields,
+    button,
+    channel,
+    approvedName,
+  )
   const schema = z.strictObject(inputSchema)
   function prepare(raw: unknown) {
     const parsed = schema.safeParse(raw)
@@ -183,13 +210,7 @@ export async function calibrateForm(
   let challenge = !!expected
   const task = sessionTask<Trial['input']>({
     label: name,
-    description:
-      'Fill ' +
-      keys.join(', ') +
-      (button ? ' and press the approved button' : '') +
-      '. Read ' +
-      channel +
-      ' as text. Repeats in two new instances to check consistency only.',
+    description,
     proof: form,
     inputSchema,
     prepare,

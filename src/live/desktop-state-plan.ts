@@ -57,7 +57,8 @@ export async function stateExamples(
   const prior = a.pin !== o.pin || a.withPin !== o.withPin
   const engine =
     prior && current
-      ? ((['0.62.0', '0.61.0'] as const).find((v) => earlierPin(current, v) === a.pin) ?? '0.60.0')
+      ? ((['0.63.0', '0.62.0', '0.61.0'] as const).find((v) => earlierPin(current, v) === a.pin) ??
+        '0.60.0')
       : '0.60.0'
   const state: StatePlan = {
     start: stateStamp(a.start),
@@ -133,37 +134,17 @@ function earlierPin(current: Manifest, engine: string) {
   return hash(JSON.stringify({ ...current, source, identity, engine }))
 }
 
-export function verifyStateSources(
-  state: Pick<StatePlan, 'fields' | 'read' | 'prior'> & {
-    discovery?: { projection: 'labels' | 'text' }
-  },
-  first: Manifest,
-  second: Manifest,
-  document: string,
-) {
-  const from = first.source,
-    to = second.source
+export function verifyDocumentSource(second: Manifest, document: string) {
+  const to = second.source
   check(
-    from.type === 'desktop' &&
-      stateSource(from) &&
-      to.type === 'desktop' &&
-      [first, second].every(
-        (m) =>
-          m.source.type === 'desktop' &&
-          m.source.trials &&
-          m.source.approval &&
-          m.source.approval === m.identity.approval &&
-          m.actions.filter((a) => !a.mutates).length === 1 &&
-          m.actions.some((a) => !a.mutates && a.name === 'desktop_read') &&
-          !m.source.menus &&
-          !m.visible &&
-          !m.storeId,
-      ) &&
-      (state.read || state.discovery?.projection === 'labels'
-        ? !!from.settingsApproval
-        : !!(from.choiceApproval || from.stepperApproval)) &&
-      same(state.fields, stateParameters(state.fields.map((f) => f.tool))) &&
-      (state.read || first.actions.length === state.fields.length + 1) &&
+    to.type === 'desktop' &&
+      to.trials &&
+      to.approval &&
+      to.approval === second.identity.approval &&
+      !to.menus &&
+      !second.visible &&
+      !second.storeId &&
+      second.actions.some((a) => !a.mutates && a.name === 'desktop_read') &&
       !to.choiceApproval &&
       !to.settingsApproval &&
       !to.stepperApproval &&
@@ -174,7 +155,6 @@ export function verifyStateSources(
       !to.formResult &&
       !to.operationApproval &&
       !to.discoverEffects &&
-      !(to.guardDocument && state.prior) &&
       same(to.selected, [document]) &&
       second.actions.length === 2 &&
       second.actions.some((a) => a.mutates && a.name === document),
@@ -210,6 +190,39 @@ export function verifyStateSources(
       same(trials[0].revealed, []),
     'COMPOSE_SOURCE',
   )
+}
+
+export function verifyStateSources(
+  state: Pick<StatePlan, 'fields' | 'read' | 'prior'> & {
+    discovery?: { projection: 'labels' | 'text' }
+  },
+  first: Manifest,
+  second: Manifest,
+  document: string,
+) {
+  const from = first.source,
+    to = second.source
+  check(
+    from.type === 'desktop' &&
+      stateSource(from) &&
+      to.type === 'desktop' &&
+      from.trials &&
+      from.approval &&
+      from.approval === first.identity.approval &&
+      first.actions.filter((a) => !a.mutates).length === 1 &&
+      first.actions.some((a) => !a.mutates && a.name === 'desktop_read') &&
+      !from.menus &&
+      !first.visible &&
+      !first.storeId &&
+      (state.read || state.discovery?.projection === 'labels'
+        ? !!from.settingsApproval
+        : !!(from.choiceApproval || from.stepperApproval)) &&
+      same(state.fields, stateParameters(state.fields.map((f) => f.tool))) &&
+      (state.read || first.actions.length === state.fields.length + 1) &&
+      !(to.guardDocument && state.prior && state.prior.engine !== '0.63.0'),
+    'COMPOSE_SOURCE',
+  )
+  verifyDocumentSource(second, document)
   if (state.prior) {
     const { engine, pin, withPin } = state.prior
     check(

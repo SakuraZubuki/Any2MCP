@@ -320,7 +320,12 @@ export async function composeDesktop(directory: string, o: ComposeOptions) {
   const prepared = await prepareComposition(directory, o)
   const { preview } = prepared
   if (!apply) return preview
-  if (o.approvePlan !== preview.approval) throw Error('DESKTOP_COMPOSE_APPROVAL')
+  if (
+    'choices' in preview
+      ? !preview.choices.some((c) => c.approval === o.approvePlan)
+      : o.approvePlan !== preview.approval
+  )
+    throw Error('DESKTOP_COMPOSE_APPROVAL')
   const dest = await destination(o.out!)
   const { source, verify } = 'learn' in prepared ? await prepared.learn() : prepared
   const app = await openChain(source)

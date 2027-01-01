@@ -15,6 +15,27 @@ import {
 const stamp = (v: DesktopView) => hash(JSON.stringify(v))
 export const textInput = z.strictObject({ value: taskString })
 
+const name = (route: Route) => 'desktop_' + route.operation
+export const textReader = () => ({
+  name: 'desktop_read',
+  description: 'Read the current document and last verified UTF-8 export in this session.',
+  inputSchema: {},
+  mutates: false,
+})
+export const textContract = (route: Route) => ({
+  name: name(route),
+  description:
+    'Replace the temporary document with the exact supplied value and use the editor to ' +
+    (route.operation === 'toggle_case'
+      ? 'convert all-lowercase text to uppercase, or mixed and uppercase text to lowercase'
+      : route.operation === 'invert_case'
+        ? 'invert the case of each letter'
+        : route.operation.replaceAll('_', ' ')) +
+    '. Returns the observed text. The last checked result is at live://session/export/txt.',
+  inputSchema: textInput.shape,
+  mutates: true,
+})
+
 type Binding = Omit<TaskBinding, 'readings'> & {
   discover?: boolean
   retained?: boolean
@@ -101,7 +122,6 @@ export async function learnDesktopText(
     expected,
     b.retained ? 'retained' : 'search',
   )
-  const name = (route: Route) => 'desktop_' + route.operation
   let last: string | undefined
   let busy = false,
     closed = false
@@ -177,27 +197,14 @@ export async function learnDesktopText(
     ],
     tools: [
       {
-        name: 'desktop_read',
-        description: 'Read the current document and last verified UTF-8 export in this session.',
-        inputSchema: {},
-        mutates: false,
+        ...textReader(),
         run: async (args) => {
           check(Object.keys(args).length === 0, 'INPUT')
           return run()
         },
       },
       ...routes.map((route): LiveTool => ({
-        name: name(route),
-        description:
-          'Replace the temporary document with the exact supplied value and use the editor to ' +
-          (route.operation === 'toggle_case'
-            ? 'convert all-lowercase text to uppercase, or mixed and uppercase text to lowercase'
-            : route.operation === 'invert_case'
-              ? 'invert the case of each letter'
-              : route.operation.replaceAll('_', ' ')) +
-          '. Returns the observed text. The last checked result is at live://session/export/txt.',
-        inputSchema: textInput.shape,
-        mutates: true,
+        ...textContract(route),
         run: async (args) => {
           const parsed = textInput.safeParse(args)
           check(parsed.success, 'INPUT')

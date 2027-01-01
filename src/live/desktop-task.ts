@@ -5,6 +5,7 @@ import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } fr
 import { expandTrace, inferTrace, type Plan, type Trace } from './desktop-trace.js'
 import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
 import { findTask } from './desktop-task-search.js'
+import type { Candidate } from './desktop.js'
 import type { Operation } from './desktop-operations.js'
 import type { LiveApp } from './types.js'
 
@@ -32,16 +33,20 @@ const trial = z.strictObject({
 type Trial = z.infer<typeof trial>
 const stamp = (view: DesktopView) => hash(JSON.stringify(view))
 const decimal = /^-?(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?$/
-const title = (c: DesktopControl) => [...(c.groups ?? []), c.label].join(' › ')
-
-function approved(b: TaskBinding) {
-  return b.actions.map((name, i) => {
+function taskControl(name: string, spec: Candidate['control']) {
+  const { kind, label, groups } = spec
+  return { name, kind, label, title: [...(groups ?? []), label].join(' › '), spec }
+}
+type Controls = ReturnType<typeof taskControl>[]
+type Context = { b?: TaskBinding; controls: Controls; initial: string; finish?: string }
+function sessionContext(b: TaskBinding): Context {
+  const controls = b.actions.map((name, i) => {
     const c = b.locate(b.start, i)
     check(c, 'TASK_SCOPE')
-    return { name, kind: c.kind, label: c.label, title: title(c), spec: c }
+    return taskControl(name, c)
   })
+  return { b, controls, initial: stamp(b.start), finish: b.finish }
 }
-type Controls = ReturnType<typeof approved>
 function tracePlan(controls: Controls, lesson: DesktopLesson) {
   const training: Trace[] = lesson.training.map((row) => ({
     ...row,
@@ -144,21 +149,20 @@ type Prepared = ReturnType<ReturnType<typeof compile>['prepare']>
 
 type Probe = { states: string[]; readings: Record<string, string>; disabled?: true }
 async function calibrate(
-  b: TaskBinding,
+  { b, controls, initial, finish }: Context,
   lesson: DesktopTask,
   expected?: Record<string, unknown>,
   operation?: Operation,
   probes?: Map<string, Probe>,
 ) {
-  const controls = approved(b)
   const relation = validateTaskExamples(lesson)
-  const initial = stamp(b.start)
   const name = (operation ? 'desktop_' : 'desktop_task_') + lesson.name
   // The window used for catalog inspection can sit idle while a client
   // chooses a tool. Its first edit may behave differently even if it still
   // looks identical. Run every client task from a newly started process.
   let fresh = !expected
   async function replay(prepared: Prepared, exploring = false) {
+    check(b, 'TASK_PROOF')
     let view = fresh ? await b.read() : await b.next()
     fresh = false
     check(stamp(view) === initial, 'TASK_RESET')
@@ -233,7 +237,7 @@ async function calibrate(
           }
         },
         expected,
-        b.finish,
+        finish,
       )
   const plan = trace?.plan ?? found!.winner.plan
   const { inputSchema, prepare } = compile(controls, plan, relation, operation?.argumentPattern)
@@ -302,7 +306,7 @@ async function calibrate(
   }
   if (expected) check(same(expected.task, identity.task), 'TASK_PROOF')
   else {
-    check(stamp(await b.next()) === initial, 'TASK_RESET')
+    check(b && stamp(await b.next()) === initial, 'TASK_RESET')
     fresh = !operation
   }
   let challenge = !!expected && !relation
@@ -357,12 +361,45 @@ async function calibrate(
 }
 type Calibrated = Awaited<ReturnType<typeof calibrate>>
 
+export function taskReader() {
+  return {
+    name: 'desktop_read',
+    description: 'Read the last checked visible result in the current application session.',
+    mutates: false,
+    inputSchema: {},
+  }
+}
+
+function taskContract(task: Pick<SessionTask, 'proof' | 'description' | 'inputSchema'>) {
+  return {
+    name: task.proof.name,
+    description: task.description,
+    mutates: true,
+    inputSchema: task.inputSchema,
+  }
+}
+
+// Offline calibration receives only the reviewed controls and the sealed initial
+// digest. No application binding or executable callback leaves this function.
+export async function verifyTaskContract(
+  chosen: Candidate[],
+  initial: string,
+  finish: string | undefined,
+  lesson: DesktopTask,
+  proof: unknown,
+  operation?: Operation,
+) {
+  const controls = chosen.map(({ name, control }) => taskControl(name, control))
+  const task = await calibrate({ controls, initial, finish }, lesson, { task: proof }, operation)
+  return { contract: taskContract(task), proof: task.proof }
+}
+
 export async function learnDesktopTask(
   b: TaskBinding,
   lesson: DesktopTask,
   expected?: Record<string, unknown>,
 ) {
-  const task = await calibrate(b, lesson, expected)
+  const task = await calibrate(sessionContext(b), lesson, expected)
   return taskSession(b, [sessionTask(task)], { task: task.proof }, !!expected)
 }
 
@@ -379,7 +416,7 @@ export async function calibrateOperations(
   const probes = !expected && operations.length > 1 ? new Map<string, Probe>() : undefined
   for (const [i, op] of operations.entries()) {
     const prior = Array.isArray(previous) ? { task: previous[i] } : undefined
-    tasks.push(await calibrate(b, op.lesson, prior, op, probes))
+    tasks.push(await calibrate(sessionContext(b), op.lesson, prior, op, probes))
   }
   probes?.clear()
   return { tasks: tasks.map(sessionTask), identity: { operations: tasks.map((t) => t.proof) } }
@@ -494,20 +531,14 @@ export function taskSession(
     ],
     tools: [
       {
-        name: 'desktop_read',
-        description: 'Read the last checked visible result in the current application session.',
-        mutates: false,
-        inputSchema: {},
+        ...taskReader(),
         run: async (args) => {
           check(!Object.keys(args).length, 'INPUT')
           return run()
         },
       },
       ...tasks.map((task) => ({
-        name: task.proof.name,
-        description: task.description,
-        mutates: true,
-        inputSchema: task.inputSchema,
+        ...taskContract(task),
         ...(task.direction && { direction: task.direction }),
         run: async (args: Record<string, unknown>) =>
           run({ channel: task.proof.channel, execute: task.prepare(args) }),

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import test from 'node:test'
-import { desktopApproval, desktopInputSchema, inspect, locate } from '../dist/live/desktop.js'
+import { documentService } from './fixtures/desktop-document.mjs'
+import { desktopApproval, inspect, locate } from '../dist/live/desktop.js'
 import { choiceActions, learnChoice, proposeChoice } from '../dist/live/desktop-choice.js'
 import { learnSettings, proposeSettings } from '../dist/live/desktop-settings.js'
 import { learnStepper, proposeStepper } from '../dist/live/desktop-stepper.js'
@@ -246,62 +247,9 @@ test('state probes reject missing, unrelated, ambiguous or unapproved controls b
   )
 })
 
-// A second pinned application with one blank, independently exercised document.
-function editor() {
-  const control = {
-    kind: 'multiline',
-    label: 'Document',
-    path: [1],
-    identifier: '',
-    role: 'TEXT',
-    disabled: false,
-    value: '',
-  }
-  const name = 'desktop_set_document'
-  const source = {
-    type: 'desktop',
-    file: resolve('Editor.app'),
-    digest: hash('editor'),
-    controls: [],
-    selected: [name],
-    trials: true,
-  }
-  const identity = {
-    bundle: 'mock.editor',
-    bridgeDigest: hash('bridge'),
-    initial: hash('blank'),
-    candidates: inspect({ title: 'Draft', controls: [control], lines: [] }),
-  }
-  const approval = desktopApproval(source, identity)
-  const trials = [
-    {
-      name,
-      sample: 'A2m Sample',
-      before: identity.initial,
-      after: hash('written'),
-      changed: true,
-      revealed: [],
-    },
-  ]
-  return manifest.parse({
-    version: 1,
-    engine: VERSION,
-    visible: false,
-    edit: true,
-    source: { ...source, approval },
-    identity: { ...identity, approval, trials },
-    actions: describe({
-      tools: [
-        { name: 'desktop_read', description: 'Read', mutates: false, inputSchema: {} },
-        { name, description: 'Write', mutates: true, inputSchema: desktopInputSchema(control) },
-      ],
-    }),
-  })
-}
-
 test('automatic composition binds the ordered fields, both locations and the checked document without opening either program', async () => {
   const { first } = await fixture({ fields: [toggle, setting, checkbox] })
-  const second = editor()
+  const second = documentService()
   const refs = {
     first: { directory: resolve('source'), pin: seal(first) },
     second: { directory: resolve('sink'), pin: seal(second) },

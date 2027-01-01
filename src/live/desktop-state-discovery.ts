@@ -31,7 +31,7 @@ type Projection = NonNullable<StatePlan['discovery']>['projection']
 
 // No recordings, process launches or guessed tool names. Only accept a
 // previously exercised document. Any auxiliary fields need a pinned proof.
-function approvedDocument(m: Manifest) {
+export function approvedDocument(m: Manifest) {
   const { source, identity, actions } = m
   const parsed = z
     .object({
@@ -176,7 +176,7 @@ export function verifyDiscovery(s: ChainSource, first: Manifest, second: Manifes
   }
 }
 
-async function read(app: LiveApp) {
+export async function readDesktop(app: LiveApp) {
   const reader = app.tools.find((t) => t.name === 'desktop_read' && !t.mutates)
   check(reader, 'COMPOSE_SOURCE')
   return reader.run({})
@@ -193,8 +193,8 @@ export async function trySettings(
   async function trial(index: number, expected?: StatePlan) {
     const apps = await open()
     try {
-      const start = stateView.parse(await read(apps.first))
-      const blank = documentView.parse(await read(apps.second))
+      const start = stateView.parse(await readDesktop(apps.first))
+      const blank = documentView.parse(await readDesktop(apps.second))
       if (preview.binding.labels)
         check(
           same(

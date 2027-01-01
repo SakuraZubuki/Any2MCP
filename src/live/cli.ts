@@ -478,6 +478,10 @@ export function liveCommands(program: Command) {
       '--discover-state',
       'derive two trials from verified setters and a blank document instead of recordings',
     )
+    .option(
+      '--discover-result',
+      'list verified task or editor results that can be written to a blank document. Approve one exact route',
+    )
     .option('--demo <folder>', 'live-agent state-to-document, --pipe-result or --pipe-text output')
     .option(
       '--check <folder>',

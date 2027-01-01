@@ -329,7 +329,7 @@ export const statePlan = z
     blank: digest,
     prior: z
       .strictObject({
-        engine: z.enum(['0.60.0', '0.61.0', '0.62.0']),
+        engine: z.enum(['0.60.0', '0.61.0', '0.62.0', '0.63.0']),
         pin: digest,
         withPin: digest,
       })
@@ -361,6 +361,7 @@ export const chainSource = z.strictObject({
       name: identifier,
       mode: z.enum(['text', 'task', 'state']),
       state: statePlan.optional(),
+      document: z.strictObject({ blank: digest, approval: digest }).optional(),
       first: identifier,
       second: identifier,
       target: z
@@ -370,14 +371,16 @@ export const chainSource = z.strictObject({
         })
         .optional(),
     })
-    .refine((p) =>
-      p.mode === 'state'
+    .refine((p) => {
+      if (p.document)
+        return p.mode !== 'state' && !p.state && !p.target && /^desktop_set_/.test(p.second)
+      return p.mode === 'state'
         ? !!p.state &&
-          p.first === p.state.fields[0]?.tool &&
-          !p.target &&
-          /^desktop_set_/.test(p.second)
-        : p.state === undefined,
-    ),
+            p.first === p.state.fields[0]?.tool &&
+            !p.target &&
+            /^desktop_set_/.test(p.second)
+        : p.state === undefined
+    }),
   demo: witness,
   check: witness,
 })
