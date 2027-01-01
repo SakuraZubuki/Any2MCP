@@ -1,13 +1,14 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { VERSION } from '../version.js'
-import { ensureDesktop as check } from './desktop-host.js'
+import { control, ensureDesktop as check } from './desktop-host.js'
 import { effectName } from './desktop-effects.js'
 import { keypadPlans } from './desktop-operations.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
 import type { GoalChoice } from './desktop-goals.js'
 import type { Candidate } from './desktop.js'
 import {
+  desktopSelection,
   hash,
   jsonFile,
   windowSuggestions,
@@ -82,8 +83,13 @@ export function inventory(candidates: Candidate[], eligible: Candidate[]): Inven
 
 // Use the same canonical payload for display, approval, and startup. Bind
 // human-visible labels as well as the window, target image and ordered tools.
-function digest(window: string, candidates: unknown, { menus, plans }: WindowSuggestions) {
-  return hash(JSON.stringify([VERSION, window, candidates, menus, plans]))
+function digest(
+  window: string,
+  candidates: Candidate[],
+  { menus, plans }: WindowSuggestions,
+  engine = VERSION,
+) {
+  return hash(JSON.stringify([engine, window, candidates, menus, plans]))
 }
 
 export function suggestionFor(
@@ -114,6 +120,22 @@ export function suggestionFor(
   return { ...parsed.data, approval: digest(approval, candidates, parsed.data) }
 }
 
+// Validate the data without changing the order of properties covered by the digest.
+export const windowCandidate = z.strictObject({
+  name: z.string(),
+  title: z.string(),
+  control: z.strictObject(control.shape).omit({ disabled: true, selected: true, value: true }),
+})
+function unique(candidates: Candidate[]) {
+  return (
+    desktopSelection.safeParse(candidates.map((c) => c.name)).success &&
+    candidates.every(
+      ({ title, control: c }) => title === [...(c.groups ?? []), c.label].join(' › '),
+    ) &&
+    new Set(candidates.map((c) => c.title.normalize('NFC'))).size === candidates.length
+  )
+}
+
 const preview = z.object({
   version: z.literal(1),
   application: z.literal('desktop'),
@@ -121,7 +143,7 @@ const preview = z.object({
   actions: z.tuple([z.literal('desktop_read')]),
   identity: z.object({
     approval: z.string().regex(/^[a-f0-9]{64}$/),
-    candidates: z.array(z.json()).max(64),
+    candidates: z.array(z.custom<Candidate>((c) => windowCandidate.safeParse(c).success)).max(64),
     trials: z.tuple([]),
   }),
   suggestions: windowSuggestions,
@@ -133,9 +155,15 @@ export async function approvedSuggestions(path: string, approval: string) {
   const parsed = preview.safeParse(await jsonFile(path))
   check(parsed.success, 'SUGGEST_APPROVAL')
   const { suggestions, identity } = parsed.data
+  const { candidates } = identity
   check(
     approval === suggestions.approval &&
-      approval === digest(identity.approval, identity.candidates, suggestions),
+      approval === digest(identity.approval, candidates, suggestions) &&
+      unique(candidates) &&
+      same(
+        canonical(suggestions.plans, inventory(candidates, candidates))?.menus,
+        suggestions.menus,
+      ),
     'SUGGEST_APPROVAL',
   )
   return {
@@ -147,20 +175,115 @@ export async function approvedSuggestions(path: string, approval: string) {
   }
 }
 
+function matches(
+  source: DesktopSource,
+  candidates: Candidate[],
+  inventory: Inventory,
+  engine: string,
+) {
+  const s = source.suggestions
+  if (
+    !source.approval ||
+    !windowSuggestions.shape.approval.safeParse(source.approval).success ||
+    (source.retainedFrom !== undefined &&
+      !windowSuggestions.shape.approval.safeParse(source.retainedFrom).success) ||
+    !s ||
+    !windowSuggestions.safeParse(s).success
+  )
+    return false
+  const scope = canonical(s.plans, inventory)
+  // A partial retest may stop using some headings. Keep the exact read
+  // scope in the approval, but never authorize writes outside the plans.
+  return (
+    scope &&
+    s.approval === digest(source.approval, candidates, s, engine) &&
+    same(scope.selected, source.selected) &&
+    same(source.menus, s.menus.length ? s.menus : undefined) &&
+    (source.retainedFrom
+      ? scope.menus.every((m) => s.menus.includes(m))
+      : same(scope.menus, s.menus))
+  )
+}
+
 export function verifySuggestions(
   source: DesktopSource,
   candidates: Candidate[],
   inventory: Inventory,
 ) {
-  const s = source.suggestions!
-  const scope = canonical(s.plans, inventory)
+  check(matches(source, candidates, inventory, VERSION), 'SUGGEST_APPROVAL')
+}
+
+export function verifyPriorSuggestions(
+  source: DesktopSource,
+  candidates: Candidate[],
+  engine: string,
+): void {
   check(
-    source.approval &&
-      s.approval === digest(source.approval, candidates, s) &&
-      scope &&
-      same(scope.selected, source.selected) &&
-      same(scope.menus, s.menus) &&
-      same(source.menus, s.menus.length ? s.menus : undefined),
-    'SUGGEST_APPROVAL',
+    typeof engine === 'string' &&
+      engine.length > 0 &&
+      unique(candidates) &&
+      matches(source, candidates, inventory(candidates, candidates), engine),
+    'REVIEW_PROOF',
   )
+}
+
+export function retestSuggestions(
+  approval: string,
+  candidates: Candidate[],
+  menus: string[],
+  plans: WindowPlan[],
+): WindowSuggestions {
+  const parsed = windowSuggestions.safeParse({ approval, menus, plans })
+  check(parsed.success && unique(candidates), 'REVIEW_PROOF')
+  const scope = canonical(parsed.data.plans, inventory(candidates, candidates))
+  check(scope && scope.menus.every((m) => menus.includes(m)), 'REVIEW_PROOF')
+  return { ...parsed.data, approval: digest(approval, candidates, parsed.data) }
+}
+
+// Match both the machine name and the unique human-visible title. A match
+// on just one of them must never grant the new control the old operation.
+export function mapWindowPlan(plan: WindowPlan, previous: Candidate[], current: Candidate[]) {
+  const titles: string[] = []
+  let resultTitle: string | undefined
+  let status: 'available' | 'removed' | 'changed' = 'available'
+  let moved = false
+  check(unique(previous), 'REVIEW_PROOF')
+  for (const name of [...plan.tools, ...(plan.result ? [plan.result] : [])]) {
+    const old = previous.find((c) => c.name === name)
+    check(old, 'REVIEW_PROOF')
+    if (name === plan.result) resultTitle = old.title
+    else titles.push(old.title)
+    const matches = current.filter(
+      (c) => c.name === name || c.title.normalize('NFC') === old.title.normalize('NFC'),
+    )
+    const item = matches[0]
+    if (!item) {
+      status = 'removed'
+      continue
+    }
+    const { path, ...before } = old.control
+    const { path: now, ...after } = item.control
+    if (
+      matches.length !== 1 ||
+      item.name !== name ||
+      item.title !== old.title ||
+      !same(before, after)
+    ) {
+      if (status !== 'removed') status = 'changed'
+    } else if (!same(path, now)) moved = true
+  }
+  // A new button with another caption for the same operator can make
+  // the keypad ambiguous even when each previously used key still exists.
+  if (
+    status === 'available' &&
+    plan.kind === 'keypad' &&
+    !canonical([plan], inventory(current, current))
+  )
+    status = 'changed'
+  return {
+    status,
+    relocated: status === 'available' && moved,
+    titles,
+    ...(resultTitle && { resultTitle }),
+  }
 }

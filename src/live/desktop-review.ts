@@ -1,9 +1,17 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
-import { desktopApproval, openDesktop } from './desktop.js'
+import { VERSION } from '../version.js'
+import { desktopApproval, openDesktop, type Candidate } from './desktop.js'
+import { batchEvidence } from './desktop-batch-proof.js'
+import {
+  mapWindowPlan,
+  retestSuggestions,
+  verifyPriorSuggestions,
+  windowCandidate,
+} from './desktop-suggestions.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { findTextRoutes } from './desktop-text-search.js'
-import { desktopSource, hash, type DesktopSource } from './local.js'
+import { desktopSource, hash, type DesktopSource, type WindowPlan } from './local.js'
 import type { LiveApp } from './types.js'
 
 type Action = {
@@ -18,31 +26,51 @@ type Snapshot = {
   identity: Record<string, unknown>
   actions: Action[]
 }
-const candidates = z
-  .array(
-    z.object({
-      name: z.string(),
-      title: z.string(),
-      control: z.object({
-        label: z.string(),
-        kind: z.string(),
-        identifier: z.string(),
-        role: z.string(),
-        groups: z.array(z.string()).optional(),
-        path: z.array(z.number().int()),
-      }),
-    }),
+const candidates = z.array(windowCandidate).max(64)
+type Task = { plan: WindowPlan; evidence: ReturnType<typeof batchEvidence> }
+type Path = { action: Action; controls: Candidate[]; task?: Task }
+type Mapped = {
+  action: Action
+  tools: string[]
+  titles: string[]
+  task?: Task
+  resultTitle?: string
+}
+type Change = { name: string; reason: string }
+
+function priorTasks({ source, engine, identity: id, actions }: Snapshot): Path[] {
+  const { plans } = source.suggestions!
+  const batch = id.batch
+  check(
+    (engine === '0.52.0' || engine === VERSION) &&
+      candidates.safeParse(id.candidates).success &&
+      same(source.suggestions, id.suggestions) &&
+      Array.isArray(batch) &&
+      batch.length === plans.length &&
+      typeof id.initial === 'string' &&
+      /^[a-f0-9]{64}$/.test(id.initial) &&
+      actions.length === plans.length + 1 &&
+      actions[0]?.name === 'desktop_read' &&
+      !actions[0].mutates,
+    'REVIEW_PROOF',
   )
-  .max(64)
-type Candidate = z.infer<typeof candidates>[number]
-type Path = { action: Action; controls: Candidate[] }
+  // Preserve the original property order for the approval over the exact preview.
+  const controls = id.candidates as Candidate[]
+  verifyPriorSuggestions(source, controls, engine)
+  const initial = id.initial
+  return plans.map((plan, i) => {
+    const action = actions[i + 1]
+    check(action?.mutates && action.name === plan.name, 'REVIEW_PROOF')
+    return { action, controls, task: { plan, evidence: batchEvidence(plan, batch[i], initial) } }
+  })
+}
 
 // Recover paths from the pinned samples, never from an external mcp.json,
 // an unverified tool list, or the menu items that once failed discovery.
 export async function priorPaths({ source: s, engine, identity: id, actions }: Snapshot) {
   const names = s.selected
   check(
-    (s.discoverText || s.learnText) &&
+    (s.discoverText || s.learnText || s.suggestions) &&
       names &&
       s.approval &&
       s.approval === id.approval &&
@@ -52,6 +80,7 @@ export async function priorPaths({ source: s, engine, identity: id, actions }: S
       id.bundle,
     'REVIEW_PROOF',
   )
+  if (s.suggestions) return priorTasks({ source: s, engine, identity: id, actions })
   check(engine !== '0.39.0' || s.learnText, 'REVIEW_PROOF')
   const inventory = candidates.parse(id.candidates)
   const chosen = names.map((name) => {
@@ -121,7 +150,8 @@ export function mapPaths(
     previous: string
     candidates: { name: string; title: string }[]
   }[] = []
-  const plans: { action: Action; tools: string[]; titles: string[] }[] = []
+  const plans: Mapped[] = []
+  const changed: Change[] = []
   const requested = new Map<string, string>()
   for (const pair of rebind) {
     const [name, menu, ...extra] = pair.split('=')
@@ -135,8 +165,25 @@ export function mapPaths(
     )
     requested.set(name, menu)
   }
-  for (const { action, controls } of paths) {
+  for (const { action, controls, task } of paths) {
     const { name } = action
+    if (task) {
+      check(!rebind.length, 'REVIEW_BINDING')
+      const mapped = mapWindowPlan(task.plan, controls, current)
+      if (mapped.status === 'removed') removed.push(name)
+      else if (mapped.status === 'changed') changed.push({ name, reason: 'control' })
+      else {
+        if (mapped.relocated) relocated.push(name)
+        plans.push({
+          action,
+          tools: task.plan.tools,
+          titles: mapped.titles,
+          resultTitle: mapped.resultTitle,
+          task,
+        })
+      }
+      continue
+    }
     const last = controls.at(-1)!
     const matched = controls.map((c) => exact(c, current))
     // Only a renamed final menu item in the same branch can be substituted.
@@ -179,10 +226,10 @@ export function mapPaths(
     }
   }
   check(requested.size === 0, 'REVIEW_BINDING')
-  return { removed, relocated, plans, rebound, alternatives }
+  return { removed, relocated, plans, rebound, alternatives, changed }
 }
 
-export async function retestEditors(
+export async function retestDesktop(
   before: Snapshot,
   paths: Path[],
   source: DesktopSource,
@@ -196,7 +243,7 @@ export async function retestEditors(
   const view = preview.identity
   await preview.close()
   check(view.bundle === before.identity.bundle && typeof view.approval === 'string', 'REVIEW_APP')
-  const { removed, relocated, plans, rebound, alternatives } = mapPaths(
+  const { removed, relocated, plans, rebound, alternatives, changed } = mapPaths(
     paths,
     view,
     options.rebind,
@@ -208,7 +255,9 @@ export async function retestEditors(
       JSON.stringify([
         options.pin,
         view.approval,
-        plans.filter((p) => scope.includes(p.action.name)).map((p) => p.tools),
+        plans
+          .filter((p) => scope.includes(p.action.name))
+          .map((p) => (p.task ? [VERSION, p.task.plan] : p.tools)),
       ]),
     )
   const selected = options.only ?? available
@@ -218,8 +267,7 @@ export async function retestEditors(
     'REVIEW_SCOPE',
   )
   const skipped = available.filter((n) => !selected.includes(n))
-  const changed: { name: string; reason: string }[] = [],
-    unchanged: string[] = []
+  const unchanged: string[] = []
   const report = {
     phase: options.approveVisible === undefined ? 'preview' : 'retested',
     previousPin: options.pin,
@@ -236,7 +284,13 @@ export async function retestEditors(
     skipped,
     changed,
     unchanged,
-    plans: plans.map(({ action, tools, titles }) => ({ name: action.name, tools, titles })),
+    plans: plans.map(({ action, tools, titles, task, resultTitle }) => ({
+      name: action.name,
+      tools,
+      titles,
+      ...(task && { kind: task.plan.kind }),
+      ...(task?.plan.result && { result: task.plan.result, resultTitle }),
+    })),
   }
   if (options.approveVisible === undefined) return { report }
   // A full preview may be narrowed for execution. A restricted preview must
@@ -245,30 +299,51 @@ export async function retestEditors(
     approval === options.approveVisible || digest(available) === options.approveVisible,
     'APPROVAL',
   )
+  const approvalId = view.approval
+  function batchSource(retained: WindowPlan[]) {
+    return desktopSource.parse({
+      ...source,
+      approval: approvalId,
+      trials: true,
+      retainedFrom: options.pin,
+      selected: [...new Set(retained.flatMap((p) => p.tools))],
+      suggestions: retestSuggestions(
+        approvalId,
+        view.candidates as Candidate[],
+        source.menus ?? [],
+        retained,
+      ),
+    })
+  }
+  const retained: WindowPlan[] = []
+  const batch: unknown[] = []
   const attempts = [],
     textOperations = []
   const actions: Action[] = []
-  for (const { action, tools } of plans) {
+  for (const { action, tools, task } of plans) {
     const { name } = action
     if (!selected.includes(name)) continue
     // Recheck the exact ordered path in new instances. Never run a full
     // discovery pass here, even when the previous service used discovery.
-    const scoped = desktopSource.parse({
-      ...source,
-      approval: view.approval,
-      selected: tools,
-      trials: true,
-      learnText: true,
-    })
+    const scoped = task
+      ? batchSource([task.plan])
+      : desktopSource.parse({
+          ...source,
+          approval: view.approval,
+          selected: tools,
+          trials: true,
+          learnText: true,
+        })
     let app: LiveApp
     try {
       app = await open(scoped)
     } catch (e) {
-      if (
-        !(e instanceof Error) ||
-        !/^DESKTOP_TEXT_(UNVERIFIED|SELECTION|CHANGED|INPUT)$/.test(e.message)
-      )
-        throw e
+      // A failed calibration can remove one operation. An app, window,
+      // approval or reset failure invalidates the entire review.
+      const mismatch = task
+        ? /^DESKTOP_(BATCH_UNVERIFIED|FORM_UNVERIFIED|EFFECT_(UNVERIFIED|AMBIGUOUS|SELECTION)|TASK_(VALUE|NO_MATCH|AMBIGUOUS|RESULT|OUTPUT|ECHO|REPEAT|RELATION))$/
+        : /^DESKTOP_TEXT_(UNVERIFIED|SELECTION|CHANGED|INPUT)$/
+      if (!(e instanceof Error) || !mismatch.test(e.message)) throw e
       changed.push({ name, reason: e.message })
       continue
     }
@@ -279,16 +354,54 @@ export async function retestEditors(
         changed.push({ name, reason: current ? 'contract' : 'effect' })
         continue
       }
-      if (!actions.length) actions.push(described.find((a) => a.name === 'desktop_read')!)
+      const reader = described.find((a) => a.name === 'desktop_read' && !a.mutates)
+      check(reader, 'REVIEW_PROOF')
+      if (task) {
+        const proof = app.identity.batch
+        check(
+          described.length === 2 &&
+            same(reader, before.actions[0]) &&
+            app.identity.approval === approvalId &&
+            app.identity.initial === view.initial &&
+            typeof view.initial === 'string' &&
+            Array.isArray(proof) &&
+            proof.length === 1,
+          'REVIEW_PROOF',
+        )
+        if (!same(task.evidence, batchEvidence(task.plan, proof[0], view.initial))) {
+          changed.push({ name, reason: 'effect' })
+          continue
+        }
+        retained.push(task.plan)
+        batch.push(proof[0])
+      } else {
+        attempts.push({
+          tools,
+          outcome: name.slice('desktop_'.length),
+          trials: app.identity.trials,
+        })
+        textOperations.push(app.identity.textOperation)
+      }
+      if (!actions.length) actions.push(reader)
       actions.push(current)
       unchanged.push(name)
-      attempts.push({ tools, outcome: name.slice('desktop_'.length), trials: app.identity.trials })
-      textOperations.push(app.identity.textOperation)
     } finally {
       await app.close()
     }
   }
   if (!unchanged.length) return { report }
+  const { trials: _, ...window } = view
+  if (retained.length) {
+    const kept = batchSource(retained)
+    return {
+      report,
+      kept: {
+        source: kept,
+        actions,
+        identity: { ...window, suggestions: kept.suggestions, batch },
+      },
+    }
+  }
   const kept = desktopSource.parse({
     ...source,
     approval: view.approval,
@@ -297,7 +410,6 @@ export async function retestEditors(
     discoverText: true,
     retainedFrom: options.pin,
   })
-  const { trials: _, ...window } = view
   return {
     report,
     kept: {

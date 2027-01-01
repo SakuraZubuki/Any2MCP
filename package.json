@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",

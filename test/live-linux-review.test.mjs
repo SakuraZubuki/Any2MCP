@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { simulateDesktopGoals } from './live-model-peer.mjs'
 import test from 'node:test'
 import { call } from '../dist/client.js'
 import { createLive, reviewDesktop, withLive } from '../dist/live/index.js'
@@ -151,7 +153,159 @@ test(
   },
 )
 
+// Only the planner is simulated. Resolve the actual menu and command labels
+// presented by the old image, and disconnect before any calibration or review.
+async function plumaPreview(t, target, out) {
+  const suggest = ['把整篇文档的英文字母转为大写', '把整篇文档的英文字母转为小写']
+  const titles = ['All Upper Case', 'All Lower Case'].map((s) => 'Edit › Change Case › ' + s)
+  const expected = titles.map((title) => ['Document', 'Edit › Select All', title])
+  const model = await simulateDesktopGoals(t, { goals: suggest, expected, kind: 'effect' })
+  try {
+    const view = await createLive('desktop', target, {
+      linuxImage,
+      out,
+      confirmOpen: true,
+      suggest,
+      endpoint: model.endpoint,
+      model: 'local-operator',
+    })
+    assert.equal(view.edit, false)
+    assert.deepEqual(view.actions, ['desktop_read'])
+    const { plans } = view.suggestions
+    const label = (tool) => view.identity.candidates.find((c) => c.name === tool)?.title
+    assert.deepEqual(
+      plans.map((p) => p.tools.map(label)),
+      expected,
+    )
+    return view.suggestions
+  } finally {
+    model.close()
+  }
+}
+
 const upgradeImage = process.env.ANY2MCP_ATSPI_UPGRADE_IMAGE
+test(
+  'Pluma upgrade narrows two suggested case operations and verifies independent readback',
+  { skip: linux.skip || !linuxImage || !upgradeImage, timeout: 480000 },
+  async (t) => {
+    for (const id of [linuxImage, upgradeImage]) assert.match(id, /^sha256:[a-f0-9]{64}$/)
+    assert.notEqual(linuxImage, upgradeImage)
+    const root = await mkdtemp(join(tmpdir(), 'any2mcp-pluma-upgrade-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const target = '/usr/bin/pluma'
+    const view = join(root, 'view')
+    const original = join(root, 'original')
+    const out = join(root, 'renewed')
+    const { plans, approval } = await plumaPreview(t, target, view)
+    const [upper, lower] = plans.map((plan) => plan.name)
+    const old = await createLive('desktop', target, {
+      linuxImage,
+      confirmOpen: true,
+      confirmEdit: true,
+      confirmTrials: true,
+      applySuggestions: join(view, 'report.json'),
+      approveSuggestions: approval,
+      out: original,
+    })
+    assert.deepEqual(old.actions, ['desktop_read', upper, lower])
+    await rm(view, { recursive: true })
+    const before = await snapshot(original)
+    const upgrade = { confirmOpen: true, linuxImage: upgradeImage }
+    const review = (options) =>
+      reviewDesktop(original, target, { ...upgrade, pin: old.pin, ...options })
+    await assert.rejects(review({ pin: '0'.repeat(64) }), /LIVE_PIN/)
+    const all = await review({})
+    assert.equal(all.phase, 'preview')
+    assert.equal(all.service, null)
+    assert.equal(all.previousPin, old.pin)
+    assert.equal(all.sourceChanged, true)
+    assert.deepEqual(all.available, [upper, lower])
+    assert.deepEqual(
+      all.plans.map((p) => p.tools),
+      plans.map((p) => p.tools),
+    )
+    assert.deepEqual(all.removed, [])
+    assert.deepEqual(all.changed, [])
+    assert.deepEqual(all.unchanged, [])
+    assert.deepEqual(all.relocated, [])
+
+    // Retain the second plan only. Its shared field and selection command
+    // must stay available to that plan, without authorizing the first one.
+    const only = [lower]
+    const narrow = await review({ only })
+    assert.equal(narrow.service, null)
+    assert.deepEqual(narrow.skipped, [upper])
+    assert.notEqual(narrow.approval, all.approval)
+    assert.notEqual(narrow.approval, approval)
+    assert.deepEqual(await readdir(root), ['original'])
+    assert.deepEqual(await snapshot(original), before)
+    const approved = {
+      out,
+      confirmEdit: true,
+      confirmTrials: true,
+      approveVisible: narrow.approval,
+    }
+    await assert.rejects(review(approved), /DESKTOP_APPROVAL/)
+    await assert.rejects(review({ ...approved, only: [upper] }), /DESKTOP_APPROVAL/)
+    await assert.rejects(
+      review({ ...approved, only, approveVisible: approval }),
+      /DESKTOP_APPROVAL/,
+    )
+    await assert.rejects(readdir(out), { code: 'ENOENT' })
+    const report = await review({ ...approved, only })
+    assert.deepEqual(report.unchanged, [lower])
+    assert.deepEqual(report.skipped, [upper])
+    assert.deepEqual(report.changed, [])
+    assert.deepEqual(report.removed, [])
+    const { pin, actions, identity } = report.service
+    assert.notEqual(pin, old.pin)
+    assert.equal(identity.image, upgradeImage)
+    assert.deepEqual(actions, ['desktop_read', lower])
+    assert.deepEqual(identity.suggestions.plans, [plans[1]])
+    assert.equal(identity.batch.length, 1)
+    const { source } = JSON.parse(await readFile(join(out, 'live.json'), 'utf8'))
+    assert.equal(source.retainedFrom, old.pin)
+    assert.deepEqual(source.selected, plans[1].tools)
+    assert.deepEqual(await snapshot(original), before)
+    // The renewed service must work even with the entire old fixture gone.
+    await rm(original, { recursive: true })
+    const grant = { ...upgrade, confirmEdit: true }
+    await assert.rejects(withLive(out, old.pin, grant, assert.fail), /LIVE_PIN/)
+    await assert.rejects(
+      withLive(out, pin, { ...grant, linuxImage }, assert.fail),
+      /DESKTOP_IMAGE_GRANT/,
+    )
+    await withLive(out, pin, grant, async (client) => {
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((tool) => tool.name).sort(), [...actions].sort())
+      await assert.rejects(call(client, upper, { value: 'blocked' }), /not found/)
+      assert.equal((await call(client, 'desktop_read', {})).text, '')
+      for (const [value, expected] of [
+        ['Blue HARBOR 秋', 'blue harbor 秋'],
+        ['SPRING 7\nNorth 岸', 'spring 7\nnorth 岸'],
+      ]) {
+        const result = await call(client, lower, { value })
+        const read = await call(client, 'desktop_read', {})
+        assert.equal(result.text, expected)
+        assert.equal(read.text, expected)
+        assert.deepEqual(read.document, result.document)
+        assert.deepEqual(read.document, {
+          uri,
+          bytes: Buffer.byteLength(expected),
+          sha256: createHash('sha256').update(expected).digest('hex'),
+        })
+        const { contents } = await client.readResource({ uri })
+        assert.equal(contents.length, 1)
+        assert.deepEqual(Buffer.from(contents[0].blob, 'base64'), Buffer.from(expected))
+      }
+    })
+    await assert.rejects(
+      reviewDesktop(out, target, { ...upgrade, pin, only: [upper] }),
+      /DESKTOP_REVIEW_SCOPE/,
+    )
+  },
+)
+
 test(
   'Mousepad upgrade requires explicit approval and retesting of a renamed menu item',
   { skip: linux.skip || !linuxImage || !upgradeImage, timeout: 360000 },

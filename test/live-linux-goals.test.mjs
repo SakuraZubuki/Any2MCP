@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { createServer } from 'node:http'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { json } from 'node:stream/consumers'
+import { simulateDesktopGoals } from './live-model-peer.mjs'
 import test from 'node:test'
 import { call } from '../dist/client.js'
+import { VERSION } from '../dist/version.js'
+import { hash } from '../dist/live/local.js'
 import { createLive, withLive } from '../dist/live/index.js'
 import {
   inventory,
+  mapWindowPlan,
+  retestSuggestions,
   suggestionFor,
   approvedSuggestions,
+  verifyPriorSuggestions,
   verifySuggestions,
 } from '../dist/live/desktop-suggestions.js'
 import { inspect } from '../dist/live/desktop.js'
@@ -152,6 +155,207 @@ test('approval binds displayed labels, result, menu, ordering and the exact unio
   }
 })
 
+function reviewFixture() {
+  const candidates = inspect({
+    controls: [
+      { kind: 'multiline', role: 'TEXT', label: 'Draft' },
+      { kind: 'range', role: 'SLIDER', label: 'Size', min: 5, max: 400 },
+      { kind: 'press', role: 'PUSH_BUTTON', label: 'Calculate' },
+      { kind: 'text', role: 'ENTRY', label: 'Caption' },
+      { kind: 'menu', role: 'MENU_ITEM', label: 'Select All', groups: ['Edit'] },
+      { kind: 'menu', role: 'MENU_ITEM', label: 'Title Case', groups: ['Edit', 'Case'] },
+      { kind: 'menu', role: 'MENU_ITEM', label: 'Wrap', groups: ['Format'] },
+    ].map((c, i) => ({ ...c, identifier: '', path: [i], disabled: false })),
+  })
+  const [draft, size, button, output, helper, command, wrap] = candidates
+  const pool = inventory(candidates, candidates)
+  const menus = ['Edit', 'Format']
+  const suggestions = suggestionFor(digest, candidates, pool, menus, [
+    { kind: 'effect', controls: [draft, helper, command] },
+    { kind: 'form', inputs: [draft, size], button, output },
+    { kind: 'effect', controls: [draft, wrap] },
+  ])
+  return { candidates, pool, menus, plans: suggestions.plans }
+}
+
+function approvalFor(suggestions) {
+  return {
+    approval: digest,
+    trials: true,
+    suggestions,
+    selected: [...new Set(suggestions.plans.flatMap((p) => p.tools))],
+    ...(suggestions.menus.length && { menus: [...suggestions.menus] }),
+  }
+}
+
+test('review binds the original engine, candidate order and every control relationship', () => {
+  const { candidates, menus, plans } = reviewFixture()
+  const engine = '0.52.0'
+  function prior(items, actions) {
+    const approval = hash(JSON.stringify([engine, digest, items, menus, actions]))
+    return approvalFor({ approval, menus, plans: actions })
+  }
+  const source = prior(candidates, plans)
+  const verify = (s, items = candidates, version = engine) =>
+    verifyPriorSuggestions(s, items, version)
+  verify(source)
+  assert.throws(() => verify(source, candidates, '0.52.1'), /DESKTOP_REVIEW_PROOF/)
+  assert.throws(() => verify(source, [...candidates].reverse()), /DESKTOP_REVIEW_PROOF/)
+  for (const extra of [
+    { approval: '2'.repeat(64) },
+    { selected: [...source.selected].reverse() },
+    { selected: [...source.selected, plans[1].result] },
+    { menus: ['Format', 'Edit'] },
+  ])
+    assert.throws(() => verify({ ...source, ...extra }), /DESKTOP_REVIEW_PROOF/)
+
+  // Even a recomputed digest cannot authorize a substituted field, moved
+  // helper across menus, ambiguous identity or a noncanonical plan name.
+  for (const mutate of [
+    (c, p) => (p[1].result = c[0].name),
+    (c, p) => (p[0].tools[1] = c[6].name),
+    (c, p) => (p[1].name = 'desktop_custom'),
+    (c) => (c[1].control.kind = 'press'),
+    (c) => (c[1].title = 'Unrelated'),
+    (c) => c.push({ ...c[3], name: 'desktop_set_other' }),
+    (c) => c.push({ ...c[3], name: c[0].name }),
+    (c) => (c[0].title = c[0].control.label = 'Password'),
+  ]) {
+    const [items, actions] = structuredClone([candidates, plans])
+    mutate(items, actions)
+    assert.throws(() => verify(prior(items, actions), items), /DESKTOP_REVIEW_PROOF/)
+  }
+})
+
+test('a review relocates only index paths, including the separate result field', () => {
+  const { candidates, plans } = reviewFixture()
+  const [effect, form] = plans
+  const map = (items, plan = form) => mapWindowPlan(plan, candidates, items)
+  const expected = {
+    status: 'available',
+    relocated: false,
+    titles: ['Draft', 'Size', 'Calculate'],
+    resultTitle: 'Caption',
+  }
+  assert.deepEqual(map([...candidates].reverse()), expected)
+  for (const index of [0, 1, 2, 3]) {
+    const moved = structuredClone(candidates)
+    moved[index].control.path = [9, 18]
+    assert.deepEqual(map(moved), { ...expected, relocated: true })
+    moved.splice(index, 1)
+    assert.deepEqual(map(moved), { ...expected, status: 'removed' })
+  }
+  for (const mutate of [
+    (c) => (c[3].name = 'desktop_set_renamed'),
+    (c) => (c[3].title = c[3].control.label = 'Renamed'),
+    (c) => (c[1].control.min = 4),
+    (c) => (c[1].control.max = 401),
+    (c) => (c[3].control.identifier = 'next'),
+    (c) => (c[0].control.kind = 'text'),
+    (c) => (c[2].control.role = 'TOGGLE_BUTTON'),
+    (c) => c.push({ ...c[3], name: 'desktop_set_conflict' }),
+    (c) => c.push({ ...c[1], name: c[3].name }),
+  ]) {
+    const updated = structuredClone(candidates)
+    updated[0].control.path = [99]
+    mutate(updated)
+    assert.deepEqual(map(updated), { ...expected, status: 'changed' })
+  }
+  const updated = structuredClone(candidates)
+  updated[5].control.groups = ['Format', 'Case']
+  assert.deepEqual(map(updated, effect), {
+    status: 'changed',
+    relocated: false,
+    titles: ['Draft', 'Edit › Select All', 'Edit › Case › Title Case'],
+  })
+  assert.throws(() => mapWindowPlan(form, [], updated), /DESKTOP_REVIEW_PROOF/)
+})
+
+test('a second button for the same operation invalidates the old keypad binding', () => {
+  const keypad = (labels) =>
+    inspect({
+      controls: labels.map((label, i) => ({
+        kind: 'press',
+        role: 'PUSH_BUTTON',
+        path: [i],
+        label,
+        identifier: '',
+        disabled: false,
+      })),
+    })
+  const labels = [...'0123456789+=']
+  const old = keypad(labels)
+  const [plan] = suggestionFor(
+    digest,
+    old,
+    inventory(old, old),
+    [],
+    [{ kind: 'keypad', name: 'desktop_add' }],
+  ).plans
+  const saved = approvalFor(retestSuggestions(digest, old, [], [plan]))
+  verifyPriorSuggestions(saved, old, VERSION)
+  assert.deepEqual(mapWindowPlan(plan, old, keypad([...labels, '-'])), {
+    status: 'available',
+    relocated: false,
+    titles: labels,
+  })
+  assert.equal(mapWindowPlan(plan, old, keypad([...labels, 'Add'])).status, 'changed')
+  const wrong = { ...plan, tools: [...plan.tools].reverse() }
+  assert.throws(() => retestSuggestions(digest, old, [], [wrong]), /DESKTOP_REVIEW_PROOF/)
+})
+
+test('only retained services may read a superset of their remaining menu paths', async (t) => {
+  const { candidates, pool, menus, plans } = reviewFixture()
+  const file = join(await temporary(t), 'report.json')
+  const retainedFrom = 'a'.repeat(64)
+  for (const keep of [[plans[1]], [plans[2]], [plans[2], plans[0]]]) {
+    const suggestions = retestSuggestions(digest, candidates, menus, keep)
+    assert.equal(
+      suggestions.approval,
+      hash(JSON.stringify([VERSION, digest, candidates, menus, keep])),
+    )
+    const source = approvalFor(suggestions)
+    const retained = { ...source, retainedFrom }
+    verifySuggestions(retained, candidates, pool)
+    verifyPriorSuggestions(retained, candidates, VERSION)
+    assert.throws(() => verifySuggestions(source, candidates, pool), /DESKTOP_SUGGEST_APPROVAL/)
+    assert.throws(() => verifyPriorSuggestions(source, candidates, VERSION), /DESKTOP_REVIEW_PROOF/)
+    for (const extra of [
+      { retainedFrom: 'unverified' },
+      { menus: ['Format'] },
+      { menus: [...menus].reverse() },
+      { selected: [...retained.selected, candidates[3].name] },
+    ])
+      assert.throws(
+        () => verifySuggestions({ ...retained, ...extra }, candidates, pool),
+        /DESKTOP_SUGGEST_APPROVAL/,
+      )
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        application: 'desktop',
+        edit: false,
+        actions: ['desktop_read'],
+        identity: { approval: digest, candidates, trials: [] },
+        suggestions,
+        retainedFrom,
+      }),
+    )
+    await assert.rejects(
+      approvedSuggestions(file, suggestions.approval),
+      /DESKTOP_SUGGEST_APPROVAL/,
+    )
+  }
+  assert.throws(
+    () => retestSuggestions(digest, candidates, ['Edit'], [plans[2]]),
+    /DESKTOP_REVIEW_PROOF/,
+  )
+  const formOnly = approvalFor(retestSuggestions(digest, candidates, [], [plans[1]]))
+  verifySuggestions(formOnly, candidates, pool)
+  verifyPriorSuggestions(formOnly, candidates, VERSION)
+})
+
 const image = process.env.ANY2MCP_ATSPI_IMAGE
 const forms = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
 const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
@@ -202,52 +406,6 @@ const scenarios = [
   },
 ]
 
-async function simulated(t, scenario) {
-  const requests = []
-  const server = createServer(async (req, res) => {
-    const message = await json(req)
-    const data = JSON.parse(message.messages.at(-1).content)
-    requests.push(data)
-    const i = scenario.goals.indexOf(data.goal)
-    const id = (items, label) => items?.find((c) => c.label === label)?.id
-    const labels = scenario.expected[i]
-    let choice
-    if (data.menus) {
-      const route =
-        scenario.kind === 'keypad'
-          ? data.keypad.find((c) => c.label.startsWith(i ? 'Add' : 'Multiply'))?.id
-          : scenario.kind === 'form'
-            ? 'form'
-            : id(data.menus, 'Edit')
-      choice = { route }
-    } else if (data.inputs) {
-      choice = {
-        fit: 'supported',
-        input1: id(data.inputs, labels[0]),
-        input2: id(data.inputs, labels[1]),
-        input3: id(data.inputs, labels[2]),
-        output: id(data.outputs, scenario.result),
-        button: 'none',
-      }
-    } else {
-      choice = {
-        field: id(data.fields, labels[0]),
-        helper: id(data.commands, labels[1]),
-        command: id(data.commands, labels[2]),
-      }
-    }
-    res.end(
-      JSON.stringify({
-        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(choice) } }],
-      }),
-    )
-  })
-  t.after(() => server.close())
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  return { endpoint: 'http://127.0.0.1:' + server.address().port, requests }
-}
-
 for (const scenario of scenarios)
   for (const actual of [false, true]) {
     const { app, linuxImage, goals, kind, expected, calls } = scenario
@@ -266,7 +424,7 @@ for (const scenario of scenarios)
         const root = await temporary(t)
         const preview = join(root, 'view'),
           out = join(root, 'service')
-        const mock = actual ? undefined : await simulated(t, scenario)
+        const mock = actual ? undefined : await simulateDesktopGoals(t, scenario)
         const endpoint = mock?.endpoint ?? 'http://127.0.0.1:' + port
         const open = { linuxImage, confirmOpen: true }
         const target = '/usr/bin/' + app

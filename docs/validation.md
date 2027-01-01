@@ -37,7 +37,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
 | [字段变化](../test/live-linux-effects.test.mjs) | Gucharmap、Geany 和 Pluma 跨连接核对操作方向和读数。Geany 的欢迎语可能在首次编辑时变化，测试会等待状态栏稳定，窗口不一致仍会停止。 |
 | [免示范发现](../test/live-linux-operations.test.mjs) | Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE、Geany 与 Mousepad。L3afpad 只生成读取服务。 |
 | [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
-| [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。在上表的全套 Linux 命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，核对 Mousepad 更名菜单、旧目录和重新授权。 |
+| [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。设置 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，运行全套 Linux 测试。核对 Mousepad 菜单改名，以及 Pluma 只保留获批的小写转换，在移除原目录后换值调用。 |
 
 要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 

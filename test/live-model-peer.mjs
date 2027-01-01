@@ -46,3 +46,52 @@ export async function simulate(t, outputs, decisions, tools) {
   const last = (round) => requests[round].messages.at(-1).content
   return { run, calls, requests, events, names, last, peer, port: endpoint.address().port }
 }
+
+export async function simulateDesktopGoals(t, scenario) {
+  const requests = []
+  const server = createServer(async (req, res) => {
+    const message = await json(req)
+    const data = JSON.parse(message.messages.at(-1).content)
+    requests.push(data)
+    const i = scenario.goals.indexOf(data.goal)
+    const id = (items, label) => items?.find((c) => c.label === label)?.id
+    const labels = scenario.expected[i]
+    let choice
+    if (data.menus) {
+      const route =
+        scenario.kind === 'keypad'
+          ? data.keypad.find((c) => c.label.startsWith(i ? 'Add' : 'Multiply'))?.id
+          : scenario.kind === 'form'
+            ? 'form'
+            : id(data.menus, 'Edit')
+      choice = { route }
+    } else if (data.inputs) {
+      choice = {
+        fit: 'supported',
+        input1: id(data.inputs, labels[0]),
+        input2: id(data.inputs, labels[1]),
+        input3: id(data.inputs, labels[2]),
+        output: id(data.outputs, scenario.result),
+        button: 'none',
+      }
+    } else {
+      choice = {
+        field: id(data.fields, labels[0]),
+        helper: id(data.commands, labels[1]),
+        command: id(data.commands, labels[2]),
+      }
+    }
+    res.end(
+      JSON.stringify({
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(choice) } }],
+      }),
+    )
+  })
+  const close = () => {
+    if (server.listening) server.close()
+  }
+  t.after(close)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return { endpoint: 'http://127.0.0.1:' + server.address().port, requests, close }
+}

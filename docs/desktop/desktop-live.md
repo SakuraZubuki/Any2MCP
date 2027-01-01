@@ -201,32 +201,30 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 ### 复验新版编辑器
 
-继续使用上面的 Mousepad 服务 `B` 和 `PIN_B`。用同一个 Dockerfile 的 `upgrade` 阶段构建另一版，先在新镜像中只读预览。
+把 `B` 和 `PIN_B` 设为原服务目录和独立保存的摘要。以下用[多目标 Pluma 服务](#按目标生成多个工具)。复验前面的 Mousepad 服务时，将 `APP` 换成 `/usr/bin/mousepad`。
 
 ```sh
 docker build --target upgrade -t any2mcp-gtk:upgrade - < examples/desktop-live/Dockerfile
 NEW=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:upgrade)
-node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
-  --linux-image "$NEW" --confirm-open
+APP=/usr/bin/pluma
+review_desktop_example() {
+  node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app "$APP" \
+    --linux-image "$NEW" --confirm-open "$@"
+}
+review_desktop_example
 ```
 
-`available` 是能重新定位的旧操作，`relocated` 标出位置有变化的命令。程序只信任核对过的同名、同类型、同层级控件。`removed` 表示无法匹配。Mousepad 0.5.10 升到 0.6.3 时，Edit › Move › Line Up 改名为 One Line Up。若希望继续使用此操作，从 `alternatives` 中核实这一项，再执行带映射的预览。
+预览不会试写。`available` 列出能定位的旧操作，`relocated` 标记控件位置变化，`removed` 表示未找到所需控件。按 `plans` 核对路径和结果字段，可追加 `--only 工具名` 限定操作。把已核对的 `approval` 赋给 `APPROVAL`，试验时保持或缩小批准范围。
 
 ```sh
-BIND=desktop_move_last_line_up=desktop_menu_edit_move_one_line_up
-node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
-  --linux-image "$NEW" --confirm-open --rebind "$BIND"
+review_desktop_example --approve-visible "$APPROVAL" --confirm-edit --confirm-trials \
+  --out .any2mcp/renewed
 ```
 
-只有同一菜单组下的新末步命令可供替换。核对 `plans` 的每条实际路径，把本次 `approval` 赋给 `APPROVAL`。以下命令会在新实例中反复试写。跳过改名项时使用首次预览的摘要，去掉 `--rebind "$BIND"`。可用 `--only` 进一步缩小范围。
+检查 `unchanged`、`changed` 和 `skipped`。服务只保留效果与参数契约均通过的操作。没有工具通过时 `service` 为 `null`。新服务的 `live.json` 中 `source.retainedFrom` 指向原摘要。旧服务和配置保持原样，确认后将客户端切换到新目录中的 `mcp.json`。版本范围见[安装说明](../installation.md#升级后复验编辑器)。
 
-```sh
-node dist/cli.js review-desktop "$B" --pin "$PIN_B" --app /usr/bin/mousepad \
-  --linux-image "$NEW" --confirm-open --rebind "$BIND" --approve-visible "$APPROVAL" \
-  --confirm-edit --confirm-trials --out .any2mcp/mousepad-upgraded
-```
-
-检查 `unchanged`、`changed` 和 `skipped`。服务只保留效果与参数契约均通过的操作，`live.json` 的 `source.retainedFrom` 指向原摘要。错误映射到 One Line Down 时，核验失败，该工具不会发布。旧服务和配置保持原样，确认后将客户端切换到新目录中的 `mcp.json`。版本范围和权限见[安装说明](../installation.md#升级后复验编辑器)。
+- **多目标服务**　`--suggest` 生成的表单、字段变换和计算器工具无需模型即可复验。控件身份或数值范围不符会标记为 `changed`，不试写该项。其余获批操作在新实例中比较读数位置、试验输入与结果。样本吻合不保证所有输入都正确。改名项需重新学习。
+- **文本编辑服务**　Mousepad 0.5.10 升到 0.6.3 时，Edit › Move › Line Up 改名为 One Line Up。若要保留此项，先从 `alternatives` 核实新菜单项。给上面的预览和试验命令都加上 `--rebind desktop_move_last_line_up=desktop_menu_edit_move_one_line_up`，使用新预览的摘要。
 
 ## macOS 测试窗口
 

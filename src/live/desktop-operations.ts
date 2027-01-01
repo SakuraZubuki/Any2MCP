@@ -132,9 +132,12 @@ export function operationTests(group: Group, candidates: Candidate[]): Operation
       },
     ]
   }
-  const keys = new Set(candidates.map(button))
+  return keypadTests(new Set(candidates.map(button)))
+}
+
+export function keypadTests(keys?: Set<string | undefined>): Operation[] {
   return binary.flatMap(([key, name, verb, calculate]) => {
-    if (!keys.has(key)) return []
+    if (keys && !keys.has(key)) return []
     const reference = ({ left, right }: Input) => {
       const answer = calculate(Number(left), Number(right))
       return Number.isSafeInteger(answer) ? String(answer) : undefined

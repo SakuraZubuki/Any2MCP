@@ -248,15 +248,15 @@ export function liveCommands(program: Command) {
     })
   base('review-desktop <bundle>')
     .description(
-      'Preview previously learned editor operations on the selected application. Retest approved paths and optionally publish only verified operations.',
+      'Preview text or suggested desktop tools on a new version. Retest approved paths and publish only unchanged tools.',
     )
     .requiredOption('--app <app>', 'trusted macOS app or Linux executable to review')
-    .requiredOption('--pin <digest>', 'pin of the previous text service')
+    .requiredOption('--pin <digest>', 'pin of the previous desktop service')
     .option('--linux-image <id>', imageHelp)
     .option('--approve-visible <digest>', 'bind the previous pin and the current review preview')
     .option(
       '--rebind <operation=menu>',
-      'preview a renamed terminal menu in its original branch, then repeat with the new approval to retest',
+      'text services only: preview a renamed final menu command in its original branch and approve the new mapping',
       repeat,
     )
     .option(
@@ -264,7 +264,7 @@ export function liveCommands(program: Command) {
       'limit retesting to a previously learned operation (repeatable)',
       repeat,
     )
-    .option('--confirm-trials', 'allow repeated menu actions in fresh, disposable editor sessions')
+    .option('--confirm-trials', 'allow repeated trials in fresh, disposable application sessions')
     .option('--out <folder>', 'new service directory for retained operations')
     .action(async (bundle, o) => {
       console.log(JSON.stringify(await reviewDesktop(bundle, o.app, o), null, 2))

@@ -26,7 +26,7 @@ export { loadLive, type Grant } from './manifest.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
-import { priorPaths, retestEditors } from './desktop-review.js'
+import { priorPaths, retestDesktop } from './desktop-review.js'
 import { compareNative } from './native-review.js'
 import { createDesktop, openDesktop, getDesktopSource, type DesktopPreview } from './desktop.js'
 import { openCode } from './code.js'
@@ -320,28 +320,28 @@ export async function composeDesktop(directory: string, o: ComposeOptions) {
 
 // A prior manifest is evidence only. Do not launch a path or transport read from it.
 // Accept previous engines for review, never for execution under a different engine version.
+const desktopEngines = [
+  '0.39.0',
+  '0.40.0',
+  '0.41.0',
+  '0.42.0',
+  '0.43.0',
+  '0.44.0',
+  '0.45.0',
+  '0.46.0',
+  '0.47.0',
+  '0.48.0',
+  '0.49.0',
+  '0.50.0',
+  '0.51.0',
+  '0.52.0',
+  VERSION,
+] as const
+const priorDesktop = manifest.safeExtend({ engine: z.enum(desktopEngines) })
 const priorNative = manifest.safeExtend({
-  engine: z.enum([
-    '0.35.0',
-    '0.36.0',
-    '0.37.0',
-    '0.38.0',
-    '0.39.0',
-    '0.40.0',
-    '0.41.0',
-    '0.42.0',
-    '0.43.0',
-    '0.44.0',
-    '0.45.0',
-    '0.46.0',
-    '0.47.0',
-    '0.48.0',
-    '0.49.0',
-    '0.50.0',
-    '0.51.0',
-    VERSION,
-  ]),
+  engine: z.enum(['0.35.0', '0.36.0', '0.37.0', '0.38.0', ...desktopEngines]),
 })
+
 export async function reviewNative(
   directory: string,
   target: string,
@@ -425,25 +425,6 @@ export async function reviewNative(
   }
 }
 
-const priorEditor = manifest.safeExtend({
-  engine: z.enum([
-    '0.39.0',
-    '0.40.0',
-    '0.41.0',
-    '0.42.0',
-    '0.43.0',
-    '0.44.0',
-    '0.45.0',
-    '0.46.0',
-    '0.47.0',
-    '0.48.0',
-    '0.49.0',
-    '0.50.0',
-    '0.51.0',
-    VERSION,
-  ]),
-})
-
 export async function reviewDesktop(
   directory: string,
   target: string,
@@ -456,7 +437,7 @@ export async function reviewDesktop(
     out?: string
   },
 ) {
-  const parsed = priorEditor.safeParse(await jsonFile(join(directory, 'live.json')))
+  const parsed = priorDesktop.safeParse(await jsonFile(join(directory, 'live.json')))
   if (!parsed.success || hash(JSON.stringify(parsed.data)) !== o.pin) throw Error('LIVE_PIN')
   const m = parsed.data
   if (
@@ -474,6 +455,7 @@ export async function reviewDesktop(
   authorize(o, !!trials)
   if (trials && (!o.confirmTrials || !o.approveVisible)) throw Error('LIVE_CONFIRM_TRIALS')
   const before = { ...m, source: m.source }
+  if (m.source.suggestions && o.rebind !== undefined) throw Error('DESKTOP_REVIEW_BINDING')
   const paths = await priorPaths(before)
   if (
     o.only &&
@@ -484,7 +466,7 @@ export async function reviewDesktop(
     throw Error('DESKTOP_REVIEW_SCOPE')
   const dest = o.out === undefined ? undefined : await destination(o.out)
   const source = await getDesktopSource(target, { linuxImage: o.linuxImage, menu: m.source.menus })
-  const { report, kept } = await retestEditors(before, paths, source, o, describe)
+  const { report, kept } = await retestDesktop(before, paths, source, o, describe)
   if (!dest || !kept) return { ...report, service: null }
   const service = manifest.parse({
     version: 1,

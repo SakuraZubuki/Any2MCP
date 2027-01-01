@@ -18,7 +18,7 @@ type Trial = z.infer<typeof trial>
 const stamp = (view: DesktopView) => hash(JSON.stringify(view))
 const setter = /^desktop_set_[a-z0-9_]{1,51}$/
 
-function parameters(tools: string[]) {
+export function parameters(tools: string[]) {
   const keys = tools.map((tool) => tool.slice('desktop_set_'.length))
   const used = new Set(keys)
   return keys.map((key, i) => {

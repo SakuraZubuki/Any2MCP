@@ -8,7 +8,7 @@ import { simulate } from './live-model-peer.mjs'
 import { pipeEditors } from '../dist/live/agent-pipe.js'
 import { operate, readBack } from '../dist/live/cli.js'
 import { control, getDesktopSource } from '../dist/live/desktop-host.js'
-import { priorPaths, mapPaths, retestEditors } from '../dist/live/desktop-review.js'
+import { priorPaths, mapPaths, retestDesktop } from '../dist/live/desktop-review.js'
 import { desktopApproval, inspect, locate } from '../dist/live/desktop.js'
 import { hash, taskString, taskOutput } from '../dist/live/local.js'
 
@@ -962,7 +962,7 @@ test('a renamed terminal action requires a separate preview and the same measure
     return learnDesktopText(current)
   }
   const run = (o) =>
-    retestEditors(old, paths, source, { ...options, ...o }, (app) => app.tools, open)
+    retestDesktop(old, paths, source, { ...options, ...o }, (app) => app.tools, open)
   const unbound = await run({})
   assert.deepEqual(unbound.report.removed, [action.name])
   const rebind = [action.name + '=' + next[2].name]
