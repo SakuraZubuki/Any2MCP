@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { learnDesktopTask } from '../dist/live/desktop-task.js'
 import { desktopLesson, taskExamples } from '../dist/live/local.js'
+import { describe } from '../dist/live/manifest.js'
 
 const form = desktopLesson.parse({
   name: 'label',
@@ -197,6 +198,53 @@ const examples = {
   training: form.training.map(({ input, output }) => ({ input, output })),
 }
 const discovery = { ...taskExamples.parse(examples), discover: true }
+
+test('integer bounds require explicit steps and two ordered safe integers', async () => {
+  const b = application()
+  const integerRange = { min: 0, max: 10 }
+  assert.equal(taskExamples.safeParse({ ...examples, integerRange }).success, false)
+  await assert.rejects(learnDesktopTask(b, { ...discovery, integerRange }), /TASK_INPUT/)
+  assert.deepEqual(b.log, [[]])
+  for (const max of [0, -1, 1.5, Infinity, 2 ** 53, '10'])
+    assert.equal(desktopLesson.safeParse({ ...form, integerRange: { min: 0, max } }).success, false)
+})
+
+test('integer bounds apply to every template argument before trials or replay', async () => {
+  const b = application()
+  b.start.controls[0] = { kind: 'text', label: 'Entry', value: '' }
+  const row = (x, y) => ({ input: { x, y }, output: 'R' + x + '|' + y })
+  const lesson = desktopLesson.parse({
+    name: 'pair',
+    repeat: true,
+    integerRange: { min: -4, max: 4 },
+    training: [row('-2', '1'), row('3', '-4')].map((r) => ({
+      ...r,
+      steps: [{ tool: 'Entry', value: r.output.slice(1) }, 'Edit › Render'],
+    })),
+    heldOut: [row('2', '4')],
+  })
+  for (const integerRange of [
+    { min: -3, max: 4 },
+    { min: -4, max: 3 },
+  ])
+    await assert.rejects(learnDesktopTask(b, { ...lesson, integerRange }), /TASK_INPUT/)
+  assert.deepEqual(b.log, [[]])
+  const { identity } = await learnDesktopTask(b, lesson)
+  const wider = { ...lesson, integerRange: { min: -5, max: 4 } }
+  await assert.rejects(learnDesktopTask(b, wider, identity), /TASK_PROOF/)
+  const app = await learnDesktopTask(b, lesson, identity)
+  const tool = app.tools[1]
+  const before = structuredClone(b.log)
+  for (const key of ['x', 'y']) {
+    assert.match(describe(app)[1].inputSchema.properties[key].description, /Integer.*-4 to 4/)
+    for (const value of ['-5', '5', '-0', '+1', '01', '-01', '1.0', '1e0', ' 1', '1\n', 1])
+      await assert.rejects(tool.run({ x: '0', y: '0', [key]: value }), /TASK_INPUT/)
+  }
+  assert.deepEqual(b.log, before)
+  assert.equal((await tool.run({ x: '-4', y: '4' })).text, 'R-4|4')
+  await app.close()
+})
+
 function withCommands(...commands) {
   const b = application()
   for (const label of commands) {

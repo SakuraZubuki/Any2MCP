@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import {
   desktopSource,
+  dialogItem,
   desktopLesson,
   taskExamples,
   jsonFile,
@@ -18,13 +19,12 @@ import {
   hash,
   regular,
   type DesktopSource,
+  type DesktopLaunch,
 } from './local.js'
 import { parseJson } from '../strict-json.js'
 
-export type DesktopOptions = {
+export type DesktopOptions = DesktopLaunch & {
   linuxImage?: string
-  selectionText?: boolean
-  blankDocument?: DesktopSource['blankDocument']
   confirmEdit?: boolean
   allowControl?: string[]
   allowTool?: string[]
@@ -108,7 +108,10 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
       new Set(labels.map((s) => s.normalize('NFC'))).size === labels.length,
     'SCOPE',
   )
-  ensureDesktop(!!options.confirmEdit === (whole || labels.length > 0), 'SCOPE')
+  ensureDesktop(
+    !!options.confirmEdit === (whole || labels.length > 0 || !!options.openDialog),
+    'SCOPE',
+  )
   ensureDesktop(
     !options.confirmTrials || (options.confirmEdit && !options.only?.length),
     'TRIAL_SCOPE',
@@ -193,6 +196,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     controls: labels.slice().sort(),
     ...(options.selectionText && { selectionText: true }),
     ...(options.blankDocument !== undefined && { blankDocument: options.blankDocument }),
+    ...(options.openDialog !== undefined && { openDialog: options.openDialog }),
     ...(whole ? { approval: options.approveVisible } : {}),
     ...(selected.length
       ? {
@@ -334,6 +338,18 @@ const response = z.strictObject({
       })
       .optional(),
     menus: z.array(desktopLabel).max(64).optional(),
+    dialogItems: z.array(dialogItem).min(1).max(16).optional(),
+    dialog: z
+      .strictObject({
+        frame: z.string().max(240),
+        menuPath: requiredPath,
+        tablePath: requiredPath,
+        columns: z.array(desktopLabel).min(1).max(16),
+        checks: z
+          .array(z.strictObject({ path: requiredPath, label: desktopLabel, checked: z.boolean() }))
+          .max(16),
+      })
+      .optional(),
   }),
 })
 export type DesktopView = z.infer<typeof response>['view']
@@ -360,6 +376,7 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
           source.menus,
           source.selectionText,
           source.blankDocument,
+          source.openDialog,
         )
       : {
           command: '/usr/bin/swift',
@@ -489,6 +506,30 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
             source.menus.every((root) => roots.includes(root)) &&
               new Set(roots.map((root) => root.normalize('NFC'))).size === roots.length,
             'RESPONSE',
+          )
+        }
+        if (view.dialogItems)
+          ensureDesktop(
+            linux &&
+              source.menus &&
+              view.dialogItems.every(([heading]) => source.menus!.includes(heading)),
+            'DIALOG_SCOPE',
+          )
+        ensureDesktop(!!source.openDialog === !!view.dialog, 'DIALOG_SCOPE')
+        if (view.dialog) {
+          const fields = view.controls.filter((c) => c.kind !== 'press')
+          ensureDesktop(
+            source.image &&
+              !view.clock &&
+              !view.calculation &&
+              view.title &&
+              fields.length === 1 &&
+              (fields[0]?.kind === 'multiline' || fields[0]?.kind === 'text') &&
+              !fields[0].disabled &&
+              view.controls.length >= 2 &&
+              view.controls.length <= 16 &&
+              (view.lines.length === 0 || view.lines.length === view.dialog.columns.length),
+            'DIALOG_SCOPE',
           )
         }
         if (source.blankDocument) {

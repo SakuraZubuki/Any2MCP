@@ -184,6 +184,57 @@ def sole_action(node, name):
             and Atspi.Action.get_action_name(node, 0) == name)
 
 
+def safe_command(name):
+    return (name and label(name) == name and "›" not in name and not PRIVATE.search(name)
+            and not EXCLUDED.search(name) and not COMMAND.search(name))
+
+
+def dialog_item(heading, item):
+    suffix = re.fullmatch(r"(.+?)(?:\.\.\.|…)", item)
+    return (safe_command(heading) and suffix and not suffix[1].endswith(".")
+            and safe_command(suffix[1]) and label(item) == item)
+
+
+def dialog_scope(raw):
+    require(len(raw.encode("utf-8")) <= 8192, "INPUT")
+    pair = json.loads(raw)
+    require(isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) for v in pair)
+            and dialog_item(*pair), "INPUT")
+    return pair
+
+
+def dialog_items(session, bar, scope, expanded=False):
+    """Read direct GTK leaves only. A description never grants a menu target."""
+    if (not scope or session.app is None or session.app.get_toolkit_name() != "gtk"
+            or not enabled(available(bar))):
+        return
+
+    def unique(parent, role, limit, showing):
+        count = parent.get_child_count()
+        require(0 <= count <= limit, "LIMIT")
+        items = []
+        for i in range(count):
+            node = parent.get_child_at_index(i)
+            session.owner(node)
+            name = node.get_name() or ""
+            items.append((unicodedata.normalize("NFC", label(name)), name, node, i))
+        for normalized, name, node, i in items:
+            if (not normalized or sum(n == normalized for n, *_ in items) != 1
+                    or role_of(node) != role):
+                continue
+            states = available(node)
+            if (enabled(states) and states.contains(S.VISIBLE) and states.contains(S.SHOWING) == showing
+                    and not states.contains(S.MODAL) and node.get_parent() == parent
+                    and not states.contains(S.TRANSIENT) and sole_action(node, "click")):
+                yield name, node, i
+
+    for name, heading, i in unique(bar, "MENU", 32, True):
+        if name in scope and safe_command(name):
+            for item, leaf, j in unique(heading, "MENU_ITEM", 128, expanded):
+                if dialog_item(name, item) and leaf.get_child_count() == 0:
+                    yield [name, item], heading, leaf, [i, j]
+
+
 def inside(bounds, rect):
     return (0 < bounds.width <= rect.width and 0 < bounds.height <= rect.height
             and rect.x <= bounds.x <= rect.x + rect.width - bounds.width
@@ -304,6 +355,182 @@ class SelectionText:
         return observed
 
 
+class TableDialog:
+    """One reviewed GTK menu launch, one edit, one append to the original frame."""
+
+    def __init__(self, pair):
+        self.pair = pair
+        self.origin = self.child = self.dialog = None
+        self.value = ""
+        self.row = None
+
+    def tree(self, session, root):
+        count = 0
+
+        def visit(parent, path):
+            nonlocal count
+            children = parent.get_child_count()
+            count += children
+            require(0 <= children and count <= 480 and (not children or len(path) < MAX_PATH), "LIMIT")
+            for i in range(children):
+                node = parent.get_child_at_index(i)
+                session.owner(node)
+                role, states = role_of(node), available(node)
+                require(role != "PASSWORD_TEXT", "PROTECTED")
+                require(node.get_parent() == parent and not states.contains(S.MODAL)
+                        and role not in POPUPS and role != "FRAME"
+                        and "Window" not in node.get_interfaces(), "WINDOW")
+                if not visible(states):
+                    require(root == session.frame or role in ("SCROLL_BAR", "TABLE_COLUMN_HEADER"), "WINDOW")
+                    continue
+                name = node.get_name() or ""
+                require(not PRIVATE.search(" ".join([name, node.get_description() or "",
+                                                     node.get_accessible_id() or ""])), "PROTECTED")
+                p = path + [i]
+                yield node, p, role, states, name
+                if root != session.frame or role not in ("MENU_BAR", "TABLE"):
+                    yield from visit(node, p)
+        yield from visit(root, [])
+
+    def table(self, session, table):
+        api = Atspi.Table
+        require("Table" in table.get_interfaces(), "READ")
+        count = api.get_n_columns(table)
+        rows = int(self.row is not None)
+        require(1 <= count <= 16 and api.get_n_rows(table) == rows
+                and table.get_child_count() == count * (1 + rows), "READ")
+
+        def part(node, index, role):
+            session.owner(node)
+            states = available(node)
+            require(role_of(node) == role and node.get_parent() == table
+                    and table.get_child_at_index(index) == node and not node.get_child_count()
+                    and visible(states) and not states.contains(S.EDITABLE)
+                    and not states.contains(S.MODAL), "READ")
+            return node.get_name() or ""
+
+        headers, columns, cells, values = [], [], [], []
+        for i in range(count):
+            header = api.get_column_header(table, i)
+            name = part(header, i, "TABLE_COLUMN_HEADER")
+            require(name and label(name) == name and not PRIVATE.search(name), "READ")
+            columns.append(name)
+            headers.append(header)
+            if rows:
+                cell = api.get_accessible_at(table, 0, i)
+                name = part(cell, count + i, "TABLE_CELL")
+                value = text_of(cell) if "Text" in cell.get_interfaces() else ""
+                require(name == value, "READ")
+                cells.append(cell)
+                values.append(value)
+        if rows:
+            require(any(v.strip() for v in values) and (not self.row or self.row == (cells, values)),
+                    "READ")
+            self.row = (cells, values)
+        return headers, columns, values
+
+    def frame(self, session, expanded=False):
+        frame = session.frame
+        name = frame.get_name()
+        require(name and label(name) == name and not PRIVATE.search(name)
+                and frame.get_parent() == session.app and enabled(available(frame)), "WINDOW")
+        parts, layout = {}, []
+        for node, path, role, states, _ in self.tree(session, frame):
+            layout.append((node, path, role))
+            if role in ("MENU_BAR", "TABLE"):
+                require(role not in parts and enabled(states), "WINDOW")
+                parts[role] = (node, path)
+        require(len(parts) == 2, "WINDOW")
+        table, table_path = parts["TABLE"]
+        headers, columns, values = self.table(session, table)
+        bar, path = parts["MENU_BAR"]
+        choices = dialog_items(session, bar, [self.pair[0]], expanded)
+        matches = [entry for entry in choices if entry[0] == self.pair]
+        require(len(path) + 2 <= MAX_PATH and len(matches) == 1, "CONTROL")
+        _, heading, leaf, indices = matches[0]
+        info = dict(frame=name, menuPath=path + indices, tablePath=table_path, columns=columns)
+        # Appending can replace unrelated status labels in the frame.
+        ancestors = [(node, p, role) for node, p, role in layout
+                     if p == path[:len(p)] or p == table_path[:len(p)]]
+        origin = (info, ancestors, heading, leaf, headers)
+        if self.origin is None:
+            self.origin = origin
+        require(origin == self.origin, "CONTROL")
+        return info, values, leaf if expanded else heading
+
+    def application(self, session):
+        session.owner(session.app)
+        require(session.desktop.get_child_count() == 1 and session.desktop.get_child_at_index(0) == session.app
+                and session.app.get_toolkit_name() == "gtk" and role_of(session.app) == "APPLICATION",
+                "WINDOW")
+
+    def open(self, session):
+        session.frame = session.window()
+        for expanded in (False, True):
+            self.application(session)
+            _, _, target = self.frame(session, expanded)
+            require(session.window() == session.frame and available(session.frame).contains(S.ACTIVE)
+                    and visible(available(target)) and enabled(available(target)), "CONTROL")
+            require(Atspi.Action.do_action(target, 0), "ACTION")
+            settle(0.25 if expanded else 0.12)
+
+    def window(self, session):
+        session.verify()
+        app = session.app
+        self.application(session)
+        app.clear_cache()
+        require(app.get_child_count() == 2 and app.get_child_at_index(0) == session.frame, "WINDOW")
+        dialog = app.get_child_at_index(1)
+        for node, role in ((session.frame, "FRAME"), (dialog, "DIALOG")):
+            session.owner(node)
+            states = available(node)
+            require(node.get_parent() == app and role_of(node) == role and enabled(states)
+                    and visible(states) and not states.contains(S.ICONIFIED) and not states.contains(S.MODAL)
+                    and states.contains(S.ACTIVE) == (role == "DIALOG"), "WINDOW")
+        require(self.dialog is None or self.dialog == dialog, "WINDOW")
+        self.dialog = dialog
+        return dialog
+
+    def inspect(self, snap):
+        info, snap.lines, _ = self.frame(snap.session)
+        require(snap.caption and label(snap.caption) == snap.caption and not PRIVATE.search(snap.caption),
+                "WINDOW")
+        checks, layout = [], []
+        for node, path, role, states, name in self.tree(snap.session, snap.window):
+            # An embedded preview may acquire transient cells. It is neither
+            # the destination table nor a source of actionable controls.
+            if role == "TABLE_CELL":
+                require(role_of(node.get_parent()) == "TABLE" and not node.get_child_count()
+                        and not states.contains(S.EDITABLE), "WINDOW")
+                continue
+            require(enabled(states) and not states.contains(S.TRANSIENT) and not states.contains(S.HAS_POPUP)
+                    and not states.contains(S.INDETERMINATE), "CONTROL")
+            layout.append((node, path, role, name, states.contains(S.CHECKED)))
+            if role in ("PANEL", "FILLER", "SCROLL_PANE", "VIEWPORT", "TOGGLE_BUTTON", "TABLE"):
+                continue
+            require(not node.get_child_count(), "WINDOW")
+            if role == "CHECK_BOX":
+                require(name and label(name) == name and len(checks) < 16, "CONTROL")
+                checks.append(dict(path=path, label=name, checked=states.contains(S.CHECKED)))
+            elif role in ("BUTTON", "PUSH_BUTTON"):
+                if safe_command(name) and sole_action(node, "click"):
+                    snap.control(node, role, states, path, [])
+            elif role == "TEXT":
+                require(not snap.fields and states.contains(S.EDITABLE) and not states.contains(S.READ_ONLY)
+                        and {"Text", "EditableText"} <= set(node.get_interfaces()), "CONTROL")
+                snap.control(node, role, states, path, [])
+            else:
+                require(role in ("LABEL", "STATIC", "SCROLL_BAR", "TABLE_COLUMN_HEADER"), "WINDOW")
+        snap.targets.sort(key=lambda pair: pair[0]["kind"] == "press")
+        require(2 <= len(snap.targets) <= 16 and snap.targets[0][0].get("value") == self.value
+                and len({title(c) for c, _ in snap.targets}) == len(snap.targets), "CONTROL")
+        child = (snap.caption, layout, [{**c, "value": None} for c, _ in snap.targets])
+        if self.child is None:
+            self.child = child
+        require(child == self.child, "CONTROL")
+        return {**info, "checks": checks}
+
+
 class Snapshot:
     def __init__(self, session):
         self.session = session
@@ -314,10 +541,11 @@ class Snapshot:
         self.lines = []
         self.clocks = []
         self.menus = []
+        self.dialog_items = []
         self.bar = None
         self.toolbars, self.canvases = [], []
         self.popups = {}
-        self.window = session.window()
+        self.window = session.table_dialog.window(session) if session.table_dialog else session.window()
         self.gtk4 = None
         if session.app is not None and session.app.get_toolkit_name() == "GTK":
             version = session.app.get_toolkit_version() or ""
@@ -325,8 +553,10 @@ class Snapshot:
                 self.gtk4 = version
         self.caption = self.window.get_name() or ""
         require(size(self.caption) <= 240, "LIMIT")
-        self.dialog = role_of(self.window) == "DIALOG"
-        if self.dialog:
+        self.dialog = not session.table_dialog and role_of(self.window) == "DIALOG"
+        if session.table_dialog:
+            details = session.table_dialog.inspect(self)
+        elif self.dialog:
             require(self.caption == session.dialog_title, "WINDOW")
             self.dialog_fields(self.window, [])
             require(1 <= len(self.targets) <= 16 and
@@ -359,6 +589,10 @@ class Snapshot:
             self.view["calculation"] = self.calculation
         if session.menus is not None:
             self.view["menus"] = self.menus
+            if self.dialog_items:
+                self.view["dialogItems"] = self.dialog_items
+        if session.table_dialog:
+            self.view["dialog"] = details
 
     def add_text(self, text, line=False):
         self.length += len(text.encode("utf-8"))
@@ -514,6 +748,10 @@ class Snapshot:
         require(0 <= count <= (128 if groups else 32) and count + self.count <= 480
                 and len(path) < MAX_PATH, "LIMIT")
         self.count += count
+        if not groups and len(path) + 2 <= MAX_PATH:
+            entries = [pair for pair, *_ in dialog_items(self.session, parent, self.session.menus)]
+            if len(entries) <= 16:
+                self.dialog_items = entries
         items = []
         for index in range(count):
             node = parent.get_child_at_index(index)
@@ -813,7 +1051,8 @@ class Snapshot:
 
 
 class Session:
-    def __init__(self, process, executable, desktop, menus, selection=False, blank=False):
+    def __init__(self, process, executable, desktop, menus, selection=False, blank=False, open_dialog=None):
+        self.table_dialog = TableDialog(open_dialog) if open_dialog else None
         self.blank = blank
         self.blank_node = None
         self.selection = SelectionText() if selection else None
@@ -869,6 +1108,9 @@ class Session:
                 gtk4 = self.app.get_toolkit_name() == "GTK" and (
                     self.app.get_toolkit_version() or "").startswith("4.")
                 settle(0.85 if gtk4 else 0.18)
+                if self.table_dialog:
+                    self.table_dialog.open(self)
+                    return Snapshot(self)
                 result = Snapshot(self)
                 if result.targets or result.lines or result.menus:
                     self.frame = result.window
@@ -994,6 +1236,11 @@ class Session:
         states = available(node)
         kind = target["kind"]
         require(gtk_button or fresh.document or enabled(states), "CONTROL")
+        if self.table_dialog:
+            require(request.get("strictView") is True and self.table_dialog.row is None
+                    and self.table_dialog.window(self) == fresh.window
+                    and (kind == "press" if self.table_dialog.value else kind in ("text", "multiline")),
+                    "CONTROL")
         if kind == "menu":
             require(self.menus and target["groups"][0] in self.menus
                     and fresh.view == previous.view and "value" not in request
@@ -1010,6 +1257,7 @@ class Session:
         value = request.get("value")
         if kind in ("text", "multiline"):
             require(isinstance(value, str) and size(value) <= 512, "INPUT")
+            require(not self.table_dialog or value.strip(), "INPUT")
             allowed = "\n\r\t" if kind == "multiline" else ""
             require(not any(unicodedata.category(ch) == "Cc" and ch not in allowed
                             for ch in value) and not re.search("[\u202a-\u202e\u2066-\u2069]", value),
@@ -1040,6 +1288,13 @@ class Session:
                 require(action is not None, "CONTROL")
             success = Atspi.Action.do_action(node, action)
         require(success, "ACTION")
+        if self.table_dialog:
+            if kind == "press":
+                self.table_dialog.row = ()  # Require and pin exactly one independently observed row.
+            else:
+                self.table_dialog.value = value
+            settle(0.25)
+            return Snapshot(self)
         if fresh.document:
             self.draft = (fresh.document, value)
             settle(0.42)
@@ -1134,9 +1389,12 @@ def run():
     selection = sys.argv[3:] == ["--selection-text"]
     option = sys.argv[3] if len(sys.argv) == 4 else None
     blank = {"--blank-document=file": "file", "--blank-document=new": "new"}.get(option)
-    if selection or blank:
+    dialog = None
+    if option and option.startswith("--open-dialog="):
+        dialog = dialog_scope(option.removeprefix("--open-dialog="))
+    if selection or blank or dialog:
         require(root == "/run/any2mcp" and os.path.isfile("/.dockerenv"), "SESSION")
-    menus = menu_scope(option) if option is not None and not (selection or blank) else None
+    menus = menu_scope(option) if option is not None and not (selection or blank or dialog) else None
     require(re.fullmatch(r"/usr/bin/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}", executable)
             and os.path.realpath(executable) == executable and os.path.isfile(executable)
             and os.access(executable, os.X_OK) and os.stat(executable).st_uid == 0
@@ -1167,7 +1425,7 @@ def run():
     process = subprocess.Popen([executable, *args], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        Session(process, executable, desktop, menus, selection, bool(blank)).serve()
+        Session(process, executable, desktop, menus, selection, bool(blank), dialog).serve()
     finally:
         # Never signal a process looked up via metadata or an accessibility node.
         if process.poll() is None:

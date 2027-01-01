@@ -122,7 +122,7 @@ BLANK=$(docker image inspect --format '{{.Id}}' any2mcp-blank:0.75)
 
 > 用 a2m_catalog 查找正文框。创建 invite，参数 topic 和 host。训练用 Launch、Ivy 和 Design、Sam，留出 Roadmap、Lee。每份期望正文两行，第一行为 Topic 后跟一个空格和主题，第二行为 Host 后跟一个空格和主持人。把正文框的工具名填到 compose，设置 repeat 为 true。用 a2m_plan 检查模板，用 a2m_draft 保存并返回文件路径。
 
-也可以只给输入和期望输出让系统推荐控件，指定 `search` 限定候选，或在每组训练里写 `steps` 指定操作顺序。三种方式和 `compose` 互斥。参数均为字符串。模板每个参数只替换一次，值不换行。整数范围控件只演示整数时只接受规范整数字符串。
+也可以只给输入和期望输出让系统推荐控件，指定 `search` 限定候选，或在每组训练里写 `steps` 指定操作顺序。三种方式和 `compose` 互斥。参数均为字符串。模板每个参数只替换一次，值不换行。整数范围控件只演示整数时只接受规范整数字符串。手写 `steps` 时可用 `integerRange` 为所有参数指定一个整数闭区间。训练、留样和调用都要求十进制整数字符串，拒绝前导零、正号、负零和越界值。
 
 把草案路径赋给 `DRAFT`，先单独执行第一行。核对程序、镜像、可操作的控件、样本和目标路径后，把 `approval` 赋给 `APPROVAL` 再执行第二行。
 
@@ -133,6 +133,27 @@ BLANK=$(docker image inspect --format '{{.Id}}' any2mcp-blank:0.75)
 ```
 
 将输出的 `mcp.json` 接入客户端，试用 `desktop_task_invite` 和 `desktop_read`。本次授权允许反复启动和编辑测试窗口，后续业务调用不会逐次请求确认。仅用于可安全重复的操作，不能用于真实发送邀请、会议预约或支付。
+
+### 从对话框向主窗口表格添加一行
+
+以下示例在隔离 Linux 镜像中运行 Gpick。适用于主窗口有一张空表，菜单直接打开同一进程的非模态 GTK 对话框，填一个空白文本框并按一次按钮后，对话框仍打开且表格恰好多出一行的情况。
+
+```sh
+docker build --target tables -t any2mcp-tables:0.76 - < examples/desktop-live/Dockerfile
+TABLES=$(docker image inspect --format '{{.Id}}' any2mcp-tables:0.76)
+"$CLI" app-kit window /usr/bin/gpick --linux-image "$TABLES" --menu Tools --confirm-open --out .any2mcp/color-menu
+```
+
+将 `author.json` 交给 Agent，让它查看 `dialogItems` 并建议一条菜单路径。预览只读取标题。以下命令会在每次预览启动时实际激活指定菜单项，请先确认它在临时环境中可以安全重复执行。路径由两段原始标题用 ` › ` 分隔，不接受任意层级的菜单。只能与 `--linux-image` 配合，不能与其他启动模式或 `--menu` 合用。
+
+```sh
+"$CLI" app-kit window /usr/bin/gpick --linux-image "$TABLES" --open-dialog 'Tools › Text Parser...' \
+  --confirm-open --confirm-edit --out .any2mcp/color-dialog
+```
+
+将新的 `author.json` 交给 Agent。可让它将三个 0 到 255 的参数写成 `rgb(18, 52, 86)` 这样的文本，按 Add，再读取新增行里的 `#123456`。每条训练的 `steps` 依次填 `{tool, value}` 和按钮名，使用 `integerRange` 的 `min`、`max`，以及 `repeat: true`。至少用两条训练记录和一条独立留样，要求大小写完全一致。
+
+按上文 `record-window` 流程单独审批。检查菜单路径、对话框、选项状态、表头、操作顺序和授权的参数范围。程序仅从训练结果确定输出列，重连后会用留样复核。每次业务调用在全新窗口重复两次，只返回软件实际读到的值。遇到控件或结果变化即停止。请在同一 MCP 连接中读取 `desktop_read` 与 `live://session/export/txt`，容器关闭后不保留调色板。更新窗口桥后请重新录制旧的 Linux 服务。
 
 ## 从三组示范生成第一个查表工具
 

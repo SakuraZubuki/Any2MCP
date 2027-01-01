@@ -27,6 +27,24 @@ def node(role, name="", *children, actions=(), hidden=False):
 
 
 class EntryTests(unittest.TestCase):
+    def test_dialog_scope_is_an_exact_isolated_pair(self):
+        parse = bridge.dialog_scope
+        self.assertEqual(parse('["Tools","Parse…"]'), ["Tools", "Parse…"])
+        for raw in ['[]', '["Tools",1]', '["Tools","Save..."]', '["Tools","Parse"]',
+                    '["File","Parse..."]', '["Tools","Token…"]', '["Tools","A…B..."]',
+                    '["Tools","Parse...","Add"]', '["Tools","Parse... "]']:
+            with self.assertRaisesRegex(bridge.Failure, "INPUT"):
+                parse(raw)
+        option = '--open-dialog=["Tools","Parse..."]'
+        for root, args, code in [("/tmp", [option], "SESSION"), ("/run/any2mcp", [option], "SESSION"),
+                                 ("/run/any2mcp", [option, "--selection-text"], "INPUT")]:
+            with patch.object(bridge.sys, "argv", ["session", "/usr/bin/example", root, *args]), \
+                    patch.object(bridge.sys, "platform", "linux"), \
+                    patch.object(bridge.os, "geteuid", return_value=7), \
+                    patch.object(bridge.os.path, "isfile", return_value=False), \
+                    self.assertRaisesRegex(bridge.Failure, code):
+                bridge.run()
+
     def test_blank_start_never_reuses_a_file_or_configuration(self):
         with TemporaryDirectory() as root:
             create = lambda mode: bridge.blank_args("/usr/bin/editor", root, mode)
@@ -67,6 +85,183 @@ class SessionTests(unittest.TestCase):
         self.action.get_n_actions.side_effect = lambda n: len(n.actions)
         self.action.get_action_name.side_effect = lambda n, i: n.actions[i]
         self.session = bridge.Session(NS(pid=7), None, None, {"Edit"})
+
+    def table_dialog(self, menus=None):
+        def part(role, name="", *children, actions=()):
+            n = node(role, name, actions=actions)
+            n.get_description = lambda: ""
+            n.children = list(children)
+            n.get_child_count = n.children.__len__
+            n.get_child_at_index = n.children.__getitem__
+            for c in children:
+                c.get_parent = lambda: n
+            return n
+
+        click = ("click",)
+        leaf = part("MENU_ITEM", "Parse...", actions=click)
+        leaf.flags.remove(S.SHOWING)
+        heading = part("MENU", "Tools", leaf, actions=click)
+        table = part("TABLE", "", *(part("TABLE_COLUMN_HEADER", h) for h in ("Icon", "Result")))
+        table.get_interfaces = lambda: {"Table"}
+        cell = part("TABLE_CELL", "observed")
+        cell.value = "observed"
+        cell.get_interfaces = lambda: {"Text"}
+        row = [part("TABLE_CELL"), cell]
+        for c in row:
+            c.get_parent = lambda: table
+        frame = part("FRAME", "Sheet", part("MENU_BAR", "", heading), table)
+        frame.flags.add(S.ACTIVE)
+        field = part("TEXT")
+        field.value = ""
+        field.flags.update((S.EDITABLE, S.MULTI_LINE))
+        field.get_interfaces = lambda: {"Text", "EditableText"}
+        field.get_relation_set = lambda: []
+        check = part("CHECK_BOX", "Option")
+        add = part("BUTTON", "Append", actions=click)
+        dialog = part("DIALOG", "Input", check, field, add, part("BUTTON", "Close", actions=click))
+        dialog.flags.add(S.ACTIVE)
+        app = part("APPLICATION", "", frame)
+        app.get_toolkit_name = lambda: "gtk"
+        dialog.get_parent = lambda: app
+        pair = ["Tools", "Parse..."] if menus is None else None
+        self.session = bridge.Session(NS(pid=7), None, part("DESKTOP", "", app), menus, open_dialog=pair)
+        self.session.verify = lambda: None
+        self.session.app = app
+
+        def dispatch(target, index):
+            self.assertEqual(index, 0)
+            if target is heading:
+                leaf.flags.add(S.SHOWING)
+            elif target is leaf:
+                leaf.flags.remove(S.SHOWING)
+                app.children.append(dialog)
+                frame.flags.remove(S.ACTIVE)
+            else:
+                self.assertIs(target, add)
+                table.children.extend(row)
+            return True
+
+        self.action.do_action.side_effect = dispatch
+        api = bridge.Atspi
+        api.Table.get_n_columns.return_value = 2
+        api.Table.get_n_rows.side_effect = lambda n: len(n.children) // 2 - 1
+        api.Table.get_column_header.side_effect = lambda n, i: n.children[i]
+        api.Table.get_accessible_at.side_effect = lambda n, r, i: n.children[2 + i]
+        api.Text.get_character_count.side_effect = lambda n: len(n.value)
+        api.Text.get_text.side_effect = lambda n, a, b: n.value[a:b]
+        api.EditableText.set_text_contents.side_effect = lambda n, v: setattr(n, "value", v) or True
+        return NS(app=app, frame=frame, heading=heading, leaf=leaf, table=table, row=row, dialog=dialog,
+                  field=field, check=check, add=add, cell=cell)
+
+    def test_gtk_dialog_discovery_is_scoped_read_only_and_bounded(self):
+        tree = self.table_dialog(frozenset())
+        read = lambda: bridge.Snapshot(self.session).view
+        self.assertNotIn("dialogItems", read())
+        self.session.menus = {"Tools"}
+        self.assertEqual(read()["dialogItems"], [["Tools", "Parse..."]])
+        self.assertEqual(read()["controls"], [])
+        for i in range(16):
+            item = node("MENU_ITEM", f"Inspect {i}…", actions=("click",))
+            item.get_parent = lambda: tree.heading
+            item.flags.remove(S.SHOWING)
+            tree.heading.children.append(item)
+        self.assertNotIn("dialogItems", read())
+        self.action.do_action.assert_not_called()
+
+    def test_gtk_dialog_checks_menu_and_empty_table_before_activation(self):
+        for change in [
+            lambda t: t.leaf.flags.remove(S.ENABLED),
+            lambda t: t.heading.children.append(t.leaf),
+            lambda t: setattr(t.heading, "actions", ("click", "activate")),
+            lambda t: setattr(t.leaf, "get_process_id", lambda: 8),
+            lambda t: t.table.children.extend(t.row),
+            lambda t: t.frame.children.append(t.table),
+        ]:
+            change(self.table_dialog())
+            with self.assertRaises(bridge.Failure):
+                self.session.begin()
+        self.action.do_action.assert_not_called()
+        tree = self.table_dialog()
+        self.action.do_action.side_effect = lambda n, i: True  # leaf never appears
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.begin()
+        self.action.do_action.assert_called_once_with(tree.heading, 0)
+
+    def test_gtk_dialog_pins_the_owners_objects_checks_and_titles(self):
+        for change in [
+            lambda t: t.app.children.append(t.dialog),
+            lambda t: setattr(t.dialog, "get_process_id", lambda: 8),
+            lambda t: setattr(t.dialog, "get_name", lambda: "Replaced"),
+            lambda t: setattr(t.table.children[0], "get_name", lambda: "Changed"),
+            lambda t: setattr(t.field, "get_role", node("PASSWORD_TEXT").get_role),
+            lambda t: t.dialog.children.append(t.field),
+            lambda t: t.check.flags.add(S.CHECKED),
+            lambda t: t.add.flags.remove(S.SENSITIVE),
+            lambda t: t.dialog.children.__setitem__(2, NS(**vars(t.add), replacement=True)),
+        ]:
+            tree = self.table_dialog()
+            before = self.session.begin()
+            change(tree)
+            with self.assertRaises(bridge.Failure):
+                self.session.act(before, dict(target=before.targets[0][0], value="draft", strictView=True))
+        bridge.Atspi.EditableText.set_text_contents.assert_not_called()
+
+    def test_gtk_dialog_permits_only_one_verified_edit_then_one_observed_row(self):
+        tree = self.table_dialog()
+        before = self.session.begin()
+        self.assertEqual(before.view["dialog"], dict(
+            frame="Sheet", menuPath=[0, 0, 0], tablePath=[1], columns=["Icon", "Result"],
+            checks=[dict(path=[0], label="Option", checked=False)]))
+        field, button = before.view["controls"]
+        write = dict(target=field, value="draft", strictView=True)
+        press = dict(target=button, strictView=True)
+        for bad in [press, dict(write, value=" "), dict(target=field, value="draft")]:
+            with self.assertRaises(bridge.Failure):
+                self.session.act(before, bad)
+        edited = self.session.act(before, write)
+        self.assertEqual(edited.view["lines"], [])
+        with self.assertRaises(bridge.Failure):
+            self.session.act(edited, dict(write, target=edited.targets[0][0]))
+        appended = self.session.act(edited, press)
+        self.assertEqual(appended.view["lines"], ["", "observed"])
+        self.assertEqual(bridge.Snapshot(self.session).view, appended.view)
+        with self.assertRaises(bridge.Failure):
+            self.session.act(appended, press)
+        self.assertEqual(self.action.do_action.call_count, 3)
+        tree.cell.value = "other"
+        with self.assertRaisesRegex(bridge.Failure, "READ"):
+            bridge.Snapshot(self.session)
+
+    def test_gtk_dialog_rejects_acknowledgements_without_matching_readback(self):
+        for bad in ("no write", "early row", "no row", "extra row", "false cell", "lost field"):
+            t = self.table_dialog()
+            before = self.session.begin()
+            field, button = before.view["controls"]
+
+            def write(n, value):
+                if bad != "no write":
+                    n.value = value
+                if bad == "early row":
+                    t.table.children.extend(t.row)
+                return True
+
+            bridge.Atspi.EditableText.set_text_contents.side_effect = write
+            request = dict(target=field, value="draft", strictView=True)
+            if bad in ("no write", "early row"):
+                with self.assertRaises(bridge.Failure):
+                    self.session.act(before, request)
+                continue
+            edited = self.session.act(before, request)
+            if bad == "no row":
+                t.row.clear()
+            if bad == "extra row":
+                t.row.extend(t.row)
+            if bad == "false cell":
+                t.cell.value = "different"
+            if bad == "lost field":
+                t.field.value = ""
+            with self.assertRaises(bridge.Failure):
+                self.session.act(edited, dict(target=button, strictView=True))
 
     def test_clock_tracks_wall_time_on_one_inert_leaf(self):
         self.session.menus = None

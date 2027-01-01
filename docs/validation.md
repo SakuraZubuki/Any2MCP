@@ -110,7 +110,17 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 - **使用**　另一名 Agent 只看业务 MCP 和第二轮两组验收输入。两个服务各有一个拟稿工具和一个读取工具。每个服务拟稿两次，共四次，无纠正或重试，`desktop_read` 和导出均逐字相同。临时内容未保存或发送。
 - **复验**　另用安装包做连续调用、重连重放、非字符串和换行拒绝，再在[重建镜像](#从软件窗口学习业务工具)用不同示范跑自动测试。脚本回放不计入模型通过次数。原窗口桥的摘要已变化，升级后须重新录制 Linux 窗口。
 
-Gpick 仍未生成服务。另行观察发现 Text Parser 可接收 `rgb(…)`，结果能从新增调色板行回读。该流程要切换对话框和主窗口，超出单窗口授权范围。没有用本地换算替代界面结果。
+### Gpick 跨窗口复测
+
+0.76 使用相同版本的 Gpick，在隔离镜像中增加了[菜单与对话框授权](installation.md#从对话框向主窗口表格添加一行)。原版 0/5 保留，以下结果不计入初次接入。
+
+1. 操作者指定 Tools 分支。独立 Codex Agent 只看开发用 MCP，第一次自动规划返回 `APP_KIT_UNAVAILABLE`，建议的 Color Space Sampler 也因 `DESKTOP_WINDOW` 停止。告知其当前支持的操作是一个空白文本框、一次按键、主窗口表格新增一行。它第二次选择 Text Parser，操作者确认后打开。
+2. Agent 以 `red`、`green`、`blue` 三个 0 至 255 的整数字符串为参数，提交三条示范和两条独立留样。审阅后仅允许写 Document 和按 Add。每条样本在两个独立实例中运行。两个表头均为 Color，仅第二列匹配全部训练值。留样确认了 `cell:1`。服务直接读取可见单元格的名称和文本，二者必须相同。
+3. 另一个没有见过示范的 Codex Agent 获得业务服务和两组顺序打乱的分量。两次均首次选对参数，回读和文本导出分别为 `#0D52AE`、`#D12F82`，未做客户端纠正。使用会话默认模型，未锁定快照。自动测试另用不同示范，检查重连、连续操作及无效参数拒绝。
+
+4. 将上述适用条件放入工具目录后，新开一个 Codex Agent，仅提供相同的菜单目录和目标。它第一次就建议 Text Parser。此次只验证了菜单选择，未授权其操作窗口或编写草案。
+
+所有试写均在一次性调色板上。不支持任意弹窗、多个输入框或向已有表格追加。
 
 ### 四个服务的组合验收
 
@@ -169,14 +179,14 @@ Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说
 
 ## 从软件窗口学习业务工具
 
-先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`，再用 [Qt 镜像](desktop/desktop-live.md#qt-应用)准备 `QT`，重建[草稿镜像](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT`。按[空白正文示例](installation.md#从软件窗口学习业务工具)准备 `BLANK`。八项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
+先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`，再用 [Qt 镜像](desktop/desktop-live.md#qt-应用)准备 `QT`，重建[草稿镜像](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT`。按[空白正文示例](installation.md#从软件窗口学习业务工具)准备 `BLANK`，按[对话框示例](installation.md#从对话框向主窗口表格添加一行)准备 `TABLES`。九项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
 
 ```sh
 docker build --target bluefish -t any2mcp-bluefish:0.69 - < examples/desktop-live/Dockerfile
 BLUEFISH=$(docker image inspect --format '{{.Id}}' any2mcp-bluefish:0.69)
 ANY2MCP_WINDOW_IMAGE="$IMG" ANY2MCP_WINDOW_FORMS_IMAGE="$FORMS" ANY2MCP_BLUEFISH_IMAGE="$BLUEFISH" \
   ANY2MCP_WINDOW_QT_IMAGE="$QT" ANY2MCP_WINDOW_DRAFTS_IMAGE="$EDIT" ANY2MCP_WINDOW_BLANK_IMAGE="$BLANK" \
-  node --test test/app-kit-window-live.test.mjs
+  ANY2MCP_WINDOW_TABLE_IMAGE="$TABLES" node --test test/app-kit-window-live.test.mjs
 ```
 
 **AbiWord 复测**　原模式下仍为零候选。0.74 显式启用[隔离选区](installation.md#从软件窗口学习业务工具)，使用重建镜像中的 AbiWord 3.0.6 和 GTK 3。独立 Codex Agent 只看任务与开发用 MCP，提交两组训练和一组保留样本。审批后生成交接稿工具，两份新稿均首次成功，正文与导出逐字相同。自动测试用同一套示范分别验证 FocusWriter 和 AbiWord。已确认 gedit 的常规文本框不会被当作绘图区。此路径需要可独立验证的全选和工具栏操作，不能推及任意画布。原版 0/3 结果不变。
@@ -261,6 +271,16 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" \
 | 忽略旧样本红 29、绿 170、蓝 99，实际取蓝 174、红 13、绿 82 | RGB | `#0d52ae` |
 
 三题各发起一次写入，参数均正确，没有重试。使用本次会话默认模型，未锁定独立版本号。工具集和历史实验不同，不能直接比较模型成绩。[自动回归](../test/live-linux-goals.test.mjs)可复验红蓝次序和结果，无法复验模型选择。
+
+**七项直接调用复测**　0.76 从安装包生成六个服务。三个独立 Codex Agent 各做一组，组内共用对话，每题使用新的 MCP 连接和空白窗口。先固定题目、可用工具、写入顺序、参数和期望结果。只给 Agent 任务、调用格式和实际工具目录。客户端通过 SDK 转发模型给出的工具名和参数，允许只读检查，未使用 `live-agent`、`--pipe-result` 或按键纠错。结束时由客户端另行调用 `desktop_read`，有文本导出的再逐字核对。多一次写入也算失败。
+
+| 任务与工具范围 | 回读结果 | 首次通过 |
+| --- | --- | --- |
+| [MATE Calculator 逐键输入](../test/live-linux.test.mjs)后按等号，原样写入 Mousepad、Pluma、Mousepad | `28 + 47 → 75`、`53 × 24 → 1272`、`37 + 58 → 95`。每题按六个键，写一次文档 | 3/3 |
+| [Galculator 四则运算和 Mousepad 编辑](../test/live-linux-operations.test.mjs)，只把计算器读数交给重复末行操作 | `26 × 13 → 338`、`135 ÷ 5 → 27`。各写两次，文档均为两行相同数字 | 2/2 |
+| [Gucharmap 字号](../test/live-linux-effects.test.mjs)，同时提供放大和缩小 | 17 缩小到 14.0，32 放大到 38.0。各一次写入 | 2/2 |
+
+使用会话默认 Codex 模型，未锁定快照。没有重试。链接指向生成服务所用的控件和任务配置，常规测试不会自动运行这三个 Agent。这里测量的是在已生成工具上执行任务的能力。客户端和工具集与早期试验有差异，无法单独估计更换模型的影响。
 
 **历史小模型实验**　Qwen3-4B 的记录只用于追溯早期错误，不再作为模型验收依据。原始实验见 `git show 146f9c1:docs/validation.md`。[参数检查](../src/live/agent-fields.ts)和 `--pipe-result` 传值均属执行层，不能据此认定模型独立选对工具或参数。
 

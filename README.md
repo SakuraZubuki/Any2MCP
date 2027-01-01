@@ -22,6 +22,8 @@
 
 [四个服务的组合验收](docs/validation.md#四个服务的组合验收)让 Agent 从日历和歌单取值，按时长分别在 KWrite 和 Xpad 拟交接稿。另测了两个歌单没有同名文件时停止写入。两个编辑器都只支持临时空白稿。
 
+[跨窗口示例](docs/installation.md#从对话框向主窗口表格添加一行)用 Gpick 示范如何从对话框填表，再从主窗口新增的一行读取结果。菜单、录制和写入范围要单独核对。
+
 如果公开命令无法直接录制，可以[让自己的 Agent 补充命令行接口](docs/validation.md#让自己的-agent-补充命令行接口)。示例用 Audacious 追加静音样本，用 Timewarrior 登记工作时段，均需先审查应用专用代码。
 
 其他业务可用自定义适配器。源码包含[腾讯会议预约示例](examples/app-kit/tmeet.mjs)和[网易云歌单模板](examples/app-kit/ncm.mjs)，均默认关闭，尚未用真实账号验证。

@@ -81,7 +81,11 @@ export async function loadLive(directory: string, pin: string, grant: Grant) {
   if ((m.source.type === 'chain' ? m.source.withImage : undefined) !== grant.withLinuxImage)
     throw Error('DESKTOP_IMAGE_GRANT')
   if (grant.readOnly && !m.storeId) throw new Error('LIVE_STORE_TARGET')
-  authorize(grant, m.edit && !grant.readOnly)
+  // Opening a scoped dialog activates a menu item even for a read-only preview.
+  authorize(
+    grant,
+    (m.edit && !grant.readOnly) || (m.source.type === 'desktop' && !!m.source.openDialog),
+  )
   if (m.storeId && !grant.confirmStore) throw new Error('LIVE_CONFIRM_STORE')
   if (grant.readOnly) return { ...m, edit: false, actions: m.actions.filter((a) => !a.mutates) }
   return m

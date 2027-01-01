@@ -31,7 +31,7 @@ async function teach(
   t,
   target,
   examples,
-  { image: selected = image, options = [], fields, validate } = {},
+  { image: selected = image, options = [], openDialog, select, validate } = {},
 ) {
   assert.match(selected, /^sha256:[a-f0-9]{64}$/)
   async function kit(...args) {
@@ -40,29 +40,61 @@ async function teach(
   }
   const root = await realpath(await mkdtemp(join(tmpdir(), 'any2mcp-window-')))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const view = await kit(
-    'window',
-    target,
-    '--linux-image',
-    selected,
-    '--confirm-open',
-    '--out',
-    join(root, 'view'),
-    ...options,
-  )
+  const preview = (dir, ...args) =>
+    kit(
+      'window',
+      target,
+      '--linux-image',
+      selected,
+      '--confirm-open',
+      '--out',
+      join(root, dir),
+      ...args,
+    )
+  if (openDialog) {
+    const menu = await preview('menu', '--menu', openDialog[0])
+    const path = openDialog.join(' › ')
+    assert.deepEqual(
+      menu.dialogItems.find((item) => item.join(' › ') === path),
+      openDialog,
+    )
+    assert.ok(!menu.controls.some((c) => c.title === path))
+    await connect((await load(menu.author)).mcpServers.author, async (client) => {
+      const catalog = await call(client, 'a2m_catalog', {})
+      assert.deepEqual(catalog.dialogItems, menu.dialogItems)
+      assert.match(catalog.dialogGuidance, /one blank text field/)
+      await assert.rejects(
+        call(client, 'a2m_plan', {
+          name: 'sample',
+          training: [
+            { input: { n: '11' }, output: 'A' },
+            { input: { n: '22' }, output: 'B' },
+          ],
+          heldOut: [{ input: { n: '33' }, output: 'C' }],
+        }),
+        /APP_KIT_WINDOW_VERIFICATION/,
+      )
+    })
+    options = ['--open-dialog', path, '--confirm-edit']
+  }
+  const view = await preview('view', ...options)
+  assert.deepEqual(view.dialog?.openDialog, openDialog)
   const blankDocument = options[0] === '--blank-document' ? options[1] : undefined
   const author = (await load(view.author)).mcpServers.author
   const draft = await connect(author, async (client, tools) => {
     assert.deepEqual(tools, ['a2m_catalog', 'a2m_draft', 'a2m_plan'])
-    const { controls } = await call(client, 'a2m_catalog', {})
-    function control(title, kind) {
-      const matches = controls.filter((c) => (!title || c.title === title) && c.kind === kind)
+    const { controls, dialog } = await call(client, 'a2m_catalog', {})
+    assert.deepEqual(dialog, view.dialog)
+    function control(title, ...kinds) {
+      const matches = controls.filter(
+        (c) => (!title || c.title === title) && kinds.includes(c.kind),
+      )
       assert.equal(matches.length, 1, title)
       return matches[0].name
     }
     const title = blankDocument === 'file' ? 'Untitled.txt' : 'Document'
-    const chosen = fields
-      ? fields.map((label) => control(label, 'range'))
+    const chosen = select
+      ? select(control, dialog)
       : [control(view.clock ? undefined : title, 'multiline')]
     if (blankDocument) {
       assert.deepEqual(controls, [{ name: chosen[0], title, kind: 'multiline' }])
@@ -94,6 +126,7 @@ async function teach(
     }))
   assert.deepEqual(review.lesson, lesson)
   assert.deepEqual(review.clock, view.clock)
+  assert.deepEqual(review.dialog, view.dialog)
   assert.equal(review.blankDocument, blankDocument)
   if (blankDocument) assert.deepEqual(review.controls, view.controls)
   if (options.includes('--selection-text')) {
@@ -327,7 +360,7 @@ test(
       }),
       {
         image: forms,
-        fields: ['Red:', 'Green:', 'Blue:'],
+        select: (control) => ['Red:', 'Green:', 'Blue:'].map((label) => control(label, 'range')),
         async validate(client, name) {
           const { inputSchema } = (await client.listTools()).tools.find((t) => t.name === name)
           for (const field of Object.values(inputSchema.properties)) {
@@ -348,5 +381,69 @@ test(
     assert.equal(task.channel, 'desktop_set_color_name')
     await replay(rgb(11, 222, 245), rgb(253, 0, 174), rgb(255, 255, 255), rgb(0, 0, 0))
     await replay(rgb(20, 33, 58))
+  },
+)
+
+const table = process.env.ANY2MCP_WINDOW_TABLE_IMAGE
+test(
+  'App Kit learns RGB input and reads the hex cell in the Gpick Text parser dialog',
+  { skip: !table, timeout: 300000 },
+  async (t) => {
+    const rgb = (red, green, blue, output) => ({ input: { red, green, blue }, output })
+    const first = rgb('13', '82', '174', '#0D52AE')
+    const second = rgb('209', '47', '130', '#D12F82')
+    const { task, replay } = await teach(
+      t,
+      '/usr/bin/gpick',
+      (field, _menu, [, add]) => ({
+        name: 'rgb_to_hex',
+        repeat: true,
+        integerRange: { min: 0, max: 255 },
+        training: [
+          {
+            ...rgb('18', '52', '86', '#123456'),
+            steps: [{ tool: field, value: 'rgb(18,52,86)' }, add],
+          },
+          {
+            ...rgb('34', '229', '137', '#22E589'),
+            steps: [{ tool: field, value: 'rgb(34,229,137)' }, add],
+          },
+        ],
+        heldOut: [rgb('255', '0', '163', '#FF00A3')],
+      }),
+      {
+        image: table,
+        openDialog: ['Tools', 'Text Parser...'],
+        select(control, dialog) {
+          assert.equal(dialog.title, 'Text parser')
+          assert.deepEqual(dialog.columns, ['Color', 'Color', 'Name'])
+          const css = dialog.checks.find((c) => c.label === 'CSS rgb()')
+          assert.equal(css.checked, true)
+          assert.ok(css.path.length)
+          return [control(undefined, 'multiline', 'text'), control('Add', 'press')]
+        },
+        async validate(client, name) {
+          const initial = await call(client, 'desktop_read', {})
+          for (const input of [
+            { ...first.input, red: '13.5' },
+            { ...first.input, green: '082' },
+            { ...first.input, blue: '256' },
+            { ...first.input, red: '-1' },
+            { ...first.input, green: 82 },
+            { red: '13', green: '82' },
+          ]) {
+            assert.equal((await client.callTool({ name, arguments: input })).isError, true)
+            assert.deepEqual(await call(client, 'desktop_read', {}), initial)
+          }
+        },
+      },
+    )
+    assert.equal(task.channel, 'cell:1')
+    assert.deepEqual(
+      task.plan.steps.map((step) => step.kind),
+      ['template', 'fixed'],
+    )
+    await replay(first, second)
+    await replay(first)
   },
 )

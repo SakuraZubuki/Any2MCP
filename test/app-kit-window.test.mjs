@@ -14,7 +14,7 @@ import {
   recordWindow,
 } from '../dist/app-kit/window.js'
 import { save } from '../dist/app-kit/workspace.js'
-import { manifest, seal } from '../dist/live/manifest.js'
+import { loadLive, manifest, seal } from '../dist/live/manifest.js'
 import { desktopApproval } from '../dist/live/desktop.js'
 import { desktopSource, hash } from '../dist/live/local.js'
 import { control } from '../dist/live/desktop-host.js'
@@ -171,6 +171,24 @@ test('window catalog masks private controls and cannot mix author modes', async 
     { blankDocument: 'new', linuxImage, menu: ['Edit'] },
     { blankDocument: 'new', linuxImage, selectionText: true },
     { blankDocument: 'other', linuxImage },
+    { confirmEdit: true, linuxImage },
+    { openDialog: 'Tools › Parse...', linuxImage },
+    { openDialog: 'Tools › Parse...', confirmEdit: true },
+    ...[
+      'Tools',
+      'Tools › Parse',
+      'Tools › Parse... › Add',
+      'File › Save...',
+      'Tools › Run...',
+      'Tools › Parse...more...',
+      'Tools › Password...',
+    ].map((openDialog) => ({ openDialog, linuxImage, confirmEdit: true })),
+    ...[{ menu: ['Tools'] }, { selectionText: true }, { blankDocument: 'new' }].map((options) => ({
+      ...options,
+      openDialog: 'Tools › Parse...',
+      confirmEdit: true,
+      linuxImage,
+    })),
   ]) {
     await assert.rejects(
       inspectWindow('untrusted', { out, confirmOpen: true, ...options }),
@@ -237,6 +255,117 @@ test('offline template planning seals approved slots and refuses a different hel
   await writeFile(file, JSON.stringify({ pin, lesson: { ...lesson, name: 'changed' } }))
   await assert.rejects(recordWindow(file, grant), /APP_KIT_CHANGED/)
   assert.equal((await readdir(root)).length, 2)
+})
+
+test('a dialog preview still needs activation consent and authorizes a single append trace', async (t) => {
+  const { root, file, m, out } = await windowFixture(t)
+  const digest = m.source.digest
+  const linuxImage = 'sha256:' + digest
+  const openDialog = ['Tools', 'Parse…']
+  const button = 'desktop_press_add'
+  m.source = desktopSource.parse({
+    ...m.source,
+    file: '/usr/bin/example',
+    image: linuxImage,
+    openDialog,
+    linux: {
+      name: 'Example',
+      launcher: '/usr/share/applications/example.desktop',
+      launcherDigest: digest,
+      executableDigest: digest,
+    },
+  })
+  const dialog = {
+    title: 'Parse',
+    openDialog,
+    frame: 'List',
+    checks: [],
+    menuPath: [0, 1],
+    tablePath: [2],
+    columns: ['Item', 'Result'],
+  }
+  const candidates = [
+    {
+      name: field,
+      title: 'Document',
+      control: { label: 'Document', kind: 'multiline', role: 'TEXT', identifier: '', path: [0] },
+    },
+    {
+      name: button,
+      title: 'Add',
+      control: { label: 'Add', kind: 'press', role: 'BUTTON', identifier: '', path: [1] },
+    },
+  ]
+  Object.assign(m.identity, { dialog, candidates })
+  m.identity.approval = desktopApproval(m.source, m.identity)
+  await writeFile(file, JSON.stringify(m))
+  const pin = seal(m)
+  const grant = { linuxImage, confirmOpen: true }
+  await assert.rejects(loadLive(join(root, 'preview'), pin, grant), /LIVE_CONFIRM_EDIT/)
+  const preview = await loadLive(join(root, 'preview'), pin, { ...grant, confirmEdit: true })
+  assert.equal(preview.edit, false)
+  const row = (amount, output) => ({
+    input: { amount },
+    output,
+    steps: [{ tool: field, value: 'n=' + amount }, button],
+  })
+  const raw = {
+    name: 'parse',
+    integerRange: { min: 0, max: 60 },
+    repeat: true,
+    training: [row('14', 'A'), row('28', 'B')],
+    heldOut: [{ input: { amount: '42' }, output: 'C' }],
+  }
+  const draft = await proposeWindow(root, pin, raw, true)
+  const review = await recordWindow(draft.file, { out })
+  assert.deepEqual(review.dialog, dialog)
+  assert.equal(review.executed, false)
+  assert.deepEqual(review.executions[2], [{ tool: field, value: 'n=42' }, { tool: button }])
+  const approved = {
+    ...m.source,
+    selected: [field, button],
+    task: draft.lesson,
+    approval: m.identity.approval,
+    trials: true,
+  }
+  desktopSource.parse(approved)
+  for (const patch of [
+    { menus: ['Tools'] },
+    { selected: [button, field] },
+    { image: undefined },
+    { blankDocument: 'new' },
+    { selectionText: true },
+    { task: { ...draft.lesson, repeat: undefined } },
+  ])
+    assert.equal(desktopSource.safeParse({ ...approved, ...patch }).success, false)
+  for (const change of [
+    { repeat: undefined },
+    { search: [field, button] },
+    { compose: field },
+    { training: raw.training.map((r) => ({ ...r, steps: [...r.steps, button] })) },
+    { training: raw.training.map((r) => ({ ...r, steps: [button, r.steps[0]] })) },
+    { training: raw.training.map((r) => ({ ...r, steps: undefined })) },
+  ])
+    await assert.rejects(
+      proposeWindow(root, pin, { ...raw, ...change }, false),
+      /WINDOW_(?:SCOPE|MODE)/,
+    )
+  assert.notEqual(
+    desktopApproval(m.source, {
+      ...m.identity,
+      dialog: { ...dialog, columns: ['Result', 'Item'] },
+    }),
+    m.identity.approval,
+  )
+  assert.notEqual(
+    desktopApproval({ ...m.source, openDialog: ['Tools', 'Other…'] }, m.identity),
+    m.identity.approval,
+  )
+  await writeFile(
+    file,
+    JSON.stringify({ ...m, source: { ...m.source, openDialog: ['Tools', 'Other…'] } }),
+  )
+  await assert.rejects(recordWindow(draft.file, { out }), /LIVE_PIN/)
 })
 
 test('window proposal only uses training to nominate controls and binds the host preview', async (t) => {

@@ -292,6 +292,15 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
         }
       }
       const code = e instanceof Error ? e.message : ''
+      if (windowPin !== undefined && code === 'DESKTOP_TASK_CHECK')
+        return {
+          ...error('APP_KIT_WINDOW_VERIFICATION'),
+          structuredContent: {
+            code: 'APP_KIT_WINDOW_VERIFICATION',
+            guidance:
+              'The examples do not prove an integer relation. Only for safe repeatable operations in disposable windows, specify repeat:true. Otherwise stop.',
+          },
+        }
       return error(/^APP_KIT_[A-Z_]+$/.test(code) ? code : 'APP_KIT_UNAVAILABLE')
     } finally {
       busy = false
@@ -324,7 +333,15 @@ export function appKitCommands(program: Command) {
       '--selection-text',
       'Only in a disposable Linux image: inspect a blank drawing area for verified plain-text drafts via private X selections',
     )
-    .option('--confirm-open', 'Allow opening the application for a read-only preview')
+    .option(
+      '--open-dialog <path>',
+      'Activate one reviewed menu item in an isolated Linux image, e.g. "Tools › Text Parser..."',
+    )
+    .option(
+      '--confirm-edit',
+      'Allow activating the specified dialog menu item on each preview launch',
+    )
+    .option('--confirm-open', 'Allow opening the application for inspection')
     .action(async (target, o) => print(await inspectWindow(target, o)))
   kit
     .command('record-window <file>')

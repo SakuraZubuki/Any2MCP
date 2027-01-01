@@ -1,7 +1,14 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
-import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } from './local.js'
+import {
+  desktopLesson,
+  hash,
+  taskOutput,
+  taskString,
+  type DesktopLesson,
+  type DesktopTask,
+} from './local.js'
 import { expandTrace, inferTrace, stepInputs, type Plan, type Trace } from './desktop-trace.js'
 import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
 import { equationDisplay, equationResult } from './desktop-keypad.js'
@@ -71,6 +78,12 @@ function tracePlan(controls: Controls, lesson: DesktopLesson) {
 
 export function validateTaskExamples(lesson: DesktopTask) {
   const { training, heldOut } = lesson
+  if ('integerRange' in lesson)
+    check(
+      !('discover' in lesson) &&
+        desktopLesson.shape.integerRange.safeParse(lesson.integerRange).success,
+      'TASK_INPUT',
+    )
   const keys = Object.keys(training[0]!.input).sort()
   const vectors = [...training, ...heldOut].map(({ input }) => {
     check(same(Object.keys(input).sort(), keys), 'TASK_INPUT')
@@ -93,9 +106,10 @@ function compile(
   controls: Controls,
   plan: Plan,
   relation: Relation | undefined,
-  training: DesktopTask['training'],
+  lesson: DesktopTask,
   argumentPattern?: RegExp,
 ) {
+  const integerRange = 'discover' in lesson ? undefined : lesson.integerRange
   const names = controls.map((c) => c.name)
   const digits = Object.keys(plan.digits).sort().join('')
   const inputSchema: Record<string, z.ZodString> = {}
@@ -108,7 +122,7 @@ function compile(
     const limits: string[] = []
     // A whole-number demonstration cannot prove that a slider accepts fractions.
     const integral =
-      training.every((row) => integer.test(row.input[key]!)) &&
+      lesson.training.every((row) => integer.test(row.input[key]!)) &&
       steps.some((s) => {
         if (s.kind !== 'value') return false
         const spec = controls.find((c) => c.name === s.tool)?.spec
@@ -125,11 +139,19 @@ function compile(
         field = field.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
     }
     if (argumentPattern) field = field.regex(argumentPattern)
+    if (integerRange) {
+      const { min, max } = integerRange
+      field = field
+        .regex(/^(?:0|-?[1-9][0-9]{0,15})$/)
+        .refine((s) => Number(s) >= min && Number(s) <= max)
+      limits.push(min + ' to ' + max)
+    }
     inputSchema[key] = limits.length
       ? field.describe(
-          (integral ? 'Integer' : 'Decimal') +
+          (integral || integerRange ? 'Integer' : 'Decimal') +
             ' string within ' +
-            [...new Set(limits)].join(' and '),
+            [...new Set(limits)].join(' and ') +
+            (integerRange ? ' inclusive. No leading zeros, + or -0.' : ''),
         )
       : field
   }
@@ -161,7 +183,7 @@ function compile(
       }),
     }
   }
-  return { inputSchema, prepare }
+  return { inputSchema, prepare, integerRange }
 }
 type Prepared = ReturnType<ReturnType<typeof compile>['prepare']>
 
@@ -186,7 +208,7 @@ export function previewTrace(chosen: Candidate[], lesson: DesktopLesson) {
   const controls = chosen.map((c) => taskControl(c.name, c.control))
   const relation = validateTaskExamples(lesson)
   const trace = tracePlan(controls, lesson)
-  const { prepare } = compile(controls, trace.plan, relation, lesson.training)
+  const { prepare } = compile(controls, trace.plan, relation, lesson)
   const samples = checkExamples(lesson, prepare, relation, trace)
   return { plan: trace.plan, executions: samples.map((t) => t.prepared.steps) }
 }
@@ -260,7 +282,7 @@ async function calibrate(
         relation,
         initial,
         (candidate) => {
-          const { prepare } = compile(controls, candidate, relation, lesson.training)
+          const { prepare } = compile(controls, candidate, relation, lesson)
           // An out-of-range training assignment excludes that mapping before
           // any dispatch. Driver failures during an actual probe must propagate.
           try {
@@ -294,11 +316,11 @@ async function calibrate(
         finish,
       )
   const plan = trace?.plan ?? found!.winner.plan
-  const { inputSchema, prepare } = compile(
+  const { inputSchema, prepare, integerRange } = compile(
     controls,
     plan,
     relation,
-    lesson.training,
+    lesson,
     operation?.argumentPattern,
   )
   // Only the single winning plan sees held-out inputs. A failed challenge
@@ -356,6 +378,7 @@ async function calibrate(
       name,
       plan,
       channel,
+      ...(integerRange && { integerRange }),
       ...(found ? { search: found.search } : {}),
       verification: relation ? { relation } : { repeat: true, ...(operation ? { rgb: true } : {}) },
       proofs,

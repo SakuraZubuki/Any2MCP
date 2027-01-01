@@ -515,6 +515,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
       '0.72.0',
       '0.73.0',
       '0.74.0',
+      '0.75.0',
     ]) {
       const prior = { engine, pin: stamp(left(engine)), withPin: stamp({ ...right, engine }) }
       const check = () =>
@@ -535,6 +536,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
           '0.72.0',
           '0.73.0',
           '0.74.0',
+          '0.75.0',
         ].includes(engine) ||
         (render === draft && engine === '0.65.0')
       )

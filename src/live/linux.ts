@@ -6,7 +6,7 @@ import {
   regular,
   linuxImage,
   linuxRegistration,
-  blankDocumentMode,
+  launchIssue,
   type DesktopSource,
 } from './local.js'
 import { parseJson } from '../strict-json.js'
@@ -106,13 +106,10 @@ export function linuxDriver(
   menus?: string[],
   selectionText?: boolean,
   blankDocument?: DesktopSource['blankDocument'],
+  openDialog?: DesktopSource['openDialog'],
 ) {
-  if (selectionText && (!image || menus)) throw Error('DESKTOP_SELECTION_SCOPE')
-  if (
-    blankDocument !== undefined &&
-    (!image || menus || selectionText || !blankDocumentMode.safeParse(blankDocument).success)
-  )
-    throw Error('DESKTOP_BLANK_SCOPE')
+  const issue = launchIssue({ selectionText, blankDocument, openDialog }, image, menus)
+  if (issue) throw Error(issue)
   const home = image ? '/run/any2mcp' : root
   const env = {
     PATH: '/usr/bin:/bin',
@@ -143,6 +140,7 @@ export function linuxDriver(
       home,
       ...(selectionText ? ['--selection-text'] : []),
       ...(blankDocument ? ['--blank-document=' + blankDocument] : []),
+      ...(openDialog ? ['--open-dialog=' + JSON.stringify(openDialog)] : []),
       ...(menus === undefined ? [] : [JSON.stringify(menus)]),
     ]
   if (!image) return { command, args, env }

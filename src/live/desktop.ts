@@ -280,7 +280,15 @@ async function exercise(host: DesktopHost, start: DesktopView, chosen: Candidate
 
 export function desktopApproval(
   source: DesktopSource,
-  { bundle, initial, bridgeDigest, candidates, clock }: Record<string, unknown>,
+  {
+    bundle,
+    initial,
+    bridgeDigest,
+    candidates,
+    clock,
+    dialog,
+    dialogItems,
+  }: Record<string, unknown>,
 ) {
   return digest({
     digest: source.digest,
@@ -292,6 +300,8 @@ export function desktopApproval(
     clock,
     ...(source.menus ? { menuScope: source.menus } : {}),
     ...(source.blankDocument && { blankDocument: source.blankDocument }),
+    ...(source.openDialog && { openDialog: source.openDialog, dialog }),
+    ...(dialogItems ? { dialogItems } : {}),
   })
 }
 
@@ -915,6 +925,19 @@ export async function openDesktop(
     const start = await settle(host, host.view)
     if (source.blankDocument)
       check(start.controls.find((c) => c.kind === 'multiline')?.value === '', 'BLANK_SCOPE')
+    if (source.openDialog)
+      check(
+        start.dialog &&
+          !start.lines.length &&
+          start.controls.find((c) => c.kind !== 'press')?.value === '',
+        'DIALOG_SCOPE',
+      )
+    const dialogInfo = {
+      ...(start.dialog && {
+        dialog: { title: start.title, openDialog: source.openDialog, ...start.dialog },
+      }),
+      ...(start.dialogItems && { dialogItems: start.dialogItems }),
+    }
     const candidates = inspect(start)
     const initial = digest(start)
     const approval = desktopApproval(source, {
@@ -923,6 +946,7 @@ export async function openDesktop(
       bridgeDigest,
       candidates,
       clock: baseline?.clock,
+      ...dialogInfo,
     })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
@@ -1098,6 +1122,7 @@ export async function openDesktop(
       approval,
       candidates,
       ...(baseline && { clock: baseline.clock }),
+      ...dialogInfo,
       ...(start.menus ? { menus: start.menus } : {}),
       ...(source.suggestions ? { suggestions: source.suggestions } : {}),
       ...(source.taskApproval ? { taskProposal: proposal } : {}),
@@ -1132,20 +1157,24 @@ export async function openDesktop(
             choiceGrant ||
             editor ||
             source.selectionText ||
-            source.blankDocument
+            source.blankDocument ||
+            source.openDialog
             ? true
             : undefined,
           draft,
         ),
       read: () => settle(host),
+      // Dialog output must come from the newly observed row, never an input echo.
       readings: (view) =>
-        Object.fromEntries([
-          ...view.lines.map((line, i) => ['line:' + i, line]),
-          ...candidates.flatMap(({ name, control }) => {
-            const c = locate(view, control)
-            return c && typeof c.value === 'string' ? [[name, c.value]] : []
-          }),
-        ]),
+        view.dialog
+          ? Object.fromEntries(view.lines.map((cell, i) => ['cell:' + i, cell]))
+          : Object.fromEntries([
+              ...view.lines.map((line, i) => ['line:' + i, line]),
+              ...candidates.flatMap(({ name, control }) => {
+                const c = locate(view, control)
+                return c && typeof c.value === 'string' ? [[name, c.value]] : []
+              }),
+            ]),
     })
     if (choice && choiceGrant) {
       const app = await learnChoice(bindingFor(chosen), choice, expected)

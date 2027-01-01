@@ -227,6 +227,18 @@ test('Linux desktop inspection rejects shell syntax, unpinned images and unscope
     assert.throws(() => blank(image, mode, undefined, true), /BLANK_SCOPE/)
   }
   assert.throws(() => blank(image, 'other'), /BLANK_SCOPE/)
+  const dialog = (id, pair, menus, selection, mode) =>
+    linuxDriver('test', '/usr/bin/editor', '/unused', id, menus, selection, mode, pair)
+  const pair = ['Tools', 'Parse...']
+  assert.deepEqual(dialog(image, pair).args, [
+    ...launch.args,
+    '--open-dialog=' + JSON.stringify(pair),
+  ])
+  assert.throws(() => dialog(undefined, pair), /DIALOG_SCOPE/)
+  assert.throws(() => dialog(image, pair, ['Tools']), /DIALOG_SCOPE/)
+  assert.throws(() => dialog(image, pair, undefined, true), /DIALOG_SCOPE/)
+  assert.throws(() => dialog(image, pair, undefined, undefined, 'file'), /DIALOG_SCOPE/)
+  assert.throws(() => dialog(image, ['Tools', 'Parse']), /DIALOG_SCOPE/)
   const local = linuxDriver('test', '/usr/bin/editor', '/unused')
   assert.equal(local.command, '/usr/bin/xvfb-run')
   assert.equal(local.args.at(-1), '/unused')

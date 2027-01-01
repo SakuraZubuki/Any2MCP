@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { endpoint, digest } from '../generate/project.js'
 import { identifier } from '../primitives.js'
 import { parseJson } from '../strict-json.js'
+import { suitableForTrial } from './desktop-task-suggest.js'
 
 export const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 export async function regular(file: string, limit: number, seen?: Set<string>) {
@@ -94,17 +95,26 @@ const example = z.strictObject({
   output: taskOutput,
 })
 const traceStep = z.union([desktopLabel, z.strictObject({ tool: desktopLabel, value: taskString })])
-export const desktopLesson = z.strictObject({
+export const taskExamples = z.strictObject({
   name: identifier.refine((n) => /^[a-z][a-z0-9_]{0,38}$/.test(n)),
   repeat: z.literal(true).optional(),
+  training: z.array(example).min(2).max(7),
+  heldOut: z.array(example).min(1).max(2),
+})
+export const desktopLesson = taskExamples.extend({
+  integerRange: z
+    .strictObject({ min: z.int(), max: z.int() })
+    .refine(({ min, max }) => min < max)
+    .describe(
+      'With explicit steps only, require every input to be an integer string from min to max inclusive. Use min < max and omit leading zeros, + and -0.',
+    )
+    .optional(),
   training: z
     .array(example.extend({ steps: z.array(traceStep).min(1).max(24) }))
     .min(2)
     .max(7),
-  heldOut: z.array(example).min(1).max(2),
 })
 export type DesktopLesson = z.infer<typeof desktopLesson>
-export const taskExamples = desktopLesson.extend({ training: z.array(example).min(2).max(7) })
 const desktopTask = z.union([desktopLesson, taskExamples.extend({ discover: z.literal(true) })])
 export type DesktopTask = z.infer<typeof desktopTask>
 const windowPlan = z
@@ -135,7 +145,45 @@ export const windowSuggestions = z.strictObject({
 })
 export type WindowSuggestions = z.infer<typeof windowSuggestions>
 
+export const dialogItem = z.tuple([desktopLabel, desktopLabel]).refine(([heading, item]) => {
+  const stem = item.replace(/(?:…|\.\.\.)$/u, '')
+  return stem.length > 0 && stem !== item && !/›|…|\.\.\./u.test(heading + ' ' + stem)
+})
 export const blankDocumentMode = z.enum(['file', 'new'])
+export function eligibleDialog([heading, item]: [string, string]) {
+  return suitableForTrial(heading) && suitableForTrial(item.replace(/(?:…|\.\.\.)$/u, ''))
+}
+
+export type DesktopLaunch = {
+  selectionText?: boolean
+  blankDocument?: z.infer<typeof blankDocumentMode>
+  openDialog?: z.infer<typeof dialogItem>
+}
+
+// Enforce the same single, closed startup option at authoring, creation and launch.
+export function launchIssue(
+  { selectionText, blankDocument, openDialog }: DesktopLaunch,
+  image?: string,
+  menus?: string[] | boolean,
+) {
+  const isolated = image && !menus
+  if (
+    openDialog !== undefined &&
+    (!isolated ||
+      selectionText ||
+      blankDocument !== undefined ||
+      !dialogItem.safeParse(openDialog).success ||
+      !eligibleDialog(openDialog))
+  )
+    return 'DESKTOP_DIALOG_SCOPE'
+  if (
+    blankDocument !== undefined &&
+    (!isolated || selectionText || !blankDocumentMode.safeParse(blankDocument).success)
+  )
+    return 'DESKTOP_BLANK_SCOPE'
+  if (selectionText && !isolated) return 'DESKTOP_SELECTION_SCOPE'
+}
+
 export const desktopSource = z
   .strictObject({
     type: z.literal('desktop'),
@@ -145,6 +193,7 @@ export const desktopSource = z
     image: linuxImage.optional(),
     selectionText: z.literal(true).optional(),
     blankDocument: blankDocumentMode.optional(),
+    openDialog: dialogItem.optional(),
     controls: z.array(z.string().trim().min(1).max(120)).max(64),
     approval: digest.optional(),
     selected: desktopSelection.optional(),
@@ -169,11 +218,9 @@ export const desktopSource = z
   })
   .refine(
     (s) =>
-      (!s.selectionText && !s.blankDocument) ||
-      (!(s.selectionText && s.blankDocument) &&
-        s.image &&
+      (!s.selectionText && !s.blankDocument && !s.openDialog) ||
+      (!launchIssue(s, s.image, s.menus) &&
         s.linux &&
-        !s.menus &&
         !s.controls.length &&
         !s.guardDocument &&
         !s.suggestions &&
@@ -189,16 +236,16 @@ export const desktopSource = z
         !s.retainedFrom &&
         (s.trials
           ? s.approval &&
-            s.selected?.length === 1 &&
+            s.selected?.length === (s.openDialog ? 2 : 1) &&
             s.task &&
             !('discover' in s.task) &&
             s.task.repeat &&
             s.task.training.every(
-              (row) =>
-                row.steps.length === 1 &&
-                typeof row.steps[0] !== 'string' &&
-                row.steps[0]?.tool === s.selected![0] &&
-                row.steps[0]?.value === row.output,
+              ({ steps, output }) =>
+                steps.length === s.selected!.length &&
+                typeof steps[0] !== 'string' &&
+                steps[0]?.tool === s.selected![0] &&
+                (s.openDialog ? steps[1] === s.selected![1] : steps[0]?.value === output),
             )
           : !s.approval && !s.selected && !s.task)),
   )
@@ -372,6 +419,7 @@ export const priorDraftEngines = [
   '0.72.0',
   '0.73.0',
   '0.74.0',
+  '0.75.0',
 ] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const
