@@ -13,6 +13,7 @@ import {
   toolName,
   type Catalog,
 } from './contract.js'
+import { partitions, readScope, selector, verifyPartitions } from './scope.js'
 import { infer, inferArguments } from './infer.js'
 
 export type Fields = Catalog['actions'][number]['fields']
@@ -51,9 +52,13 @@ export const recipeSchema = z.strictObject({
   app: catalogSchema.shape.app,
   revision: catalogSchema.shape.revision,
   executable: file,
-  read: argv.describe(
-    'Supply only the fixed arguments of the command listing existing records. Omit the executable and all sample output.',
-  ),
+  read: z
+    .array(z.union([word, selector]))
+    .min(1)
+    .max(32)
+    .describe(
+      'Fixed arguments of the list command, optionally with a single approved scope after the first token. Omit the executable and all sample output.',
+    ),
   format: z.enum(['lines', 'json']),
   idField: identifier.optional(),
   action: actionSchema.omit({ demos: true }).extend({
@@ -144,6 +149,7 @@ export function validateRecipe(raw: unknown) {
   }
   for (const e of r.examples)
     check(schema.safeParse(e.args).success && !same(e.argv, r.read), 'INPUT')
+  readScope(r)
   if (r.lookup) {
     const keys = r.lookup.fields
     check(
@@ -179,6 +185,7 @@ export const witnessSchema = z.strictObject({
   count: z.int().nonnegative().lt(maxRows),
   id: pinSchema,
   added: z.record(word, word),
+  partitions: partitions.optional(),
 })
 export type Witness = z.infer<typeof witnessSchema>
 const changeSchema = z.strictObject({
@@ -188,6 +195,7 @@ const changeSchema = z.strictObject({
   column: identifier,
   from: word,
   to: word,
+  partitions: partitions.optional(),
 })
 export type Change = z.infer<typeof changeSchema>
 export const recordingSchema = z.strictObject({
@@ -204,6 +212,7 @@ export function additions(r: Recipe, trials: Witness[]) {
     trials.length === r.examples.length && new Set(trials.map((w) => w.id)).size === trials.length,
     'EVIDENCE',
   )
+  const scope = readScope(r)
   const samples = r.examples.map((e, i) => {
     const t = trials[i]!,
       prior = trials[i - 1]
@@ -213,10 +222,12 @@ export function additions(r: Recipe, trials: Witness[]) {
         Object.values(t.added).every((value) => Object.values(e.args).includes(value)),
       'EVIDENCE',
     )
+    verifyPartitions(scope, t, scope && e.args[scope.field])
     return { ...e, added: t.added }
   })
   const { id, description, fields } = r.action
   const mapping = infer(fields, samples, idColumn(r))
+  if (scope) check(mapping.columns[scope.field] === scope.column, 'SCOPE_COLUMN')
   const demos = samples.map(({ args, added }) => ({
     args,
     observed: Object.fromEntries(
@@ -238,12 +249,14 @@ export function derive(raw: unknown) {
   const record = recordingSchema.parse(raw)
   const r = validateRecipe(record.recipe)
   const { trials, changes } = record
+  const scope = readScope(r)
   const { mapping, catalog, lesson } = additions(r, trials)
   let edit: Mapping | undefined
   if (r.edit) {
     const column = mapping.columns[r.edit.field]!
     check(changes?.length === trials.length, 'EVIDENCE')
     for (const [i, change] of changes.entries()) {
+      verifyPartitions(scope, change, scope && r.examples[i]!.args[scope.field])
       check(
         change.before === (i ? changes[i - 1] : trials.at(-1))!.after &&
           change.before !== change.after &&
@@ -262,6 +275,7 @@ export function derive(raw: unknown) {
     executable: r.executable,
     binary: record.binary,
     read: r.read,
+    ...(scope && { scope }),
     idField: idColumn(r),
     mapping,
     ...(r.action.allowed && { allowed: r.action.allowed }),

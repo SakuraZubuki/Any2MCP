@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { withMedia } from './media.mjs'
+import { withMedia, withPlaylists } from './media.mjs'
 import { withLibrary } from './library.mjs'
-import { withTasks } from './tasks.mjs'
+import { withTasks, withProjects } from './tasks.mjs'
 
 const cli = async (...args) =>
   JSON.parse(
@@ -82,11 +82,11 @@ async function renameBooks(config, root, { lookup, edit }, records, renames) {
   return { lookup: lookup.name, edit: edit.name, renamed: expected.slice(edit.examples.length) }
 }
 
-async function exercise({ recipe, inputs, list, renames }, name, aliases) {
+async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, aliases, locked) {
   const folder = await mkdtemp('/tmp/app-kit-')
   const root = join(folder, 'workspace')
   const records = () => list(join(root, 'state'))
-  const rows = async () => (await records()).map(({ fields }) => fields)
+  const rows = async () => (locked ? list() : (await records()).map(({ fields }) => fields))
   const project = (data) =>
     Object.fromEntries(Object.entries(aliases).map(([key, alias]) => [alias, data[key]]))
   try {
@@ -109,16 +109,38 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
     const flags = ['--approve', preview.approval, '--confirm-trials']
     if (recipe.lookup) flags.push('--confirm-lookup')
     const recorded = await cli(...command, ...flags)
-    const expected = inputs
-      .slice(0, 3)
-      .map((row, i) =>
-        recipe.edit ? { ...row, [recipe.edit.field]: recipe.edit.examples[i].value } : row,
+    const scope = preview.scope
+    assert.equal(Boolean(scope), Boolean(locked))
+    if (scope) {
+      assert.deepEqual(recorded.evidence.scope, scope)
+      const { trials } = await load(join(root, 'recording.json'))
+      for (const [i, trial] of trials.entries()) {
+        assert.deepEqual(
+          trial.partitions.map((x) => x.before !== x.after),
+          scope.reads.map((q) => q.value === inputs[i][scope.field]),
+        )
+      }
+    }
+    const expected = baseline.concat(
+      inputs
+        .slice(0, 3)
+        .map((row, i) =>
+          recipe.edit ? { ...row, [recipe.edit.field]: recipe.edit.examples[i].value } : row,
+        ),
+    )
+    function ordered() {
+      if (!scope || recipe.format !== 'lines') return expected
+      return scope.reads.flatMap(({ value }) =>
+        expected.filter((row) => row[scope.field] === value),
       )
-    assert.deepEqual(await rows(), expected)
+    }
+    const checkRows = async () => assert.deepEqual(await rows(), ordered())
+    await checkRows()
     assert.ok(!(await readdir(root)).includes('adapter.mjs'))
     const { config, reader } = await connect(recorded.author, 'author', async (call) => {
       const { catalog, recording } = await call('a2m_catalog')
       assert.equal(recording.trace, recorded.evidence.trace)
+      assert.equal(recording.scopeField, scope?.field)
       const inputs = catalog.actions[0].demos.map(({ args }) => project(args))
       const lesson = {
         tools: [{ name, inputs }],
@@ -144,15 +166,16 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
       for (const [i, request] of requests.entries()) {
         const p = await call(name, request)
         assert.equal(p.status, 'approval_required')
-        assert.deepEqual(await rows(), expected)
+        await checkRows()
         const grant = await cli('review', root, p.request)
         assert.deepEqual(grant.args, inputs[i + 3])
         assert.deepEqual(grant.read, recipe.read)
+        assert.deepEqual(grant.scope, scope)
         assert.equal(grant.action, recipe.action.id)
         await cli('review', root, p.request, '--confirm-write')
         assert.equal((await call(name, request)).status, 'verified')
         expected.push(inputs[i + 3])
-        assert.deepEqual(await rows(), expected)
+        await checkRows()
       }
     })
     await connect(config, 'app', async (call) => {
@@ -162,7 +185,49 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
       await cli('review', root, duplicate.request, '--confirm-write')
       assert.equal((await call(name, again)).status, 'already_present')
     })
-    assert.deepEqual(await rows(), expected)
+    await checkRows()
+    if (locked) {
+      const field = scope.field
+      const scopeValue = inputs[1][field]
+      const extra = { ...inputs[2], [field]: scopeValue }
+      const lesson = {
+        tools: [{ name: locked, inputs: inputs.slice(0, 3).map(project), scopeValue }],
+      }
+      const single = await connect(recorded.author, 'author', async (call) => {
+        const plan = await call('a2m_plan', lesson)
+        assert.deepEqual(plan.plans[0].fixed, { [field]: scopeValue })
+        const published = await call('a2m_publish', lesson)
+        assert.equal(published.pin, plan.pin)
+        assert.notEqual(published.config, config)
+        return { config: published.config, input: plan.inputSchemas[locked] }
+      })
+      const req = { ...project(extra), requestId: 'appkit-locked-list' }
+      delete req[aliases[field]]
+      await connect(single.config, 'app', async (call, tools) => {
+        assert.deepEqual(tools[0].inputSchema, single.input)
+        assert.deepEqual(
+          tools.map((t) => t.name),
+          [locked],
+        )
+        assert.deepEqual(
+          Object.keys(tools[0].inputSchema.properties).sort(),
+          Object.keys(req).sort(),
+        )
+        await assert.rejects(call(locked, { ...req, [aliases[field]]: inputs[0][field] }))
+        const review = await call(locked, req)
+        assert.equal(review.status, 'approval_required')
+        const grant = await cli('review', root, review.request)
+        assert.deepEqual(grant.args, extra)
+        await checkRows()
+        await cli('review', root, review.request, '--confirm-write')
+        assert.equal((await call(locked, req)).status, 'verified')
+      })
+      await connect(single.config, 'app', async (call) =>
+        assert.equal((await call(locked, req)).status, 'prior_confirmation'),
+      )
+      expected.push(extra)
+      await checkRows()
+    }
     if (reader)
       await connect(reader, 'app', async (call, tools) => {
         assert.deepEqual(
@@ -173,7 +238,21 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
         const result = await call(recipe.lookup.name)
         assert.equal(result.total, expected.length)
         const rows = result.items.map((r) => r.fields)
-        if (recipe.format === 'lines') assert.deepEqual(rows, expected)
+        if (recipe.format === 'lines') assert.deepEqual(rows, ordered())
+        if (scope) {
+          const field = Object.keys(inputs[2]).find((k) => k !== scope.field)
+          const where = { [field]: inputs[2][field] }
+          const both = await call(recipe.lookup.name, { where })
+          assert.equal(both.total, 2)
+          assert.equal(new Set(both.items.map((r) => r.recordId)).size, 2)
+          assert.equal(new Set(both.items.map((r) => r.fields[scope.field])).size, 2)
+          const one = await call(recipe.lookup.name, {
+            where: { ...where, [scope.field]: inputs[1][scope.field] },
+          })
+          assert.equal(one.total, 1)
+          assert.deepEqual(one.items[0].fields, expected.at(-1))
+          await assert.rejects(call(recipe.lookup.name, { where: { [scope.field]: 'Archive' } }))
+        }
         for (const row of expected)
           assert.ok(rows.some((r) => Object.keys(row).every((k) => row[k] === r[k])))
         await assert.rejects(call(name, requests[0]), /APP_KIT_TOOL/)
@@ -190,7 +269,8 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
         verified: inputs.slice(3),
         readOnly: recipe.lookup?.name,
         ...edits,
-        count: inputs.length,
+        locked,
+        count: expected.length,
       }),
     )
   } finally {
@@ -198,18 +278,75 @@ async function exercise({ recipe, inputs, list, renames }, name, aliases) {
   }
 }
 
-await withMedia(async ({ recipe, songs, list }) =>
-  exercise(
-    {
-      recipe,
-      inputs: songs.map((song) => ({ song })),
-      list: async () => (await list()).map((song) => ({ fields: { song } })),
-    },
-    'queue_sample',
-    { song: 'track' },
-  ),
-)
-await withTasks((opts) =>
-  exercise(opts, 'add_project_task', { title: 'title', project: 'project' }),
-)
-await withLibrary((opts) => exercise(opts, 'catalog_entry', { title: 'book', author: 'writer' }))
+// Keep one isolated, seeded MPD instance available to an external client.
+// Only the checked-in synthetic lesson runs here. Every new write still needs
+// an independent local review, including writes through the fixed tool.
+async function studio({ recipe, list, baseline }) {
+  const root = '/tmp/studio'
+  const source = '/tmp/recipe.json'
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(source, JSON.stringify(recipe), { flag: 'wx', mode: 0o600 })
+  const record = ['record', source, '--out', root]
+  const preview = await cli(...record)
+  assert.equal(preview.writes, 3)
+  assert.equal(preview.recipe.executable, '/usr/bin/mpc')
+  assert.deepEqual(
+    preview.scope.reads.map((q) => q.value),
+    ['Focus', 'Liked'],
+  )
+  const { author } = await cli(
+    ...record,
+    '--approve',
+    preview.approval,
+    '--confirm-trials',
+    '--confirm-lookup',
+  )
+  const initial = baseline.concat(recipe.examples.map((row) => row.args))
+  assert.deepEqual(
+    await list(),
+    preview.scope.reads.flatMap(({ value }) => initial.filter((row) => row.mix === value)),
+  )
+  const published = await connect(author, 'author', async (call) => {
+    const { catalog, recording } = await call('a2m_catalog')
+    const inputs = catalog.actions[0].demos.map(({ args }) => ({
+      playlist: args.mix,
+      track: args.song,
+    }))
+    const publish = async (lesson) => (await call('a2m_publish', lesson)).pin
+    return {
+      playlist: await publish({ tools: [{ name: 'add_to_playlist', inputs }], include: 'lookup' }),
+      liked: await publish({ tools: [{ name: 'save_to_liked', inputs, scopeValue: 'Liked' }] }),
+      reader: await publish(recording.readOnlyExample),
+    }
+  })
+  console.log(JSON.stringify(published))
+  await new Promise((resolve) => setTimeout(resolve, 60 * 60 * 1000))
+}
+
+if (process.argv[2] === 'studio') {
+  await withPlaylists(studio)
+} else if (process.argv[2] === 'playlists') {
+  await withPlaylists((opts) =>
+    exercise(opts, 'add_to_playlist', { mix: 'playlist', song: 'track' }, 'save_to_liked'),
+  )
+} else if (process.argv[2] === 'projects') {
+  await withProjects((opts) =>
+    exercise(opts, 'create_project_task', { project: 'group', title: 'task' }, 'queue_print_job'),
+  )
+} else {
+  await withMedia(async ({ recipe, songs, list }) =>
+    exercise(
+      {
+        recipe,
+        inputs: songs.map((song) => ({ song })),
+        list: async () => (await list()).map((song) => ({ fields: { song } })),
+      },
+      'queue_sample',
+      { song: 'track' },
+    ),
+  )
+  await withTasks((opts) =>
+    exercise(opts, 'add_project_task', { title: 'title', project: 'project' }),
+  )
+  await withLibrary((opts) => exercise(opts, 'catalog_entry', { title: 'book', author: 'writer' }))
+}

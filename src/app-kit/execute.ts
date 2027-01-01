@@ -19,7 +19,7 @@ import { render } from './infer.js'
 import { applyRecording, prepareEdit } from './collection.js'
 import { existing, load, openService, save, snapshot, type Service } from './workspace.js'
 
-export function businessInput(s: Service, plan: Plan) {
+export function businessInput(s: Pick<Service, 'learned'>, plan: Plan) {
   const schema = inputSchema(plan)
   if (!s.learned) return schema
   const declared = argumentSchema(s.learned.record.recipe).shape
@@ -30,7 +30,7 @@ export function businessInput(s: Service, plan: Plan) {
     requestId: schema.shape.requestId,
   })
 }
-export function editInput(s: Service) {
+export function editInput(s: Pick<Service, 'learned'>) {
   const r = s.learned?.record.recipe
   check(r?.edit, 'EDIT')
   return z.strictObject({
@@ -50,7 +50,7 @@ function pending(s: Service, name: string, raw: unknown) {
   check(plan, 'TOOL')
   const input = businessInput(s, plan).parse(raw)
   const { requestId } = input
-  const args = bind(plan.bindings, input)
+  const args = { ...bind(plan.bindings, input), ...plan.fixed }
   return { pin: s.pin, tool: name, input, action: plan.action, args, requestId }
 }
 const proposal = (root: string, request: string) =>
@@ -77,6 +77,7 @@ export async function review(directory: string, request: string, approve: boolea
   const commands = learned && {
     program: learned.record.binary,
     read: learned.record.recipe.read,
+    ...(learned.evidence.scope && { scope: learned.evidence.scope }),
     ...(change
       ? {
           current: change.current,

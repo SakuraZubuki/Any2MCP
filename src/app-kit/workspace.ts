@@ -10,6 +10,7 @@ import { VERSION } from '../version.js'
 import { catalogSchema, check, digest, learn, lessonSchema, pinSchema } from './contract.js'
 import { capture, executable } from './collection.js'
 import { binarySchema, derive, draftSchema, recipeSchema, validateRecipe } from './recording.js'
+import { readScope } from './scope.js'
 import { inferArguments } from './infer.js'
 import { blankAdapter, demoKit } from './examples.js'
 
@@ -91,6 +92,7 @@ export async function openProgram(directory: string, pin: string) {
 export async function draft(directory: string, pin: string, raw: unknown) {
   const { root, selected } = await openProgram(directory, pin)
   const recipe = validateRecipe({ ...draftSchema.parse(raw), executable: selected.executable })
+  const scope = readScope(recipe)
   const file = join(root, 'recipe-' + digest(recipe) + '.json')
   if (await existing(file)) check(same(await load(file), recipe), 'CHANGED')
   else await save(file, recipe)
@@ -98,6 +100,7 @@ export async function draft(directory: string, pin: string, raw: unknown) {
     file,
     executed: false,
     argv: inferArguments(recipe.action.fields, recipe.examples),
+    ...(scope && { scope }),
     writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
   }
 }
@@ -110,7 +113,8 @@ export async function record(
 ) {
   const recipe = validateRecipe(await load(source))
   const binary = await executable(recipe)
-  const review = { engine: VERSION, out: resolve(out), binary, recipe }
+  const scope = readScope(recipe)
+  const review = { engine: VERSION, out: resolve(out), binary, recipe, ...(scope && { scope }) }
   const approval = digest(review)
   if (options.approve === undefined && !options.confirmTrials && !options.confirmLookup)
     return {
@@ -188,7 +192,7 @@ export function plan(s: Snapshot, raw: unknown) {
           .map((k) => [k, row[k]!]),
       ),
     )
-  const plans = learn(s.catalog, lesson)
+  const plans = learn(s.catalog, lesson, s.learned?.evidence.scope)
   const pin = digest([s.source, lesson, plans])
   const r = s.learned?.record.recipe
   check(!lesson.include || r?.lookup, 'LOOKUP')

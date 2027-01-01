@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { hash, regular } from '../live/local.js'
 import { parseJson } from '../strict-json.js'
 import { check, digest, observation } from './contract.js'
+import { readScope, verifyPartitions, type Scope } from './scope.js'
 import { render } from './infer.js'
-import { lookup, projectRecord, lookupInput } from './lookup.js'
+import { canonical, lookup, projectRecord, lookupInput } from './lookup.js'
 import {
   additions,
   editArguments,
@@ -67,9 +68,59 @@ export function collection(r: Recipe, bytes: Buffer): Snapshot {
   }
   return snapshot
 }
-function fingerprint(rows: Snapshot, r: Recipe) {
+// Keep ordering local to a list. An entry in two different playlists has
+// two distinct memberships. JSON IDs must remain globally unambiguous.
+export function combineLists(r: Recipe, scope: Scope, lists: Snapshot[]) {
+  check(lists.length === scope.reads.length, 'SCOPE')
+  const rows: Snapshot = new Map()
+  for (const [i, list] of lists.entries()) {
+    const value = scope.reads[i]!.value
+    for (const [key, item] of list) {
+      check(rows.size < maxRows, 'LIMIT')
+      if (r.format === 'lines') {
+        const recordId = digest([value, key])
+        rows.set(recordId, { ...item, recordId, scope: value })
+      } else {
+        check(Object.hasOwn(item, scope.column) && item[scope.column] === value, 'SCOPE_COLUMN')
+        check(!rows.has(key), 'IDENTITY')
+        rows.set(key, item)
+      }
+    }
+  }
+  return rows
+}
+function listHash(rows: Snapshot, r: Recipe) {
   if (r.format === 'lines') return digest([...rows])
-  return digest([...rows].sort(([x], [y]) => (x === y ? 0 : x < y ? -1 : 1)))
+  return digest(
+    [...rows]
+      .sort(([x], [y]) => (x === y ? 0 : x < y ? -1 : 1))
+      .map(([id, row]) => [id, canonical(row)]),
+  )
+}
+
+function hashes(r: Recipe, scope: Scope, rows: Snapshot) {
+  return scope.reads.map(({ value }) => {
+    const entries = [...rows].filter(([, row]) => row[scope.column] === value)
+    return digest([value, listHash(new Map(entries), r)])
+  })
+}
+function fingerprint(rows: Snapshot, r: Recipe) {
+  const scope = readScope(r)
+  return scope ? digest(hashes(r, scope, rows)) : listHash(rows, r)
+}
+
+function difference(r: Recipe, before: Snapshot, after: Snapshot, target?: string) {
+  const scope = readScope(r)
+  if (!scope) return { before: listHash(before, r), after: listHash(after, r) }
+  const a = hashes(r, scope, before),
+    b = hashes(r, scope, after)
+  const proof = {
+    before: digest(a),
+    after: digest(b),
+    partitions: a.map((old, i) => ({ before: old, after: b[i]! })),
+  }
+  verifyPartitions(scope, proof, target)
+  return proof
 }
 
 export function addition(before: Snapshot, after: Snapshot, ordered = false) {
@@ -127,33 +178,52 @@ function commands(root: string, r: Recipe, binary: Binary) {
       throw Error('APP_KIT_COMMAND')
     }
   }
+  const scope = readScope(r)
+  const queries = scope
+    ? scope.reads.map((q) => q.argv)
+    : [r.read.filter((t) => typeof t === 'string')]
+  async function scan() {
+    const lists: Snapshot[] = []
+    let bytes = 0
+    for (const query of queries) {
+      const data = await command(query)
+      bytes += data.length
+      check(bytes <= 512 * 1024, 'LIMIT')
+      lists.push(collection(r, data))
+    }
+    return scope ? combineLists(r, scope, lists) : lists[0]!
+  }
   async function read() {
-    const rows = collection(r, await command(r.read))
-    const again = collection(r, await command(r.read))
+    const rows = await scan()
+    const again = await scan()
     check(
       same(rows, again) && (r.format !== 'lines' || same([...rows.keys()], [...again.keys()])),
       'UNSTABLE',
     )
     return rows
   }
-  async function append(before: Snapshot, args: string[]) {
+  async function append(before: Snapshot, args: string[], values: Args) {
     check(before.size < maxRows, 'LIMIT')
+    check(!queries.some((q) => same(q, args)), 'COMMAND')
     await command(args)
     const after = await read()
-    return { ...addition(before, after, r.format === 'lines'), after }
+    return {
+      ...addition(before, after, r.format === 'lines'),
+      after,
+      proof: difference(r, before, after, scope && values[scope.field]),
+    }
   }
   async function change(before: Snapshot, id: string, value: string, layout: Mapping) {
     const column = layout.columns.value!
     const prior = before.get(id)
     check(prior && typeof prior[column] === 'string' && prior[column] !== value, 'EDIT')
     const args = render(layout, { recordId: id, value })
-    check(!same(args, r.read), 'COMMAND')
+    check(!queries.some((q) => same(q, args)), 'COMMAND')
     await command(args)
     const after = await read()
     replacement(before, after, id, column, value)
     return {
-      before: fingerprint(before, r),
-      after: fingerprint(after, r),
+      ...difference(r, before, after, scope ? (prior[scope.column] as string) : undefined),
       id: digest(id),
       column,
       from: prior[column],
@@ -164,7 +234,7 @@ function commands(root: string, r: Recipe, binary: Binary) {
 }
 
 // A write acknowledgement alone is never evidence. Re-read the collection
-// with the fixed query, before and after every demonstration.
+// with all reviewed queries, before and after every demonstration.
 export async function capture(root: string, recipe: Recipe, binary: Binary) {
   const { read, append, change } = commands(root, recipe, binary)
   const ids: string[] = []
@@ -173,7 +243,7 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
     const before = await read()
     const previous = trials.at(-1)
     check(!previous || previous.after === fingerprint(before, recipe), 'UNSTABLE')
-    const { after, id, item } = await append(before, example.argv)
+    const { proof, id, item } = await append(before, example.argv, example.args)
     ids.push(id)
     const values = Object.values(example.args)
     const added: Args = {}
@@ -186,8 +256,7 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
       'READBACK',
     )
     trials.push({
-      before: fingerprint(before, recipe),
-      after: fingerprint(after, recipe),
+      ...proof,
       count: before.size,
       id: digest(id),
       added,
@@ -259,7 +328,7 @@ export async function applyRecording(root: string, learned: Learned, args: Args)
   }
   check(prior.length <= 1, 'AMBIGUOUS_RECORD')
   if (prior[0]) return { status: 'already_present', id: prior[0] }
-  const { id, item } = await append(before, render(mapping, args))
+  const { id, item } = await append(before, render(mapping, values), values)
   check(matches(item), 'READBACK')
   return { status: 'verified', id }
 }

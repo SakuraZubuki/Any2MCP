@@ -34,6 +34,11 @@ import {
   snapshot,
 } from './workspace.js'
 
+function toolInput(schema: z.ZodObject) {
+  const { $schema: _, ...input } = z.toJSONSchema(schema, { io: 'input', target: 'draft-7' })
+  return input as Tool['inputSchema']
+}
+
 async function serve(dir: string, pin?: string, program?: string, windowPin?: string) {
   const tools = new Map<string, { tool: Tool; run: (args: unknown) => Promise<object> }>()
   function add(
@@ -43,15 +48,11 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
     readOnlyHint: boolean,
     run: (args: unknown) => Promise<object>,
   ) {
-    const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, {
-      io: 'input',
-      target: 'draft-7',
-    })
     tools.set(name, {
       tool: {
         name,
         description,
-        inputSchema: inputSchema as Tool['inputSchema'],
+        inputSchema: toolInput(schema),
         annotations: { readOnlyHint },
       },
       run,
@@ -105,7 +106,7 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
           ...selected,
           executed: false,
           guidance:
-            'Draft one action with a fixed list command and at least three synthetic additions. Use argv arrays without the executable. Read a JSON array with a stable idField, or lines without idField. No credentials. Review the resulting file outside this MCP.',
+            'Draft one action with a list command and at least three synthetic additions. To verify a named collection use one {scope:"field"} in read, enumerate 2-6 values in action.allowed[field], and demonstrate each. The owner reviews all queries. Use argv arrays without the executable. Read a JSON array with a stable idField, or lines without idField. No credentials. Review the resulting file outside this MCP.',
           fields: {
             text: '1-160 characters. Start with a Unicode letter or number. Continue with letters, marks, numbers, spaces, period, underscore, parentheses or hyphen. No trailing spaces.',
             id: '1-96 ASCII characters. Start with a letter or digit. Continue with letters, digits, period, underscore or hyphen.',
@@ -157,6 +158,7 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
               training: s.learned.evidence.training,
               holdout: s.learned.evidence.holdout,
               allowed: s.learned.evidence.allowed,
+              scopeField: s.learned.evidence.scope?.field,
               mapping: { columns: s.learned.mapping.columns },
               ...(s.learned.evidence.lookup && {
                 readOnlyExample: { tools: [], include: 'lookup' },
@@ -168,7 +170,7 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
             },
           }),
           guidance: first
-            ? 'For a2m_plan, choose a catalog action id. Give your tool a clear name. In inputs rename keys consistently, preserving the exact values and order of every demo. Send the same arguments to a2m_publish after review.'
+            ? 'For a2m_plan, choose a catalog action id. Give your tool a clear name. In inputs rename keys consistently, preserving the exact values and order of every demo. For a scoped action, set scopeValue on a tool to lock it to a demonstrated list. Omit include to publish just the specified writes. Send the same arguments to a2m_publish after review.'
             : 'No reviewed actions. Prepare catalog.json and a trusted adapter.mjs implementing read and write. Use an isolated app-kit init --demo workspace for examples. Restart the author after edits. No operation is inferred from URL schemes.',
           example,
         }
@@ -181,7 +183,13 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
       true,
       async (raw) => {
         check((await snapshot(dir)).source === s.source, 'CHANGED')
-        return plan(s, raw)
+        const proposal = plan(s, raw)
+        const inputSchemas: Record<string, Tool['inputSchema']> = {}
+        for (const p of proposal.plans) inputSchemas[p.name] = toolInput(businessInput(s, p))
+        if (proposal.lookup && s.learned)
+          inputSchemas[proposal.lookup.name] = toolInput(lookupInput(s.learned.record.recipe))
+        if (proposal.edit) inputSchemas[proposal.edit.name] = toolInput(editInput(s))
+        return { ...proposal, inputSchemas }
       },
     )
     add(
@@ -202,6 +210,7 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
       add(
         p.name,
         p.description +
+          (p.fixed ? ' Fixed collection: ' + JSON.stringify(p.fixed) + '.' : '') +
           ' First call previews the exact request. After local approval repeat with the same requestId. Never retry an unknown outcome.',
         businessInput(s, p),
         false,
@@ -258,14 +267,28 @@ async function serve(dir: string, pin?: string, program?: string, windowPin?: st
         content: [{ type: 'text', text: JSON.stringify(data) }],
       }
     } catch (e) {
+      if (e instanceof z.ZodError) {
+        // Keep the stable error code. Do not echo values, unknown keys, or
+        // validation details from a local record into the agent's context.
+        const declared = tools.get(params.name)?.tool.inputSchema.properties ?? {}
+        const invalidFields = [
+          ...new Set(
+            e.issues
+              .map((issue) => issue.path[0])
+              .filter((key) => typeof key === 'string' && Object.hasOwn(declared, key)),
+          ),
+        ]
+        return {
+          ...error('APP_KIT_INPUT'),
+          structuredContent: {
+            code: 'APP_KIT_INPUT',
+            invalidFields,
+            unexpectedFields: e.issues.some((issue) => issue.code === 'unrecognized_keys'),
+          },
+        }
+      }
       const code = e instanceof Error ? e.message : ''
-      return error(
-        e instanceof z.ZodError
-          ? 'APP_KIT_INPUT'
-          : /^APP_KIT_[A-Z_]+$/.test(code)
-            ? code
-            : 'APP_KIT_UNAVAILABLE',
-      )
+      return error(/^APP_KIT_[A-Z_]+$/.test(code) ? code : 'APP_KIT_UNAVAILABLE')
     } finally {
       busy = false
     }

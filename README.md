@@ -6,7 +6,9 @@
 
 [App Kit](docs/installation.md#用自己的-agent-开发业务工具) 提供开发用 MCP 和独立的业务服务。先按下方步骤构建，再运行 `node dist/cli.js app-kit init --demo --out .any2mcp/first-app`，将生成的 `author.json` 接入 Agent。可以让它“只生成一个把歌曲加入指定歌单的工具，用 song 和 mix 作参数，先给我看绑定关系”。四个示例都使用本地合成数据。如果软件有列出记录和新增单条记录的命令，Agent 可以用三组示范学习参数与回读字段，无需手写适配器。还可单独授权查询和修改一个字段。
 
-在 Docker 中[复现三个真实软件案例](docs/validation.md#从命令行示范学习业务操作)。例如让 AI 在 Calibre 中找到《白鹭航线》，把书名改为《白鹭归航》。它先查书，取得记录 ID 和版本。你确认改名请求后，服务会再次核对版本，改名并检查作者和其他书目。另两个案例是给 Taskwarrior 的指定项目添加任务、向 MPD 队列添加曲目。
+**用自己的 Agent 试真实歌单**　[启动隔离的 MPD 音乐服务](docs/validation.md#用自己的-agent-操作两张歌单)，把 `author.json` 接入 Agent，让它“从示范生成一个只往 Focus 歌单加曲目的工具”。同一份示范能生成通用的 `add_to_playlist`、只写入 Liked 的 `save_to_liked` 和独立的查询服务。使用本地静音样本，写入须经你确认。
+
+同一方法可给 Taskwarrior 的指定项目添加任务。也可以让 AI 在 Calibre 中查书、改名并核对其他书目。[复现命令与验证范围](docs/validation.md#从命令行示范学习业务操作)。
 
 也可以[让 Agent 从桌面窗口学习](docs/installation.md#从软件窗口学习业务工具)。例如给出几段正文和对应的行、列、字符数，Agent 在 Bluefish 中提议要用的控件。你确认范围后，程序用独立样本检查状态栏读数，再生成可调用的工具。[四项窗口测试](docs/validation.md#从软件窗口学习业务工具)还覆盖拟写会议文稿、菜单操作和 RGB 转换。
 

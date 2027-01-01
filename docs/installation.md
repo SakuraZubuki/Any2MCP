@@ -25,7 +25,7 @@ CLI=./node_modules/.bin/any2mcp
 "$CLI" app-kit inspect /usr/bin/calibredb --out .any2mcp/program
 ```
 
-把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含固定的列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。`format` 为 `json` 时列表须为 JSON 数组，并指定唯一稳定的 `idField`。为 `lines` 时省略 `idField`，每行一项且不重复。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
+把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。`format` 为 `json` 时列表须为 JSON 数组，并指定唯一稳定的 `idField`。为 `lines` 时省略 `idField`，每行一项且不重复。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
 
 每个变量占一个完整参数，允许 `project:` 或 `--title=` 一类固定前缀。`text` 最多 160 个字符，以字母或数字开头，后面可有中文、字母、数字、组合标记、空格和 `._()-`，不允许尾随空格。`id` 最多 96 个 ASCII 字符，以字母或数字开头，后面可有字母、数字和 `_.-`。
 
@@ -41,6 +41,12 @@ CLI=./node_modules/.bin/any2mcp
 ```
 
 新增示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
+
+**按歌单、项目等划分记录**　`read` 通常只含固定参数。要核对多个集合，可从第二个参数开始放一个 `{"scope":"mix"}`，并把 `action.allowed.mix` 限定为 2 至 6 个名称。每个名称至少示范一次。先核对预览列出的所有 `scope.reads`，它们都会执行。每次写入前后分别对所有获准列表读取两轮，要求只有目标列表增加一项，其他列表完全不变。行列表允许不同列表有同一条记录，单个列表内必须唯一。总行数和总字节数限制不变。
+
+例如任务系统可用 `{"scope":"project","prefix":"project.is:"}`。JSON 行要有与列表名一致的字段，默认与 `scope` 同名，或用 `column` 声明实际列名。ID 在获准列表之间须唯一。禁止直接修改归属字段。验证只覆盖这些查询返回的数据。
+
+录制后，让开发用 MCP 按 `a2m_catalog` 的示范提供所有字段，在 `tools` 的目标工具上加 `"scopeValue":"Liked"`，即可固定歌单。此工具的调用者只传曲目和 `requestId`。若希望服务只能执行这一操作，就只列这一个工具并省略 `include`。固定值只约束该工具，另行发布的查询仍按其自身授权读取所有获准列表。
 
 **可选的查询与修改**　让 Agent 在草案中给出 `lookup` 的名称、描述和允许查看的逻辑字段 `fields`。确认录制时须另加 `--confirm-lookup`。直接构建会发布全部已录制能力。要给另一个 Agent 单独生成只读服务，让开发端用 `{"tools":[],"include":"lookup"}` 调用 `a2m_plan` 和 `a2m_publish`。省略 `include` 只发布 `tools` 指定的新增操作，`lookup_and_edit` 同时启用查询与修改。持有查询服务配置的客户端都能看到符合条件的记录 ID、所选字段和版本。`where` 按字段精确匹配，`offset` 从零开始，`limit` 最大 50。单次查询不另行审批。
 

@@ -41,6 +41,11 @@ export const toolName = identifier.refine((n) => !/^(?:a2m_|mcp_)/i.test(n))
 const toolLesson = z.strictObject({
   name: toolName,
   action: identifier.optional(),
+  scopeValue: text
+    .describe(
+      'For a recorded scoped action only. Pin this tool to one demonstrated collection and omit its selector at runtime. Still supply complete demo inputs. Does not restrict separate lookup or edit tools.',
+    )
+    .optional(),
   inputs: z.array(row).min(3).max(12),
 })
 export const lessonSchema = z
@@ -106,7 +111,11 @@ function fit(action: Catalog['actions'][number], { inputs }: Lesson) {
   }
   return { action, bindings, params }
 }
-export function learn(catalog: Catalog, lesson: unknown) {
+export function learn(
+  catalog: Catalog,
+  lesson: unknown,
+  scope?: { field: string; reads: { value: string }[] },
+) {
   const { tools } = lessonSchema.parse(lesson)
   return tools.map((t) => {
     const fits = catalog.actions
@@ -124,10 +133,27 @@ export function learn(catalog: Catalog, lesson: unknown) {
       seen.add(digest(args))
       check(same(args, demo.observed), 'DEMO_READBACK')
     }
+    // Learn the complete operation first. A preset can only narrow an
+    // independently witnessed operation, never fill an ambiguous mapping.
+    let fixed: Row | undefined
+    if (t.scopeValue !== undefined) {
+      check(
+        scope &&
+          scope.reads.some((row) => row.value === t.scopeValue) &&
+          action.demos.some((row) => row.args[scope.field] === t.scopeValue) &&
+          Object.hasOwn(bindings, scope.field) &&
+          Object.keys(params).length > 1,
+        'SCOPE_VALUE',
+      )
+      fixed = { [scope.field]: t.scopeValue }
+      delete params[bindings[scope.field]!]
+      delete bindings[scope.field]
+    }
     return {
       name: t.name,
       action: action.id,
       description: action.description,
+      ...(fixed && { fixed }),
       bindings,
       params,
       evidence: { training: action.demos.length - 1, holdout: 1, digest: digest(action.demos) },
@@ -135,7 +161,12 @@ export function learn(catalog: Catalog, lesson: unknown) {
   })
 }
 export type Plan = ReturnType<typeof learn>[number]
-export const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,96}$/)
+export const requestIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,96}$/)
+  .describe(
+    'Unique 16-96 character request ID. Use ASCII letters, digits, underscores or hyphens. Reuse exactly this ID when resuming the same approved request.',
+  )
 export function inputSchema(plan: Plan) {
   return z.strictObject({
     ...shape(plan.params),

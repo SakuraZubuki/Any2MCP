@@ -9,16 +9,53 @@ npm run verify
 
 `verify` 检查格式、文档和编译，在 macOS 和 Linux 上还用 `sh -n` 检查命令示例的语法。它运行契约、REA 证据、应用声明、授权及版本复验测试。无需授权控制桌面。未启用的集成测试会标为跳过。完整本机测试用 `npm test`。安装包另用 `npm run test:package` 验证，包含从安装说明提取示例、安装到空目录和通过 stdio 调用。
 
+## 用自己的 Agent 操作两张歌单
+
+先按顶部步骤构建项目。以下演示需要 Docker。构建时下载依赖，运行时容器断网、无本机挂载。使用本地生成的静音样本，在临时 MPD 的 Focus 和 Liked 两张歌单里自动执行三次示范。不会播放音乐或连接个人账号。使用支持 [addplaylist 的 mpc](https://www.musicpd.org/doc/mpc/html/#playlist-commands)。
+
+```sh
+docker build --target playlists -t any2mcp-playlists:0.70 - < examples/app-kit/Dockerfile
+PLAYLISTS=$(docker image inspect --format '{{.Id}}' any2mcp-playlists:0.70)
+node examples/app-kit/sandbox.mjs "$PLAYLISTS" .any2mcp/playlist-lab
+```
+
+保持终端运行，在支持 stdio 的客户端按需加载输出目录的配置。
+
+| 配置 | 交给 Agent 的任务 |
+| --- | --- |
+| `reader.json` | 用 `find_playlist_track` 分别查询两张歌单，确认 Focus 有三项、Liked 有两项。 |
+| `playlist.json` | 调用 `add_to_playlist`，用 `track`、`playlist`、`requestId` 指定目标。也能查询。 |
+| `liked.json` | 调用 `save_to_liked`，只能向 Liked 写入。 |
+| `author.json` | 根据 `a2m_catalog` 的示范设计 `save_for_work`。用 `scopeValue` 固定 Focus，曲目参数名为 `track`，不发布查询。先预览再发布，返回 `pin`。 |
+
+在另一终端执行后续命令。自己开发时，将 `a2m_publish` 返回的 `pin` 赋给 `PIN`，执行以下命令把容器内服务转换为本机配置。已生成的前三份配置无需转换。
+
+```sh
+node examples/app-kit/sandbox.mjs connect .any2mcp/playlist-lab "$PIN"
+```
+
+例如让 Agent 保存 `Quiet 4.wav`，指定 `requestId` 为 `demo_playlist_0001`。首次调用会返回 `approval_required`，把 `request` 摘要赋给 `REQUEST`。先用第一行检查歌单和命令，决定批准后再用第二行。
+
+```sh
+node examples/app-kit/sandbox.mjs review .any2mcp/playlist-lab "$REQUEST"
+node examples/app-kit/sandbox.mjs review .any2mcp/playlist-lab "$REQUEST" --confirm-write
+```
+
+用相同参数再次调用，换 `reader.json` 查证。能运行终端命令或控制 Docker 的客户端也能直接审批和操作测试环境。首个终端按 Ctrl+C 或一小时后容器退出，数据和连接随即失效。下次使用新目录。
+
 ## 从命令行示范学习业务操作
 
 构建项目后，可运行[三项真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
 
 ```sh
 docker build -t any2mcp-collection:0.68 - < examples/app-kit/Dockerfile
-ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.68) node --test test/app-kit*.test.mjs
+ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.68) \
+  ANY2MCP_PLAYLIST_IMAGE="$PLAYLISTS" node --test test/app-kit*.test.mjs
 ```
 
 测试客户端向开发用 MCP 提交[Calibre 书目](../examples/app-kit/library.mjs)、[MPD 队列](../examples/app-kit/media.mjs)和 [Taskwarrior 项目任务](../examples/app-kit/tasks.mjs)的示范。每项用两组学习、一组验证，再经业务 MCP 写入两组新值。独立读取应用数据，重连后重复请求，最终各有五条。MPD 和 Calibre 各生成一个独立的只读服务，验证查询成功且不能写入。Calibre 另做三次示范改名和两次新书改名，每次比较全库的 ID、书名和作者。只用合成数据和静音样本。
+
+多列表测试对项目名做精确筛选，检查未授权子项目中的同名任务未受影响。传入上节的 `PLAYLISTS` 才会运行歌单测试。对两张歌单分别读回，核对保存的 `.m3u` 内容与顺序及空播放队列。两类测试均从同一录制生成一个可选目标的工具和一个固定目标的独立服务，分别验证拒绝越权参数、重复请求、跨列表同名条目和重连。
 
 Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说明、MCP 工具定义与程序帮助，用首份草案实现了项目和任务名映射。临时目录禁止直接执行安装入口，改由 Node 启动后通过。现在的自动化测试会重放该草案，不能据此估计新应用的接入成功率。
 

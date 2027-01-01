@@ -57,6 +57,7 @@ test('App Kit publishes four pinned tools and requires an exact local approval f
   const [liked, member, , scheduled] = cases
   const another = (c) => ({ ...c, input: { ...c.input, requestId: randomUUID() } })
   const names = cases.map((c) => c.name).sort()
+  let preview
   const published = await withServer(join(dir, 'author.json'), 'author', async (author, tools) => {
     assert.deepEqual(tools.map((t) => t.name).sort(), ['a2m_catalog', 'a2m_plan', 'a2m_publish'])
     assert.deepEqual(
@@ -70,6 +71,7 @@ test('App Kit publishes four pinned tools and requires an exact local approval f
     bad.tools.find((t) => t.name === 'like_track').inputs.at(-1).trackId = 'different'
     await assert.rejects(call(author, 'a2m_publish', bad), /APP_KIT_HOLDOUT/)
     const plan = await call(author, 'a2m_plan', lesson)
+    preview = plan.inputSchemas
     assert.deepEqual(plan.plans.map((p) => p.name).sort(), names)
     assert.ok(plan.plans.every((p) => p.evidence.training === 2 && p.evidence.holdout === 1))
     const result = await call(author, 'a2m_publish', lesson)
@@ -101,10 +103,23 @@ test('App Kit publishes four pinned tools and requires an exact local approval f
     assert.deepEqual(tools.map((t) => t.name).sort(), names)
     for (const { name, input } of cases) {
       const { inputSchema } = tools.find((t) => t.name === name)
+      assert.deepEqual(inputSchema, preview[name])
+      assert.match(inputSchema.properties.requestId.description, /16-96/)
       assert.deepEqual([...inputSchema.required].sort(), Object.keys(input).sort())
       assert.ok(Object.values(inputSchema.properties).every((p) => p.type === 'string'))
     }
     await assert.rejects(call(app, 'a2m_publish', lesson), /APP_KIT_TOOL/)
+    const errors = await app.callTool({
+      name: liked.name,
+      arguments: { ...liked.input, requestId: 'short', unexpectedData: 'neverEcho' },
+    })
+    assert.equal(errors.isError, true)
+    assert.deepEqual(errors.structuredContent, {
+      code: 'APP_KIT_INPUT',
+      invalidFields: ['requestId'],
+      unexpectedFields: true,
+    })
+    assert.doesNotMatch(JSON.stringify(errors), /neverEcho|unexpectedData/)
     const { requestId, ...params } = scheduled.input
     for (const change of [
       {},

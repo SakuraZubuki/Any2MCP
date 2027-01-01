@@ -45,7 +45,7 @@ export function lookupInput(r: Recipe) {
 
 // Applications may serialize the same JSON object in a different key order.
 // Preserve array order and include metadata that is never shown to the caller.
-function canonical(value: unknown, depth = 0): unknown {
+export function canonical(value: unknown, depth = 0): unknown {
   check(depth <= 64, 'LIMIT')
   if (Array.isArray(value)) return value.map((v) => canonical(v, depth + 1))
   if (value && typeof value === 'object')
