@@ -155,6 +155,7 @@ export const desktopSource = z
     operationApproval: digest.optional(),
     settingsApproval: digest.optional(),
     stepperApproval: digest.optional(),
+    choiceApproval: digest.optional(),
     discoverEffects: z.literal(true).optional(),
     suggestions: windowSuggestions.optional(),
     formResult: z
@@ -164,14 +165,15 @@ export const desktopSource = z
   })
   .refine(
     (s) =>
-      (!s.settingsApproval && !s.stepperApproval) ||
+      (!s.settingsApproval && !s.stepperApproval && !s.choiceApproval) ||
       (s.trials &&
         s.approval &&
         s.selected &&
-        (s.stepperApproval
-          ? !s.settingsApproval &&
-            !s.retainedFrom &&
-            s.selected.length === 2 &&
+        [s.settingsApproval, s.stepperApproval, s.choiceApproval].filter(Boolean).length === 1 &&
+        (s.stepperApproval || s.choiceApproval
+          ? !s.retainedFrom &&
+            s.selected.length >= 2 &&
+            s.selected.length <= (s.choiceApproval ? 8 : 2) &&
             s.selected.every((n) => n.startsWith('desktop_press_'))
           : s.selected.length <= 8) &&
         !s.controls.length &&

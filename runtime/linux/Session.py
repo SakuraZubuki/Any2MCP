@@ -162,6 +162,9 @@ EXCLUDED = re.compile(
     re.I,
 )
 STEP = re.compile(r"(Increase|Decrease) ([a-z][a-z0-9]*(?: [a-z0-9]+)*)", re.I | re.ASCII)
+CHOICE = re.compile(r"[a-z0-9]+(?:[./-][a-z0-9]+)? ([a-z][a-z0-9]{1,23})", re.I | re.ASCII)
+COMMAND = re.compile(r"\b(?:play|tap|pause|stop|start|record|delete|reset|increase|decrease)\b",
+                     re.I | re.ASCII)
 
 
 def sole_action(node, name):
@@ -204,6 +207,7 @@ class Snapshot:
         if self.bar is not None:
             self.menu_items(*self.bar, [])
         self.steppers = self.gtk4_steppers()
+        self.choices = self.gtk4_choices()
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
         if session.menus is not None:
             self.view["menus"] = self.menus
@@ -431,6 +435,32 @@ class Snapshot:
         a["disabled"] = b["disabled"] = False
         return [first, second]
 
+    def gtk4_choices(self):
+        # The same GTK 4 exception applies only to one complete row of
+        # sibling toggles. A skipped or hidden direct child voids the row.
+        if not self.gtk4 or self.session.menus:
+            return ()
+        row = [(c, n, m[1]) for c, n in self.targets if c["role"] == "TOGGLE_BUTTON"
+               and (m := CHOICE.fullmatch(c["label"]))]
+        if (not 2 <= len(row) <= 6 or len({suffix for _, _, suffix in row}) != 1
+                or sum(c.get("value") is True for c, _, _ in row) != 1):
+            return ()
+        parent = row[0][1].get_parent()
+        self.session.owner(parent)
+        root = row[0][0]["path"][:-1]
+        labels = [title(c).casefold() for c, _ in self.targets]
+        if parent.get_child_count() != len(row):
+            return ()
+        for index, (c, node, _) in enumerate(row):
+            if (c["path"] != [*root, index] or c.get("groups") or not c["disabled"]
+                    or type(c.get("value")) is not bool or COMMAND.search(c["label"])
+                    or labels.count(c["label"].casefold()) != 1 or node.get_parent() != parent
+                    or not self.gtk4_click(node, c)):
+                return ()
+        for c, _, _ in row:
+            c["disabled"] = False
+        return (parent, *(n for _, n, _ in row))
+
     def gtk4_click(self, node, target):
         def interactive(item):
             states = available(item)
@@ -448,6 +478,10 @@ class Snapshot:
         for index in reversed(path):
             if not interactive(current):
                 return False
+            if current == node and target["role"] == "TOGGLE_BUTTON":
+                states = available(current)
+                if (states.contains(S.CHECKED) or states.contains(S.PRESSED)) is not target["value"]:
+                    return False
             parent = current.get_parent()
             self.session.owner(parent)
             if (parent.get_child_at_index(index) != current or
@@ -665,7 +699,12 @@ class Session:
         fresh = Snapshot(self)
         node = fresh.find(target)
         require(node == old and previous.caption == fresh.caption, "CONTROL")
-        gtk_button = node in fresh.steppers
+        choice = node in fresh.choices[1:]
+        if choice or old in previous.choices[1:]:
+            require(self.menus is None and previous.choices == fresh.choices
+                    and request.get("strictView") is True
+                    and target.get("value") is False, "CONTROL")
+        gtk_button = choice or node in fresh.steppers
         if gtk_button or old in previous.steppers:
             require(previous.gtk4 == fresh.gtk4 and previous.steppers == fresh.steppers, "CONTROL")
         if previous.dialog or fresh.dialog:
@@ -716,7 +755,19 @@ class Session:
                 require(action is not None, "CONTROL")
             success = Atspi.Action.do_action(node, action)
         require(success, "ACTION")
-        settle(0.09)
+        # GTK 4 can complete a toggle activation after the click returns.
+        settle(0.35 if choice else 0.09)
+        if choice:
+            # Only the selected member may change. Even identical labels on
+            # replacement objects do not carry a reviewed row's authority.
+            after = Snapshot(self)
+            expected = {**fresh.view, "controls": [
+                {**c, "value": item == node} if item in fresh.choices[1:] else c
+                for c, item in fresh.targets
+            ]}
+            require(after.window == fresh.window and after.gtk4 == fresh.gtk4
+                    and after.choices == fresh.choices and after.view == expected, "CONTROL")
+            return after
 
     def serve(self):
         current = self.begin()
@@ -732,10 +783,10 @@ class Session:
             require(isinstance(request, dict), "INPUT")
             if request:
                 require("target" in request, "INPUT")
-                self.act(current, request)
+                current = self.act(current, request) or Snapshot(self)
             else:
                 settle(0.02)
-            current = Snapshot(self)
+                current = Snapshot(self)
             reply(view=current.view)
 
 

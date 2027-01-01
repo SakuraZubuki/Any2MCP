@@ -14,7 +14,7 @@ IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
 不知道该选哪种学习方式时，运行 `npm run connect -- /usr/bin/mousepad --auto --linux-image "$IMG"`。输入 `OPEN`，程序会在新实例中比对窗口，读取菜单标题，最多查看一个可确认的编辑菜单。无需模型或示范。也可在[安装目录](../installation.md#从-linux-窗口生成工具)用 `any2mcp connect`。
 
 - [计算器和编辑器](#无需示范的操作发现)会列出建议按键或命令。基础编辑器如 L3afpad 没有可识别的变换时，可单独试写唯一的空白文档。
-- [独立设置](#独立设置)会列出开关和有界整数，也可以识别[成对增减按钮](#成对增减按钮)。核对初始值、试验值及范围后，输入 `TRIAL` 逐项试写和复原。
+- [独立设置](#独立设置)会列出开关和有界整数，也可以识别[互斥选项与增减按钮](#互斥选项与增减按钮)。核对初始值、试验值及范围后，输入 `TRIAL` 逐项试写和复原。
 - [联动表单](#从字段变化发现工具)先展示样本，输入 `PROBE` 后才试写。核对候选工具后，输入 `TRIAL` 允许重复试验。没有建议或放弃试验时只提供读取。
 
 若想手选单个控件，可先试用 Mousepad。
@@ -71,7 +71,7 @@ npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
 
 连接 `mcp.json` 后，让 AI 把字号调到 34，开启粗体，保持斜体关闭。工具 `desktop_set_font_size` 接受 5 至 400 的整数，`desktop_set_bold` 和 `desktop_set_italic` 接受布尔值。用 `desktop_read` 核对三项。同值请求不会再次操作，重连时不重放试验。
 
-### 成对增减按钮
+### 互斥选项与增减按钮
 
 ```sh
 docker build --target stepper -t any2mcp-stepper:0.59 - < examples/desktop-live/Dockerfile
@@ -79,9 +79,11 @@ STEP=$(docker image inspect --format '{{.Id}}' any2mcp-stepper:0.59)
 npm run connect -- /usr/bin/gnome-metronome --auto --linux-image "$STEP"
 ```
 
-输入 `OPEN`，确认只有一个整数读数及同级的 `Increase BPM` 和 `Decrease BPM`。输入 `TRIAL` 后，[生成器](../../src/live/desktop-stepper.ts)在两个新实例中分别向上、向下各走两步并复原。每次按键都要独立回读，步长一致，窗口其他部分不变。[GTK 4 的可交互状态](https://github.com/GNOME/gtk/blob/4.18.6/gtk/a11y/gtkatspicontext.c#L204-L211)还需沿控件父级逐层复核。
+输入 `OPEN` 核对四个拍号和 `Increase BPM`、`Decrease BPM`。输入 `TRIAL` 后，[增减试验](../../src/live/desktop-stepper.ts)核对步长并复原。[选择试验](../../src/live/desktop-choice.ts)依次选遍其余拍号并复原，再换拍号、加一步、恢复拍号、减一步。两项试验各在两个新实例执行。每个动作独立回读，窗口中其他状态必须保持一致。
 
-让 AI 把 BPM 设为 104，再改到 97。服务仅提供 `desktop_set_bpm` 和 `desktop_read`，不包含播放。以初值 100、步长 1 为例，允许目标为 88 至 112。这是距初值各 12 步的操作预算，软件实际范围可能不同。读数异常时停止并关闭会话。
+让 AI 把拍号改成 3/4，速度改成 104 BPM。`desktop_select_time` 接受原始选项名，如 `3/4 Time`。`desktop_set_bpm` 接受距初值最多 12 步的整数，本例为 88 至 112。用 `desktop_read` 核对两项。换用 `--discover-stepper` 可只授权调速。两种服务均不开放播放。
+
+只识别一组同级的 2 至 6 项，必须恰好选中一项。普通切换按钮还要有共同词尾。[GTK 4 的可交互状态](https://github.com/GNOME/gtk/blob/4.18.6/gtk/a11y/gtkatspicontext.c#L204-L211)沿父级逐层复核。试验只覆盖有限组合，运行中读数偏离预期时关闭会话。
 
 ## 从字段变化发现工具
 

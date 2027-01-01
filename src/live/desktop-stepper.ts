@@ -5,7 +5,7 @@ import { ensureDesktop as check, type DesktopView } from './desktop-host.js'
 import { locate, type Candidate } from './desktop.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
 import type { TaskBinding } from './desktop-task.js'
-import type { LiveApp } from './types.js'
+import { serveAdjustments, type Adjustment } from './desktop-adjustment.js'
 import { hash } from './local.js'
 
 type Button = Pick<Candidate, 'name' | 'title'>
@@ -77,21 +77,21 @@ export function proposeStepper(
   return { approval: stamp([VERSION, 'stepper', window, plan, offsets, radius]), ...plan }
 }
 
-export async function learnStepper(
+export async function prepareStepper(
   b: TaskBinding,
   proposal: StepperProposal,
   expected?: Record<string, unknown>,
-): Promise<LiveApp> {
+) {
   const { initial, increase, decrease, title, tool } = proposal
   const reading = meter(b.start)
   check(
     reading && reading.value === initial && same(b.actions, [increase.name, decrease.name]),
     'STEPPER_SCOPE',
   )
-  const at = (value: number): DesktopView => {
-    const lines = [...b.start.lines]
+  const at = (value: number, base = b.start): DesktopView => {
+    const lines = [...base.lines]
     lines[reading.index] = String(value)
-    return { ...b.start, lines }
+    return { ...base, lines }
   }
   // This is an execution budget measured from the starting point, not
   // an inferred minimum or maximum of the application.
@@ -109,9 +109,9 @@ export async function learnStepper(
     return { repeats: 2, step, min, max, states: offsets.map((n) => stamp(at(initial + n * step))) }
   }
 
-  async function press(value: number, direction: number, step?: number) {
+  async function press(value: number, direction: number, step?: number, base = b.start) {
     const before = await b.read()
-    check(same(before, at(value)), 'STEPPER_CHANGED')
+    check(same(before, at(value, base)), 'STEPPER_CHANGED')
     const index = direction > 0 ? 0 : 1
     const target = b.locate(before, index)
     check(
@@ -125,7 +125,7 @@ export async function learnStepper(
     const { after, applied } = await b.perform(before, target)
     const actual = meter(after)
     check(
-      applied && actual && same(after, at(actual.value)) && same(await b.read(), after),
+      applied && actual && same(after, at(actual.value, base)) && same(await b.read(), after),
       'STEPPER_READBACK',
     )
     const delta = direction * (actual.value - value)
@@ -169,74 +169,41 @@ export async function learnStepper(
         ? z.int().min(min).max(max)
         : z.literal(Array.from({ length: radius * 2 + 1 }, (_, i) => min + i * step)),
   }
-  let last = initial,
-    busy = false,
-    closed = false
-  async function close() {
-    if (!closed) {
-      closed = true
-      await b.close()
-    }
-  }
-  async function run(target?: number) {
-    check(!busy && !closed, 'SESSION')
-    busy = true
-    try {
-      check(same(await b.read(), at(last)), 'STEPPER_CHANGED')
-      const applied = target !== undefined && target !== last
-      if (applied) {
-        const count = (target - last) / step
-        check(Number.isInteger(count) && Math.abs(count) <= 2 * radius, 'STEPPER_SCOPE')
-        for (let i = 0; i < Math.abs(count); i++)
-          last = (await press(last, Math.sign(count), step)).value
-        check(last === target, 'STEPPER_READBACK')
+  const setting: Adjustment = {
+    kind: 'range',
+    label: title,
+    tool,
+    description:
+      'Set ' +
+      JSON.stringify(title) +
+      ' to the requested integer, in steps of ' +
+      step +
+      '. Each press is checked against the visible reading. Repeating the current value makes no change.',
+    schema: inputSchema.value,
+    value: (view) => meter(view)!.value,
+    set: async (before, target) => {
+      check(typeof target === 'number' && target >= min && target <= max, 'STEPPER_SCOPE')
+      let value = meter(before)!.value
+      const count = (target - value) / step
+      check(Number.isInteger(count) && Math.abs(count) <= 2 * radius, 'STEPPER_SCOPE')
+      let view = before
+      for (let i = 0; i < Math.abs(count); i++) {
+        const result = await press(value, Math.sign(count), step, view)
+        value = result.value
+        view = result.after
       }
-      const text = String(last)
-      return {
-        title: b.start.title,
-        text,
-        controls: [{ kind: 'range', label: title, tool, value: text }],
-        ...(target === undefined
-          ? {}
-          : { applied, ...(!applied ? { reason: 'Already set.' } : {}) }),
-      }
-    } catch (e) {
-      await close()
-      throw e
-    } finally {
-      busy = false
-    }
+      check(value === target, 'STEPPER_READBACK')
+      return view
+    },
   }
-  return {
-    identity: { stepperProposal: proposal, stepperEvidence: evidence },
-    close,
-    tools: [
-      {
-        name: 'desktop_read',
-        description: 'Read the observed numeric setting.',
-        mutates: false,
-        inputSchema: {},
-        run: async (args) => {
-          check(!Object.keys(args).length, 'INPUT')
-          return run()
-        },
-      },
-      {
-        name: tool,
-        description:
-          'Set ' +
-          JSON.stringify(title) +
-          ' to the requested integer, in steps of ' +
-          step +
-          '. Each press is checked against the visible reading. Repeating the current value makes no change.',
-        inputSchema,
-        mutates: true,
-        run: async (args) => {
-          const parsed = z.strictObject(inputSchema).safeParse(args)
-          check(parsed.success, 'INPUT')
-          return run(parsed.data.value)
-        },
-      },
-    ],
-  }
+  return { identity: { stepperProposal: proposal, stepperEvidence: evidence }, setting, at, step }
+}
+
+export async function learnStepper(
+  b: TaskBinding,
+  proposal: StepperProposal,
+  expected?: Record<string, unknown>,
+) {
+  const { identity, setting } = await prepareStepper(b, proposal, expected)
+  return serveAdjustments(b, identity, [setting])
 }

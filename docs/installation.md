@@ -124,7 +124,7 @@ J98,north
 
 Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。
 
-**快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器、独立设置和成对增减按钮用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
+**快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器、独立设置、互斥选项和增减按钮用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
 
 以下是分步操作。`--confirm-open` 启动应用，`--confirm-edit` 允许改变状态，`--confirm-trials` 会反复执行真实操作。直接启动本机程序可能访问文件或联网。只用可信、可丢弃且无外部影响的实例和合成数据。生成后先检查 `mcp.json` 再连接。
 
@@ -134,7 +134,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 也可以让本机模型选控件。第 1 步的预览命令加 `--endpoint http://127.0.0.1:18742 --model local-operator` 和一至四个 `--suggest "任务描述"`，不要加手选参数。若 `suggestions` 为空，保留只读服务。否则核对 `suggestions.plans`、控件和菜单路径。保持应用和镜像不变，另选输出目录，去掉推荐和模型选项，用 `--apply-suggestions <report.json路径> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials` 试验。
 
-用 `stepper` 镜像阶段和 `/usr/bin/gnome-metronome` 试用 BPM 调节。仅查找增减按钮用 `--discover-stepper`。核对 `stepperProposal` 后在新目录重跑，另加 `--approve-stepper <stepperProposal.approval> --confirm-trials --confirm-edit`。
+用 `stepper` 镜像阶段试用 `/usr/bin/gnome-metronome`。`--discover-choice` 预览四个拍号及 BPM 增减按钮，`--discover-stepper` 只预览调速。核对 `report.json` 后在新目录重跑，按原模式分别追加 `--approve-choice <choiceProposal.approval>` 或 `--approve-stepper <stepperProposal.approval>`，同时传 `--confirm-trials --confirm-edit`。
 
 查找开关和整数设置用 `"$CLI" live-desktop /usr/bin/gucharmap --confirm-open --discover-settings --out view`。镜像选 `forms` 阶段。核对 `view/report.json` 的 `settingsProposal.controls` 后，换新目录并追加 `--approve-settings <settingsProposal.approval> --confirm-edit --confirm-trials`。两轮试写和恢复记录见 `identity.settingsEvidence`。
 

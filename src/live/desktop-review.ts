@@ -55,6 +55,7 @@ export const batchEngines = [
   '0.56.0',
   '0.57.0',
   '0.58.0',
+  '0.59.0',
   VERSION,
 ] as const
 

@@ -224,11 +224,8 @@ class SessionTests(unittest.TestCase):
         self.session.act(snap, {"target": ambiguous})
         self.action.do_action.assert_called_once_with(toggle, 0)
 
-    def stepper(self, *extra, version="4.18.6", toolkit="GTK", split=False):
-        up = node("BUTTON", "Increase Font Size", actions=("click",))
-        down = node("PUSH_BUTTON", "Decrease Font Size", actions=("click",))
-        row = node("PANEL", "", *([up] if split else [up, down]), *extra)
-        frame = node("FRAME", "", row, *([down] if split else []))
+    def gtk_window(self, row, *extra, version="4.18.6", toolkit="GTK"):
+        frame = node("FRAME", "", row, *extra)
         app = node("APPLICATION", "", frame)
         app.get_toolkit_name = lambda: toolkit
         app.get_toolkit_version = lambda: version
@@ -240,6 +237,13 @@ class SessionTests(unittest.TestCase):
         self.session = bridge.Session(NS(pid=7), None, None, None)
         self.session.verify = lambda: None
         self.session.app, self.session.frame = app, frame
+        return frame
+
+    def stepper(self, *extra, split=False, **kwargs):
+        up = node("BUTTON", "Increase Font Size", actions=("click",))
+        down = node("PUSH_BUTTON", "Decrease Font Size", actions=("click",))
+        row = node("PANEL", "", *([up] if split else [up, down]), *extra)
+        frame = self.gtk_window(row, *([down] if split else []), **kwargs)
         return up, down, row, frame
 
     def test_gtk4_only_an_unambiguous_sibling_pair_gets_the_sensitivity_exception(self):
@@ -287,6 +291,95 @@ class SessionTests(unittest.TestCase):
             with self.assertRaisesRegex(bridge.Failure, "CONTROL|WINDOW|SESSION"):
                 self.session.act(snap, {"target": snap.targets[0][0]})
         self.action.do_action.assert_not_called()
+
+    def choices(self, *labels, **kwargs):
+        buttons = [node("TOGGLE_BUTTON", name, actions=("click",)) for name in labels]
+        buttons[0].flags.add(S.CHECKED)
+        row = node("PANEL", "", *buttons)
+        play = node("BUTTON", "Play", actions=("click",))
+        self.gtk_window(row, play, **kwargs)
+        return row, buttons
+
+    def test_gtk4_choice_requires_review_and_a_single_confirmed_transition(self):
+        _, buttons = self.choices("4/4 Time", "3/4 Time", "6/8 Time", "2/4 Time")
+        before = bridge.Snapshot(self.session)
+        controls = before.view["controls"]
+        self.assertEqual([c["disabled"] for c in controls], [False] * 4 + [True])
+        self.session.menus = frozenset()
+        roots = bridge.Snapshot(self.session)
+        self.assertEqual(roots.view, {**before.view, "menus": []})
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(roots, {"target": controls[1], "strictView": True})
+        self.session.menus = None
+        for request in [{"target": controls[1]}, {"target": controls[0], "strictView": True},
+                        {"target": controls[1], "strictView": True, "value": True}]:
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL|INPUT"):
+                self.session.act(before, request)
+        self.action.do_action.assert_not_called()
+
+        def select(button, index):
+            buttons[0].flags.remove(S.CHECKED)
+            button.flags.add(S.PRESSED)
+            return True
+        self.action.do_action.side_effect = select
+        after = self.session.act(before, {"target": controls[1], "strictView": True})
+        self.assertEqual([c.get("value") for c, _ in after.targets], [False, True, False, False, None])
+        self.action.do_action.assert_called_once_with(buttons[1], 0)
+
+    def test_gtk4_choice_only_accepts_one_complete_unambiguous_row(self):
+        for labels in [
+            ["1 Size"], [f"{i} Size" for i in range(7)], ["Small Size", "small Size"],
+            ["Small Size", "Large Font"], ["A B", "C B"], ["A/B/C Size", "M Size"],
+            ["A Mode", "Play Mode"], ["A Mode", "TAP Mode"], ["A Mode", "Save Mode"],
+            ["A Mode", "Token Mode"],
+        ]:
+            self.choices(*labels)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        for kwargs in [{"version": "3.24.42"}, {"toolkit": "Qt"}]:
+            self.choices("Small Size", "Large Size", **kwargs)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+
+        for change in [
+            lambda r, a, b: a.flags.remove(S.CHECKED),
+            lambda r, a, b: b.flags.add(S.CHECKED),
+            lambda r, a, b: b.flags.add(S.INDETERMINATE),
+            lambda r, a, b: b.flags.add(S.HAS_POPUP),
+            lambda r, a, b: a.flags.remove(S.SENSITIVE),
+            lambda r, a, b: r.flags.remove(S.VISIBLE),
+            lambda r, a, b: setattr(a, "actions", ("click", "activate")),
+            lambda r, a, b: setattr(b, "get_role", node("BUTTON").get_role),
+            lambda r, a, b: setattr(self.session, "menus", frozenset(["Edit"])),
+        ]:
+            row, buttons = self.choices("1.5 Zoom", "2 Zoom")
+            change(row, *buttons)
+            self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+        # A hidden sibling cannot be silently omitted to form a valid pair.
+        _, buttons = self.choices("A Size", "B Size", "C Size")
+        buttons[-1].flags.remove(S.SHOWING)
+        self.assertTrue(all(c["disabled"] for c, _ in bridge.Snapshot(self.session).targets))
+
+    def test_gtk4_choice_rechecks_peers_and_denies_stale_or_unconfirmed_presses(self):
+        row, buttons = self.choices("A-1 Mode", "A-2 Mode", "A-3 Mode")
+        before = bridge.Snapshot(self.session)
+        request = {"target": before.targets[1][0], "strictView": True}
+        # A sibling is replaced by an indistinguishable object.
+        replacement = node("TOGGLE_BUTTON", "A-3 Mode", actions=("click",))
+        replacement.flags.remove(S.ENABLED)
+        replacement.get_parent = lambda: row
+        row.get_child_at_index = [*buttons[:2], replacement].__getitem__
+        self.assertEqual(bridge.Snapshot(self.session).view, before.view)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, request)
+        row.get_child_at_index = buttons.__getitem__
+        buttons[0].flags.remove(S.CHECKED)
+        buttons[2].flags.add(S.CHECKED)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, request)
+        self.action.do_action.assert_not_called()
+        # A successful action acknowledgement alone is insufficient.
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(bridge.Snapshot(self.session), request)
+        self.action.do_action.assert_called_once_with(buttons[1], 0)
 
     def test_strict_view_rechecks_untouched_controls_before_dispatch(self):
         first = node("TOGGLE_BUTTON", "Bold", actions=("click",))

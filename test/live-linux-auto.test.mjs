@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { call } from '../dist/client.js'
+import { operate } from '../dist/live/cli.js'
 import { createLive, withLive } from '../dist/live/index.js'
 
 // Require an explicit disposable image even when the test runner itself is Linux.
@@ -23,8 +24,10 @@ async function preview(t, linuxImage, app, mode, menus = []) {
   const open = { confirmOpen: true, linuxImage }
   const target = '/usr/bin/' + app
   const out = join(root, 'view')
-  const view = await createLive('desktop', target, { ...open, auto: true, out })
-  assert.deepEqual(view.discovery, { mode, menus })
+  const explicit = mode === 'stepper'
+  const options = explicit ? { discoverStepper: true } : { auto: true }
+  const view = await createLive('desktop', target, { ...open, ...options, out })
+  assert.deepEqual(view.discovery, explicit ? undefined : { mode, menus })
   assert.deepEqual(view.actions, ['desktop_read'])
   assert.equal(view.edit, false)
   assert.equal(view.identity.image, linuxImage)
@@ -34,6 +37,7 @@ async function preview(t, linuxImage, app, mode, menus = []) {
   if (mode !== 'fields') assert.equal(view.fieldProposal, undefined)
   if (mode !== 'operations') assert.equal(view.operationProposal, undefined)
   if (mode !== 'stepper') assert.equal(view.stepperProposal, undefined)
+  if (mode !== 'choice') assert.equal(view.choiceProposal, undefined)
   for (const { control } of view.identity.candidates)
     if (control.kind === 'menu') assert.deepEqual(control.groups, menus)
   await withLive(out, view.pin, open, async (client) => {
@@ -49,6 +53,7 @@ async function preview(t, linuxImage, app, mode, menus = []) {
       view.operationProposal?.controls[0] ??
       view.settingsProposal?.controls[0] ??
       view.stepperProposal ??
+      view.choiceProposal ??
       view.fieldProposal.inputs[0]
     await assert.rejects(call(client, first.tool ?? first.name, {}), /not found/)
     assert.deepEqual(await call(client, 'desktop_read', {}), initial)
@@ -171,24 +176,42 @@ test(
   },
 )
 
+function checkBpmProposal(view, proposal) {
+  assert.equal(view.identity.stepperEvidence, undefined)
+  assert.equal(view.settingsProposal, undefined)
+  const { approval } = proposal
+  assert.match(approval, /^[a-f0-9]{64}$/)
+  assert.notEqual(approval, view.identity.approval)
+  assert.deepEqual(proposal, {
+    approval,
+    title: 'BPM',
+    tool: 'desktop_set_bpm',
+    initial: 100,
+    increase: { name: 'desktop_press_increase_bpm', title: 'Increase BPM' },
+    decrease: { name: 'desktop_press_decrease_bpm', title: 'Decrease BPM' },
+  })
+}
+
+function checkBpmEvidence(identity, proposal) {
+  assert.deepEqual(identity.stepperProposal, proposal)
+  const { states, ...evidence } = identity.stepperEvidence
+  assert.deepEqual(evidence, { repeats: 2, step: 1, min: 88, max: 112 })
+  assert.equal(states.length, 9)
+  assert.ok(states.every((s) => /^[a-f0-9]{64}$/.test(s)))
+  assert.equal(states[0], identity.initial)
+  // Two increments and back, then two decrements and back.
+  assert.equal(new Set(states).size, 5)
+  for (const cycle of [states.slice(0, 5), states.slice(4)])
+    assert.deepEqual(cycle, [...cycle].reverse())
+}
+
 test(
-  'AT-SPI2 auto learns a bounded GNOME Metronome BPM setter without exposing playback',
+  'AT-SPI2 explicit stepper learns only the GNOME Metronome BPM setter',
   isolated(stepper),
   async (t) => {
     const { view, open, target, out } = await preview(t, stepper, 'gnome-metronome', 'stepper')
-    assert.equal(view.identity.stepperEvidence, undefined)
-    assert.equal(view.settingsProposal, undefined)
+    checkBpmProposal(view, view.stepperProposal)
     const { approval, tool } = view.stepperProposal
-    assert.match(approval, /^[a-f0-9]{64}$/)
-    assert.notEqual(approval, view.identity.approval)
-    assert.deepEqual(view.stepperProposal, {
-      approval,
-      title: 'BPM',
-      tool: 'desktop_set_bpm',
-      initial: 100,
-      increase: { name: 'desktop_press_increase_bpm', title: 'Increase BPM' },
-      decrease: { name: 'desktop_press_decrease_bpm', title: 'Decrease BPM' },
-    })
 
     const grant = { ...open, confirmEdit: true }
     const trial = {
@@ -214,16 +237,7 @@ test(
     const service = await createLive('desktop', target, trial)
     const published = ['desktop_read', tool]
     assert.deepEqual(service.actions, published)
-    assert.deepEqual(service.identity.stepperProposal, view.stepperProposal)
-    const { states, ...evidence } = service.identity.stepperEvidence
-    assert.deepEqual(evidence, { repeats: 2, step: 1, min: 88, max: 112 })
-    assert.equal(states.length, 9)
-    assert.ok(states.every((s) => /^[a-f0-9]{64}$/.test(s)))
-    assert.equal(states[0], service.identity.initial)
-    // Two increments and back, then two decrements and back.
-    assert.equal(new Set(states).size, 5)
-    for (const cycle of [states.slice(0, 5), states.slice(4)])
-      assert.deepEqual(cycle, [...cycle].reverse())
+    checkBpmEvidence(service.identity, view.stepperProposal)
 
     function check(state, expected, applied) {
       assert.equal(state.applied, applied)
@@ -252,6 +266,176 @@ test(
     await withLive(out, service.pin, grant, async (client) => {
       check(await call(client, 'desktop_read', {}), 100)
     })
+  },
+)
+
+test(
+  'AT-SPI2 auto verifies independent GNOME Metronome time signatures and BPM without playback',
+  isolated(stepper),
+  async (t) => {
+    const { view, open, target, out } = await preview(t, stepper, 'gnome-metronome', 'choice')
+    assert.equal(view.identity.choiceEvidence, undefined)
+    const { approval, tool: time, stepper: bpm } = view.choiceProposal
+    checkBpmProposal(view, bpm)
+    assert.match(approval, /^[a-f0-9]{64}$/)
+    assert.notEqual(approval, view.identity.approval)
+    assert.notEqual(approval, bpm.approval)
+    assert.deepEqual(view.choiceProposal, {
+      approval,
+      title: 'Time',
+      tool: 'desktop_select_time',
+      initial: '4/4 Time',
+      options: [
+        { name: 'desktop_press_2_4_time', title: '2/4 Time' },
+        { name: 'desktop_press_3_4_time', title: '3/4 Time' },
+        { name: 'desktop_press_4_4_time', title: '4/4 Time' },
+        { name: 'desktop_press_6_8_time', title: '6/8 Time' },
+      ],
+      stepper: bpm,
+    })
+    const grant = { ...open, confirmEdit: true }
+    const trial = {
+      ...grant,
+      out,
+      confirmTrials: true,
+      discoverChoice: true,
+      approveChoice: approval,
+    }
+    for (const change of [
+      { discoverChoice: false },
+      { approveChoice: undefined },
+      { approveChoice: view.identity.approval },
+      { approveChoice: bpm.approval },
+      { confirmTrials: false },
+      { confirmEdit: false },
+    ]) {
+      await assert.rejects(
+        createLive('desktop', target, { ...trial, ...change }),
+        /DESKTOP_CHOICE_(?:SCOPE|APPROVAL)/,
+      )
+      await assert.rejects(readdir(out), { code: 'ENOENT' })
+    }
+    const { identity, actions, pin } = await createLive('desktop', target, trial)
+    assert.deepEqual(actions, ['desktop_read', time, bpm.tool])
+    assert.deepEqual(identity.choiceProposal, view.choiceProposal)
+    checkBpmEvidence(identity, bpm)
+    const { repeats, states, combined } = identity.choiceEvidence
+    assert.equal(repeats, 2)
+    assert.equal(states.length, 5)
+    assert.equal(new Set(states).size, 4)
+    assert.ok(states.every((hash) => /^[a-f0-9]{64}$/.test(hash)))
+    assert.equal(states[0], identity.initial)
+    assert.equal(states.at(-1), identity.initial)
+    // Change the signature, increment BPM, then restore each independently.
+    const tempo = identity.stepperEvidence.states
+    assert.match(combined[2], /^[a-f0-9]{64}$/)
+    assert.ok(!states.includes(combined[2]) && !tempo.includes(combined[2]))
+    assert.deepEqual(combined, [
+      identity.initial,
+      states[1],
+      combined[2],
+      tempo[1],
+      identity.initial,
+    ])
+
+    function check(state, signature, rate, applied) {
+      assert.equal(state.applied, applied)
+      assert.equal(typeof state.title, 'string')
+      assert.equal(state.text, signature + '\n' + rate)
+      assert.deepEqual(state.controls, [
+        { kind: 'choice', label: 'Time', tool: time, value: signature },
+        { kind: 'range', label: 'BPM', tool: bpm.tool, value: String(rate) },
+      ])
+    }
+    await assert.rejects(withLive(out, pin, open, assert.fail), /LIVE_CONFIRM_EDIT/)
+    await withLive(out, pin, grant, async (client) => {
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((c) => c.name).sort(), actions)
+      const read = () => call(client, 'desktop_read', {})
+      check(await read(), '4/4 Time', 100)
+      for (const [tool, value, signature, rate] of [
+        [time, '3/4 Time', '3/4 Time', 100],
+        [bpm.tool, 104, '3/4 Time', 104],
+        [time, '6/8 Time', '6/8 Time', 104],
+        [bpm.tool, 97, '6/8 Time', 97],
+      ]) {
+        check(await call(client, tool, { value }), signature, rate, true)
+        check(await call(client, tool, { value }), signature, rate, false)
+        check(await read(), signature, rate)
+      }
+      for (const value of ['5/4 Time', '3/4', 3])
+        await assert.rejects(call(client, time, { value }))
+      for (const value of [87, 113, 99.5]) await assert.rejects(call(client, bpm.tool, { value }))
+      check(await read(), '6/8 Time', 97)
+    })
+    await withLive(out, pin, grant, async (client) => {
+      check(await call(client, 'desktop_read', {}), '4/4 Time', 100)
+    })
+
+    const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
+    await t.test(
+      'local model copies both observed values to Mousepad and preserves an unspecified choice',
+      { skip: !port },
+      async () => {
+        const editor = '/usr/bin/mousepad'
+        const preview = await createLive('desktop', editor, { ...open, out: out + '-pad-view' })
+        assert.deepEqual(preview.actions, ['desktop_read'])
+        const document = 'desktop_set_document'
+        assert.deepEqual(
+          preview.identity.candidates.map((c) => [c.name, c.title, c.control.kind]),
+          [[document, 'Document', 'multiline']],
+        )
+        const pad = out + '-pad'
+        const other = await createLive('desktop', editor, {
+          ...grant,
+          out: pad,
+          confirmTrials: true,
+          approveVisible: preview.identity.approval,
+          allowTool: [document],
+        })
+        assert.deepEqual(other.actions, ['desktop_read', document])
+        for (const [goal, signature, rate] of [
+          [
+            '先在第一个软件把拍号换成 6/8，把速度调到 103 BPM。然后把第一个窗口返回的最新 text 两行原样写入第二个软件的空白文档。请保留换行，不要加其他文字。不要播放。',
+            '6/8 Time',
+            103,
+          ],
+          [
+            '把第一个软件的速度调到 98 BPM，保持原来的拍号。再把第一个窗口返回的最新 text 两行原样写到第二个软件的空白文档，保留换行，不要添加其他文字。不要播放。',
+            '4/4 Time',
+            98,
+          ],
+        ]) {
+          const session = await operate(out, {
+            ...grant,
+            pin,
+            with: pad,
+            withPin: other.pin,
+            confirmShare: true,
+            out: out + '-run-' + rate,
+            endpoint: 'http://127.0.0.1:' + port,
+            model: 'local-operator',
+            maxSteps: '8',
+            goal,
+          })
+          check(session.final, signature, rate)
+          const edits = session.steps.filter((s) => s.output.applied)
+          assert.deepEqual(
+            edits.map((s) => s.tool),
+            [
+              ...(signature === '4/4 Time' ? [] : ['first_' + time]),
+              'first_' + bpm.tool,
+              'second_' + document,
+            ],
+          )
+          assert.equal(edits.at(-2).output.text, session.final.text)
+          assert.deepEqual(edits.at(-1).input, { value: session.final.text })
+          assert.deepEqual(session.other.controls, [
+            { kind: 'multiline', label: 'Document', value: session.final.text, tool: document },
+          ])
+        }
+      },
+    )
   },
 )
 

@@ -59,6 +59,7 @@ try {
   assert.match(connectHelp, /--auto\b/)
   assert.match(connectHelp, /--discover-settings\b/)
   assert.match(connectHelp, /--discover-stepper\b/)
+  assert.match(connectHelp, /--discover-choice\b/)
   assert.deepEqual((await readdir(join(installed, 'examples/live'))).sort(), [
     'ask.mjs',
     'connect.mjs',

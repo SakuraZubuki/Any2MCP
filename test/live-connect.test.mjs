@@ -107,7 +107,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}},
       ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
-      ...(editing ? service : ['--auto','--discover-settings','--discover-stepper'].some(flag=>args.includes(flag)) ? preview : {})}))`,
+      ...(editing ? service : ['--auto','--discover-settings','--discover-stepper','--discover-choice'].some(flag=>args.includes(flag)) ? preview : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -2429,6 +2429,220 @@ test('connect desktop stepper withdraws extra actions and proofs that do not ret
   }
 })
 
+const choiceFlag = '--discover-choice'
+const choiceScope = [
+  choiceFlag,
+  '--approve-choice',
+  'f'.repeat(64),
+  '--confirm-edit',
+  '--confirm-trials',
+]
+function choiceFixture(role = 'TOGGLE_BUTTON', withStepper = true) {
+  const toggle = role === 'TOGGLE_BUTTON'
+  const title = toggle ? 'Time' : 'Option'
+  const labels = toggle ? ['2/4 Time', '3/4 Time', '4/4 Time', '6/8 Time'] : ['早上', '下午']
+  const buttons = labels.map((label, i) => ({
+    name: 'desktop_press_' + (toggle ? label.replace(/[/ ]/g, '_').toLowerCase() : 'period_' + i),
+    title: label,
+    control: { kind: toggle ? 'press' : 'radio', role, label, path: [0, 3, i] },
+  }))
+  const candidates = withStepper ? [...stepperView.candidates, ...buttons] : buttons
+  const view = { approval, initial, candidates }
+  const proposal = {
+    approval: choiceScope[2],
+    title,
+    tool: 'desktop_select_' + title.toLowerCase(),
+    initial: labels.at(-2),
+    options: suggestionItems(...buttons),
+    ...(withStepper && { stepper: stepperProposal }),
+  }
+  const states = [initial, ...labels.slice(1).map((_, i) => String(i + 6).repeat(64)), initial]
+  const combined = [initial, states[1], '9'.repeat(64), stepperEvidence.states[1], initial]
+  const proof = { repeats: 2, states, ...(withStepper && { combined }) }
+  const service = {
+    actions: ['desktop_read', proposal.tool, ...(withStepper ? [stepperProposal.tool] : [])],
+    identity: {
+      ...view,
+      choiceProposal: proposal,
+      choiceEvidence: proof,
+      ...(withStepper && { stepperProposal, stepperEvidence }),
+    },
+  }
+  return { view, proposal, proof, service }
+}
+
+test('connect desktop choice reviews every option and any joint trial under just one approval', async (t) => {
+  for (const fixture of [
+    choiceFixture(),
+    choiceFixture('RADIO_BUTTON', false),
+    choiceFixture('AXRadioButton', false),
+  ]) {
+    const { view, proposal, service } = fixture
+    for (const flags of [[choiceFlag], automatic]) {
+      const preview = {
+        choiceProposal: proposal,
+        ...(flags === automatic && { discovery: { mode: 'choice', menus: [] } }),
+      }
+      const run = await desktopPreview(t, view, { preview, service })
+      const declined = await run('OPEN\nTRIAL 1\n目标\n', flags)
+      assert.deepEqual(declined.grants, [flags])
+      assert.deepEqual(declined.agent, [])
+      const result = await run('OPEN\nTRIAL\n\n', flags)
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(result.grants, [flags, choiceScope])
+      assert.ok(result.published)
+      const [before, after] = result.stdout.split('输入 TRIAL')
+      assert.ok(
+        before.includes(proposal.tool) && before.includes('当前值 "' + proposal.initial + '"'),
+      )
+      for (const option of proposal.options)
+        assert.ok(before.includes(option.title) && before.includes(option.name))
+      assert.match(before, /两个新实例.*切换.*恢复原选项/)
+      assert.ok(after.includes('可用工具 ' + service.actions.join(' · ')))
+      assert.doesNotMatch(after, /desktop_press_|live:\/\/session|结果资源/)
+      if (proposal.stepper) {
+        assert.match(
+          before,
+          /desktop_set_bpm.*100[\s\S]*增增减减减减增增[\s\S]*首个非初始选项、增加一步、恢复原选项、减少一步/,
+        )
+        assert.match(after, /步长 3.*64.*136/)
+      } else assert.doesNotMatch(result.stdout, /desktop_set_bpm|增加一步|步长/)
+    }
+  }
+})
+
+test('connect desktop choice leaves the empty preview read-only and requires exclusive scope', async (t) => {
+  const run = await desktopPreview(t, {}, { preview: { choiceProposal: null } })
+  const read = await run('OPEN\nTRIAL\n目标\n', [...image, choiceFlag], '/usr/bin/Board')
+  assert.deepEqual(read.grants, [[...image, choiceFlag]])
+  assert.match(read.stdout, /已保留只读服务/)
+  assert.doesNotMatch(read.stdout, /输入 TRIAL|输入任务/)
+  for (const flags of [
+    automatic,
+    [stepperFlag],
+    [settingsFlag],
+    [fields],
+    [discoverOps],
+    ['--menu', 'Edit'],
+    [],
+  ]) {
+    const result = await run(
+      'OPEN\nTRIAL\n',
+      [choiceFlag, ...flags],
+      flags.length ? 'Board.app' : 'index.html',
+    )
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [])
+  }
+})
+
+test('connect desktop choice rejects partial, ambiguous and inconsistent option groups before TRIAL', async (t) => {
+  const { view, proposal } = choiceFixture()
+  const { options, stepper } = proposal
+  const direct = (patch = {}) => ({ choiceProposal: { ...proposal, ...patch } })
+  const first = view.candidates[2]
+  const replace = (item) => ({ ...view, candidates: view.candidates.with(2, item) })
+  const alt = { ...first, title: '2/4 time', control: { ...first.control, label: '2/4 time' } }
+  for (const [identity, preview] of [
+    [view, { ...direct(), stepperProposal }],
+    [view, { ...direct(), discovery: { mode: 'choice', menus: [] } }],
+    [replace(alt), direct({ options: options.with(0, { ...options[0], title: alt.title }) })],
+    [
+      {
+        ...view,
+        candidates: [
+          ...view.candidates,
+          ...choiceFixture('RADIO_BUTTON', false).view.candidates.map(({ control, ...c }, i) => ({
+            ...c,
+            control: { ...control, path: [0, 4, i] },
+          })),
+        ],
+      },
+      direct(),
+    ],
+    ...[
+      { initial: '5/4 Time' },
+      { title: 'Option', tool: 'desktop_select_option' },
+      { tool: 'desktop_select_other' },
+      { approval },
+      { stepper: null },
+      { stepper: { ...stepper, approval: proposal.approval } },
+      { stepper: { ...stepper, increase: decrease } },
+      { options: options.slice(0, 1) },
+      { options: options.slice(1) },
+      { options: options.toReversed() },
+      { options: options.with(1, options[0]) },
+      { options: options.with(0, { ...options[0], extra: true }) },
+    ].map((patch) => [view, direct(patch)]),
+    ...[
+      { kind: 'radio' },
+      { role: 'BUTTON' },
+      { groups: ['Layer'] },
+      { disabled: true },
+      { path: [1, 3, 0] },
+      { path: [0, 3, 1] },
+    ].map((patch) => [replace({ ...first, control: { ...first.control, ...patch } }), direct()]),
+  ]) {
+    const run = await desktopPreview(t, identity, { preview })
+    const denied = await run('OPEN\nTRIAL\n', [choiceFlag])
+    assert.notEqual(denied.status, 0, JSON.stringify(preview))
+    assert.deepEqual(denied.grants, [[choiceFlag]])
+    assert.doesNotMatch(denied.stdout, /输入 TRIAL/)
+  }
+})
+
+test('connect desktop choice withdraws altered options, extra grants and inconsistent joint states', async (t) => {
+  for (const withStepper of [true, false]) {
+    const { view, proposal, service, proof } = choiceFixture('TOGGLE_BUTTON', withStepper)
+    const { states, combined } = proof
+    const change = (patch) => ({ ...service, identity: { ...service.identity, ...patch } })
+    const patchProof = (patch) => change({ choiceEvidence: { ...proof, ...patch } })
+    const joint = withStepper
+      ? [
+          change({ stepperProposal: { ...stepperProposal, initial: 101 } }),
+          change({ stepperEvidence: { ...stepperEvidence, min: 65 } }),
+          change({ choiceEvidence: { repeats: 2, states } }),
+          patchProof({ combined: null }),
+          ...[
+            combined.with(0, states[1]),
+            combined.with(1, states[2]),
+            combined.with(2, states[3]),
+            combined.with(2, stepperEvidence.states[2]),
+            combined.with(2, 'bad'),
+            combined.with(3, initial),
+            combined.with(4, states[1]),
+          ].map((combined) => patchProof({ combined })),
+        ]
+      : [
+          change({ stepperProposal, stepperEvidence }),
+          patchProof({ combined: choiceFixture().proof.combined }),
+        ]
+    for (const wrong of [
+      ...joint,
+      { ...service, actions: [...service.actions, increase.name] },
+      change({ initial: states[1] }),
+      change({ choiceProposal: { ...proposal, initial: '6/8 Time' } }),
+      patchProof({ repeats: 1 }),
+      ...[
+        states.slice(1),
+        states.with(1, states[2]),
+        states.with(2, 'bad'),
+        states.with(-1, states[1]),
+      ].map((states) => patchProof({ states })),
+    ]) {
+      const run = await desktopPreview(t, view, {
+        preview: { choiceProposal: proposal },
+        service: wrong,
+      })
+      const result = await run('OPEN\nTRIAL\n目标\n', [choiceFlag])
+      assert.deepEqual(result.grants, [[choiceFlag], choiceScope])
+      assert.match(result.stderr, /已撤下/)
+      assert.equal(result.published, false)
+      assert.deepEqual(result.agent, [])
+    }
+  }
+})
+
 test('connect desktop --auto rejects contradictory routes, menu roots and read-only grants before trials', async (t) => {
   const pad = { candidates: keys }
   for (const [identity, preview] of [
@@ -2445,6 +2659,11 @@ test('connect desktop --auto rejects contradictory routes, menu roots and read-o
     [settingsView, { discovery: { mode: 'settings', menus: ['Edit'] }, settingsProposal }],
     [stepperView, { discovery: { mode: 'stepper', menus: [] }, stepperProposal: null }],
     [stepperView, { discovery: { mode: 'stepper', menus: ['Edit'] }, stepperProposal }],
+    [stepperView, { discovery: { mode: 'choice', menus: [] }, choiceProposal: null }],
+    [
+      stepperView,
+      { discovery: { mode: 'choice', menus: ['Edit'] }, choiceProposal: choiceFixture().proposal },
+    ],
     [fieldIdentity, { ...autoFields, suggestions: discovered.proposal }],
     [
       { ...pad, menus: ['Edit'] },

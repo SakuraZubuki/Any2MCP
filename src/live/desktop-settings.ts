@@ -5,6 +5,7 @@ import { ensureDesktop as check, type DesktopControl, type DesktopView } from '.
 import { type Candidate, locate } from './desktop.js'
 import type { TaskBinding } from './desktop-task.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
+import { choiceRow } from './desktop-choice.js'
 import { keyForLabel } from './desktop-keypad.js'
 import { effectSamples } from './desktop-effect-samples.js'
 import { hash } from './local.js'
@@ -82,7 +83,7 @@ export function proposeSettings(
     : candidates
   for (const item of pool) {
     const c = locate(view, item.control)
-    if (!c) continue
+    if (!c || choiceRow(view, c)) continue
     const state = settingFor(c, item, candidates)
     if (state === undefined || (state === null && scope)) continue
     if (!state || controls.some((s) => s.tool === state.tool)) return null

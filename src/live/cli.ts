@@ -336,6 +336,14 @@ export function liveCommands(program: Command) {
           repeat,
         )
         .option(
+          '--discover-choice',
+          'preview one exclusive option group and any paired numeric controls',
+        )
+        .option(
+          '--approve-choice <digest>',
+          'test the reviewed options and any paired controls with --discover-choice, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--discover-stepper',
           'preview a pair of increment and decrement buttons and a single numeric readout',
         )
