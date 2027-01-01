@@ -74,6 +74,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     const actions = ['desktop_read']
     const effects = args.includes('--discover-effects')
       ? {operations:effectNames.map(name=>({name}))} : undefined
+    const form = args.includes('--discover-form') ? published : undefined
     const editing = args.includes('--confirm-edit')
     if (editing) fs.mkdirSync(args[4], { recursive: true })
     const auto = args.includes('--approve-task')
@@ -88,13 +89,15 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     if (textOperations) actions.push(...textOperations.map(o=>o.name))
     if (operations) actions.push(...operations.map(o=>o.name))
     if (effects) actions.push(...effectNames)
+    if (form) actions.push(form.name)
     if (editing && extra) actions.push(extra)
     console.log(JSON.stringify({pin:'${approval}', edit:editing, actions,
       ...(!editing && args.includes('--suggest-effects') ? {effectProposal:proposal,...preview} : {}),
+      ...(!editing && args.includes('--suggest-form') ? {formProposal:proposal,...preview} : {}),
       taskProposal: !editing && args.includes('--discover-task') ? proposal : undefined,
       operationProposal: !editing && operationMode ? proposal : undefined,
       identity:{approval:editing ? windowApproval : '${approval}',candidates,menus,image,task,textOperation,textOperations,
-        operations, effects, operationProposal: approved ? published : undefined,
+        operations, effects, form, operationProposal: approved ? published : undefined,
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}}}))`,
   )
@@ -898,6 +901,201 @@ test('connect desktop refuses malformed effect suggestions and expanded services
     assert.match(invalid.stderr, /已撤下/)
     assert.equal(invalid.published, false)
     assert.deepEqual(invalid.agent, [])
+  }
+})
+
+const formFlags = ['--suggest-form', '从数量、说明和备注计算结果', ...suggestionFlags.slice(2)]
+const formCandidates = [
+  ...effectCandidates,
+  textCandidates[0],
+  {
+    name: 'desktop_set_result',
+    title: 'Total',
+    control: { kind: 'text', label: 'Total', value: 'initial-only' },
+  },
+]
+const [calculate, note, size, editor, total] = suggestionItems(...formCandidates)
+const formProposal = { inputs: [size, note, editor], output: total, button: calculate }
+function publishedForm({ inputs, output, button }) {
+  const steps = inputs.map(({ name }, i) => ({
+    kind: 'value',
+    tool: name,
+    input: ['amount', 'brief', 'details'][i],
+  }))
+  if (button) steps.push({ kind: 'fixed', tool: button.name })
+  return {
+    name: 'desktop_form_result',
+    channel: output.name,
+    plan: { steps, digits: {} },
+    trials: Array(2 * (inputs.length + 2)).fill({}),
+  }
+}
+
+test('connect desktop form suggestions need an exclusive goal and approval before trials', async (t) => {
+  const identity = { candidates: formCandidates }
+  const run = await desktopPreview(t, identity, { proposal: formProposal })
+  for (const invalid of [
+    formFlags.slice(0, 4),
+    formFlags.with(1, ''),
+    ...[
+      '--suggest-effects=other',
+      '--menu=Edit',
+      '--menus',
+      '--discover-effects',
+      '--discover-text',
+      '--learn-task=a',
+      '--headless',
+    ].map((flag) => [...formFlags, flag]),
+  ]) {
+    const rejected = await run('OPEN\nTRIAL\n', invalid)
+    assert.notEqual(rejected.status, 0)
+    assert.deepEqual(rejected.grants, [])
+  }
+  const cancelled = await run('\n', formFlags)
+  assert.deepEqual(cancelled.grants, [])
+  const notice = cancelled.stdout.split('输入 OPEN')[0]
+  assert.match(notice, /目标.*控件标签.*数值范围.*本机模型.*不读取菜单/)
+  assert.doesNotMatch(notice, /可见菜单目录/)
+  const none = await desktopPreview(t, identity, { proposal: null })
+  for (const [launch, answer] of [
+    [none, 'TRIAL'],
+    [run, ''],
+    [run, '1 2'],
+    [run, 'trial'],
+  ]) {
+    const declined = await launch('OPEN\n' + answer + '\nTRIAL\n', formFlags)
+    assert.equal(declined.status, 0, declined.stderr)
+    assert.deepEqual(declined.grants, [formFlags])
+    assert.match(declined.stdout, /可用工具 desktop_read/)
+    assert.doesNotMatch(declined.stdout, /输入任务|控件编号|initial-only/)
+    assert.deepEqual(declined.agent, [])
+  }
+})
+
+test('connect desktop grants ordered form writes, an optional final button and a read-only output', async (t) => {
+  for (const [proposal, grant, target, output] of [
+    [formProposal, image, '/usr/bin/Board'],
+    [{ inputs: [size, note], output: total }, [], 'Board.app', { kind: 'multiline' }],
+    [{ inputs: [size], output: total }, [], 'Board.app', { kind: 'range', min: 0.1, max: 4.2 }],
+  ]) {
+    const candidates = output
+      ? formCandidates.with(-1, { ...total, control: { label: 'Total', ...output } })
+      : formCandidates
+    const run = await desktopPreview(
+      t,
+      { candidates },
+      { proposal, published: publishedForm(proposal) },
+    )
+    const result = await run(
+      'OPEN\nTRIAL\n' + (proposal.button ? '试算' : '') + '\n',
+      [...grant, ...formFlags],
+      target,
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const writes = [...proposal.inputs, ...(proposal.button ? [proposal.button] : [])]
+    assert.deepEqual(result.grants, [
+      [...grant, ...formFlags],
+      [
+        ...grant,
+        ...edit,
+        ...writes.flatMap(({ name }) => ['--allow-tool', name]),
+        '--confirm-trials',
+        '--discover-form',
+        total.name,
+      ],
+    ])
+    const review = result.stdout.split('输入 TRIAL')[0]
+    assert.match(review, /写入字段 1.*"Size".*range 1 至 100/)
+    assert.match(review, /只读结果字段.*"Total".*"desktop_set_result"/)
+    assert.doesNotMatch(review, /initial-only|控件编号/)
+    assert.match(result.stdout, /可用工具 desktop_read · desktop_form_result/)
+    assert.match(result.stdout, /"amount" → "Size"/)
+    assert.match(result.stdout, /结果来自 "Total"[\s\S]*live:\/\/session\/export\/txt/)
+    assert.ok(result.published)
+    if (proposal.button) {
+      assert.match(review, /写入字段 2.*"Note"[\s\S]*写入字段 3.*"Editor"[\s\S]*最后按下.*"Next"/)
+      assert.match(result.stdout, /"brief" → "Note"[\s\S]*"details" → "Editor"/)
+      assert.deepEqual(result.agent, [
+        'live-agent',
+        result.service,
+        ...formFlags.slice(2),
+        '--pin',
+        approval,
+        '--confirm-open',
+        ...grant,
+        '--confirm-edit',
+        '--goal',
+        '试算',
+        '--out',
+        resolve(result.service, '../result'),
+        '--trace',
+      ])
+    } else {
+      assert.doesNotMatch(review, /最后按下|Next/)
+      assert.deepEqual(result.agent, [])
+    }
+  }
+})
+
+test('connect desktop rejects incomplete or inconsistent form suggestions before TRIAL', async (t) => {
+  for (const change of [
+    { inputs: [] },
+    { inputs: [note, size, editor, total] },
+    { inputs: [note, note] },
+    { inputs: [calculate] },
+    { inputs: [total], output: note },
+    { inputs: [{ ...size, title: 'injected' }] },
+    { output: editor },
+    { output: calculate },
+    { output: { ...total, name: 'desktop_set_unknown' } },
+    { output: { ...total, title: 'injected' } },
+    { button: size },
+    { button: null },
+    { button: { ...calculate, other: true } },
+    { menu: 'Edit' },
+  ]) {
+    const run = await desktopPreview(
+      t,
+      { candidates: formCandidates },
+      { proposal: { ...formProposal, ...change } },
+    )
+    const result = await run('OPEN\nTRIAL\n', formFlags)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [formFlags])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL|injected|initial-only/)
+  }
+})
+
+test('connect desktop withdraws form services with changed channels, steps, or permissions', async (t) => {
+  const published = publishedForm(formProposal)
+  const [a, b, c, submit] = published.plan.steps
+  for (const change of [
+    { extra: total.name },
+    { windowApproval: 'b'.repeat(64) },
+    { published: { ...published, channel: note.name } },
+    { published: { ...published, name: calculate.name } },
+    { published: { ...published, trials: [] } },
+    { published: { ...published, plan: { ...published.plan, digits: { x: 1 } } } },
+    ...[
+      [b, a, c, submit],
+      [a, b, c],
+      [a, submit, b, c],
+      [a, b, { ...c, tool: total.name }, submit],
+      [a, b, { ...c, input: a.input }, submit],
+      [a, b, { ...c, input: 'constructor' }, submit],
+      [a, b, c, { ...submit, tool: editor.name }],
+    ].map((steps) => ({ published: { ...published, plan: { steps, digits: {} } } })),
+  ]) {
+    const run = await desktopPreview(
+      t,
+      { candidates: formCandidates },
+      { proposal: formProposal, published, ...change },
+    )
+    const result = await run('OPEN\nTRIAL\n试算\n', formFlags)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
   }
 })
 

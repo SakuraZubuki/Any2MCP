@@ -33,7 +33,7 @@ const label = (s: string) =>
 
 // Candidates come from a filtered preview. Reject collisions before assigning
 // model-local IDs, including labels indistinguishable after normalization.
-function valid(items: Candidate[]) {
+export function validCandidates(items: Candidate[], mode: 'probe' | 'read' = 'probe') {
   return (
     items.length <= 64 &&
     new Set(items.map((c) => c.name)).size === items.length &&
@@ -42,19 +42,16 @@ function valid(items: Candidate[]) {
       if (!name || !path.every(label) || title !== path.join(' › ')) return false
       if (c.kind === 'menu') return path.length > 1
       if (c.kind !== 'range') return true
-      return (
-        c.min !== undefined &&
-        c.max !== undefined &&
-        Number.isSafeInteger(c.min) &&
-        Number.isSafeInteger(c.max) &&
-        c.max - c.min >= 4
-      )
+      const { min, max } = c
+      if (min === undefined || max === undefined) return false
+      if (mode === 'read') return Number.isFinite(min) && Number.isFinite(max) && min < max
+      return Number.isSafeInteger(min) && Number.isSafeInteger(max) && max - min >= 4
     }) &&
     new Set(items.map((c) => canonical(c.title))).size === items.length
   )
 }
 
-function choices(items: Candidate[], prefix: string) {
+export function choices(items: Candidate[], prefix: string) {
   return items.map(({ title, control: c }, i) => ({
     id: prefix + (i + 1),
     kind: c.kind,
@@ -63,10 +60,11 @@ function choices(items: Candidate[], prefix: string) {
   }))
 }
 
-export function effectPlanner(
+export function plannerRequest(
   goal: string,
   endpoint: string | undefined,
   model: string | undefined,
+  context: string,
 ) {
   const port = localPort(endpoint ?? '')
   if (
@@ -80,13 +78,13 @@ export function effectPlanner(
   )
     throw Error('LIVE_AGENT_OPTIONS')
 
-  const ask = async (instruction: string, data: object, options: Record<string, string[]>) => {
+  return async (instruction: string, data: object, options: Record<string, string[]>) => {
     const entries = Object.entries(options)
     const reply = await completion(
       port,
       model,
       [
-        { role: 'system', content: rules + '\n' + instruction },
+        { role: 'system', content: context + '\n' + instruction },
         { role: 'user', content: JSON.stringify({ goal, ...data }) },
       ],
       {
@@ -105,7 +103,14 @@ export function effectPlanner(
     }
     return reply
   }
+}
 
+export function effectPlanner(
+  goal: string,
+  endpoint: string | undefined,
+  model: string | undefined,
+) {
+  const ask = plannerRequest(goal, endpoint, model, rules)
   const inputs = (items: Candidate[]) =>
     items.filter(({ control: c }) => ['multiline', 'text', 'range'].includes(c.kind))
   // Scope the second question to the actual heading picked in the first.
@@ -115,7 +120,7 @@ export function effectPlanner(
       const request: { menu?: string | null } = {}
       scope = request
       if (
-        !valid(candidates) ||
+        !validCandidates(candidates) ||
         menus.length > 64 ||
         !menus.every(label) ||
         new Set(menus.map(canonical)).size !== menus.length
@@ -140,7 +145,7 @@ export function effectPlanner(
       return scope.menu
     },
     async controls(candidates: Candidate[]): Promise<Candidate[] | null> {
-      if (!valid(candidates) || (scope && scope.menu === undefined)) return null
+      if (!validCandidates(candidates) || (scope && scope.menu === undefined)) return null
       const request = scope
       const fields = inputs(candidates)
       const menus = candidates.filter((c) => c.control.kind === 'menu')

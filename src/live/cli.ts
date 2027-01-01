@@ -327,6 +327,14 @@ export function liveCommands(program: Command) {
           [],
         )
         .option(
+          '--suggest-form <goal>',
+          'read-only preview of form inputs, an optional button and a separate result field. Requires --endpoint and --model',
+        )
+        .option(
+          '--discover-form <result>',
+          'read the named result while testing 1 to 3 --allow-tool inputs and an optional final button in order. Requires --approve-visible, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--suggest-effects <goal>',
           'read-only preview using a local model to suggest a field and commands from visible labels and at most one menu. Requires --endpoint and --model',
         )
@@ -334,7 +342,7 @@ export function liveCommands(program: Command) {
           '--endpoint <origin>',
           'local llama-server origin for suggestions, http://127.0.0.1:PORT',
         )
-        .option('--model <name>', 'local model for --suggest-effects')
+        .option('--model <name>', 'local model for --suggest-form or --suggest-effects')
         .option(
           '--discover-effects',
           'test one approved empty text field or bounded integer control with 1 to 5 repeatable menu items or buttons. Requires --approve-visible, --allow-tool, --confirm-edit and --confirm-trials',

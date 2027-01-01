@@ -30,8 +30,9 @@ const command = new Command()
   .option('--discover-text', '配合 --menu 自动组合所选菜单命令，在空白编辑器中探索文本变换')
   .option('--discover-effects', '选择一个字段和 1 至 5 个按钮或菜单命令，试验同一字段的可重复变化')
   .option('--suggest-effects <goal>', '让本机模型按目标建议字段和命令，经人工确认后再试验')
-  .option('--endpoint <origin>', '本机模型地址 http://127.0.0.1:端口，仅用于 --suggest-effects')
-  .option('--model <name>', '用于 --suggest-effects 的本机模型名')
+  .option('--suggest-form <goal>', '让本机模型建议表单输入、独立结果字段和可选按钮，确认后试验')
+  .option('--endpoint <origin>', '本机模型地址 http://127.0.0.1:端口，用于获取建议及后续任务')
+  .option('--model <name>', '用于获取建议及后续任务的本机模型名')
   .option('--learn-task <json>', '从 JSON 示范和留出样本学习桌面任务，按需用 --menu 展开菜单')
   .option('--discover-task <json>', '只提供输入和期望结果，自动组合获准控件来探索桌面任务')
   .option('--discover-operations', '按窗口控件建议可试验的桌面操作，无需示范文件或逐项选择')
@@ -53,6 +54,7 @@ const {
   discoverText,
   discoverEffects,
   suggestEffects,
+  suggestForm,
   endpoint,
   model,
   learnTask,
@@ -63,9 +65,13 @@ const textFlag = learnText ? '--learn-text' : discoverText ? '--discover-text' :
 const taskFile = discoverTask ?? learnTask
 const taskFlag = discoverTask !== undefined ? '--discover-task' : '--learn-task'
 const task = taskFile !== undefined
-const suggesting = suggestEffects !== undefined
-const effects = discoverEffects || suggesting
-const windowOnly = window || menus || menu.length > 0 || task || discoverOperations || effects
+const form = suggestForm !== undefined
+const suggestionGoal = suggestForm ?? suggestEffects
+const suggestionFlag = form ? '--suggest-form' : '--suggest-effects'
+const suggesting = suggestionGoal !== undefined
+const effects = discoverEffects || suggestEffects !== undefined
+const discovery = discoverOperations || effects || form
+const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
   typeof s === 'string' && s && s.trim() === s && s.length <= 120 && !/[\p{Cc}\p{Cf}]/u.test(s)
 const suggestionLabel = (s) => heading(s) && !/[›\p{Cs}]/u.test(s)
@@ -275,6 +281,37 @@ function matchesEffects(limit, { identity, actions, edit }) {
   )
 }
 
+function matchesForm({ inputs, output, button }, { identity, actions, edit }) {
+  const result = identity?.form
+  if (
+    edit !== true ||
+    typeof result?.name !== 'string' ||
+    !/^desktop_form_[a-z0-9_]{1,50}$/.test(result.name) ||
+    !Array.isArray(actions) ||
+    !isDeepStrictEqual([...actions].sort(), ['desktop_read', result.name].sort()) ||
+    result.channel !== output.name ||
+    !Array.isArray(result.trials) ||
+    result.trials.length !== 2 * (inputs.length + 2) ||
+    !Array.isArray(result.plan?.steps)
+  )
+    return false
+  const params = inputs.map((_, i) => result.plan.steps[i]?.input)
+  if (
+    !params.every(
+      (s) =>
+        typeof s === 'string' &&
+        /^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(s) &&
+        !(s in Object.prototype) &&
+        s !== 'prototype',
+    ) ||
+    !unique(params)
+  )
+    return false
+  const steps = inputs.map(({ name }, i) => ({ kind: 'value', tool: name, input: params[i] }))
+  if (button) steps.push({ kind: 'fixed', tool: button.name })
+  return isDeepStrictEqual(result.plan, { steps, digits: {} })
+}
+
 function effectField({ kind, min, max, value, disabled, selected }) {
   if (disabled || selected !== undefined) return false
   if (kind === 'range') {
@@ -290,51 +327,95 @@ function effectField({ kind, min, max, value, disabled, selected }) {
   return (kind === 'text' || kind === 'multiline') && (value === undefined || value === '')
 }
 
+function invalidSuggestion() {
+  throw Error('模型建议与只读预览不符，已停止。请重新预览。')
+}
+function suggestedControl(item, candidates) {
+  const candidate = candidates.find((c) => c.name === item?.name)
+  if (!candidate) invalidSuggestion()
+  const { name, title, control } = candidate
+  const { groups = [], label } = control
+  if (
+    !isDeepStrictEqual(item, { name, title }) ||
+    !/^desktop_[a-z0-9_]{1,55}$/.test(name) ||
+    name === 'desktop_read' ||
+    !Array.isArray(groups) ||
+    ![...groups, label].every(suggestionLabel) ||
+    title !== [...groups, label].join(' › ')
+  )
+    invalidSuggestion()
+  return candidate
+}
 function suggestedControls({ controls, menu: root }, candidates) {
-  function invalid() {
-    throw Error('模型建议与只读预览不符，已停止。请重新预览。')
-  }
-  if (!Array.isArray(controls) || controls.length < 2 || controls.length > 3) invalid()
+  if (!Array.isArray(controls) || controls.length < 2 || controls.length > 3) invalidSuggestion()
   return controls.map((item, i) => {
-    const candidate = candidates.find((c) => c.name === item?.name)
-    if (!candidate) invalid()
-    const { name, title, control } = candidate
-    const { kind, groups = [], label } = control
+    const candidate = suggestedControl(item, candidates)
+    const { control } = candidate
+    const { kind, groups = [] } = control
     if (
-      !isDeepStrictEqual(item, { name, title }) ||
-      !Array.isArray(groups) ||
-      ![...groups, label].every(suggestionLabel) ||
-      title !== [...groups, label].join(' › ') ||
       (i === 0 && controls.length === 3 && kind !== 'multiline') ||
       (i === 0 ? !effectField(control) : kind !== (root === null ? 'press' : 'menu')) ||
       (kind === 'menu' && groups[0] !== root)
     )
-      invalid()
+      invalidSuggestion()
     return candidate
   })
 }
 
+function suggestedForm(proposal, candidates) {
+  const { inputs, output, button } = proposal ?? {}
+  if (
+    !Array.isArray(inputs) ||
+    inputs.length < 1 ||
+    inputs.length > 3 ||
+    !isDeepStrictEqual(proposal, { inputs, output, ...(button !== undefined && { button }) })
+  )
+    invalidSuggestion()
+  const chosen = inputs.map((item) => suggestedControl(item, candidates))
+  const channel = suggestedControl(output, candidates)
+  const setter = /^desktop_set_[a-z0-9_]{1,51}$/
+  const { kind, min, max } = channel.control
+  if (
+    !chosen.every((c) => setter.test(c.name) && effectField(c.control)) ||
+    !setter.test(channel.name) ||
+    !['text', 'multiline', 'range'].includes(kind) ||
+    (kind === 'range' && !(Number.isFinite(min) && Number.isFinite(max) && min < max))
+  )
+    invalidSuggestion()
+  if (button !== undefined) {
+    const submit = suggestedControl(button, candidates)
+    if (submit.control.kind !== 'press' || !submit.name.startsWith('desktop_press_'))
+      invalidSuggestion()
+    chosen.push(submit)
+  }
+  if (!unique([...chosen, channel].map((c) => c.name))) invalidSuggestion()
+  return { chosen, channel }
+}
+
 async function chooseControls(preview, linux) {
-  const { identity, taskProposal, operationProposal, effectProposal } = preview
+  const { identity, taskProposal, operationProposal, effectProposal, formProposal } = preview
   const { approval, candidates, menus: roots } = identity
   if (suggesting) {
     if (preview.edit !== false || !isDeepStrictEqual(preview.actions, ['desktop_read']))
       throw Error('模型建议需要只读预览，已停止。')
-    if (effectProposal === null) {
+    if (form ? effectProposal !== undefined || roots !== undefined : formProposal !== undefined)
+      invalidSuggestion()
+    if ((form ? formProposal : effectProposal) === null) {
       console.log('未找到符合目标的控件，已保留只读服务。')
       return { scope: [] }
     }
     if (
-      !effectProposal ||
-      !isDeepStrictEqual(effectProposal, {
-        menu: effectProposal.menu,
-        controls: effectProposal.controls,
-      }) ||
-      (effectProposal.menu !== null && !suggestionLabel(effectProposal.menu))
+      !form &&
+      (!effectProposal ||
+        !isDeepStrictEqual(effectProposal, {
+          menu: effectProposal.menu,
+          controls: effectProposal.controls,
+        }) ||
+        (effectProposal.menu !== null && !suggestionLabel(effectProposal.menu)))
     )
       throw Error('模型建议格式无效，已停止。')
   }
-  const requested = suggesting && effectProposal.menu ? [effectProposal.menu] : menu
+  const requested = suggesting && effectProposal?.menu ? [effectProposal.menu] : menu
   if (
     (menus || requested.length) &&
     (!Array.isArray(roots) || !unique(roots) || requested.some((s) => !roots.includes(s)))
@@ -354,6 +435,10 @@ async function chooseControls(preview, linux) {
     const groups = control.groups ?? []
     if (!requested.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
       throw Error('菜单项目与授权路径不符。')
+  }
+  if (form) {
+    const { chosen, channel } = suggestedForm(formProposal, candidates)
+    return approveControls(approval, chosen, linux, { channel })
   }
   if (suggesting) {
     const chosen = suggestedControls(effectProposal, candidates)
@@ -443,7 +528,17 @@ async function chooseControls(preview, linux) {
   return approveControls(approval, chosen, linux, { auto })
 }
 
-async function approveControls(approval, chosen, linux, { auto, suggestedMenu }) {
+function showSuggestedControl(role, { title, name, control }) {
+  console.log(
+    role,
+    pretty(title),
+    pretty(name),
+    control.kind,
+    ...(control.kind === 'range' ? [control.min, '至', control.max] : []),
+  )
+}
+
+async function approveControls(approval, chosen, linux, { auto, suggestedMenu, channel }) {
   if (!digest(approval)) throw Error('缺少窗口预览摘要。只读预览已保留。')
   if (effects) {
     const fields = chosen.filter(({ control }) => !['menu', 'press'].includes(control.kind))
@@ -468,8 +563,9 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu })
         approval,
         ...chosen.flatMap((c) => ['--allow-tool', c.name]),
       ]
-  if (task || effects || linux || chosen.some(({ control }) => control.kind === 'menu')) {
+  if (task || effects || form || linux || chosen.some(({ control }) => control.kind === 'menu')) {
     if (chosen.length > 16) throw Error('一次最多试验 16 个控件。只读预览已保留。')
+    if (suggesting) console.log('本机模型建议以下授权范围，请逐项核对。')
     if (task) {
       if (auto) showProposal(auto)
       console.log('请仅使用非敏感的合成数据。示范和留出样本会以明文保存在服务目录。')
@@ -483,17 +579,23 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu })
         (discoverTask ? '' : '训练示范和留出验证都会执行两轮。') +
           '每次试验和后续任务调用都使用新的应用进程。',
       )
+    } else if (form) {
+      chosen.forEach((item, i) =>
+        showSuggestedControl(
+          item.control.kind === 'press' ? '最后按下' : '写入字段 ' + (i + 1),
+          item,
+        ),
+      )
+      showSuggestedControl('只读结果字段', channel)
+      console.log('将按上述顺序反复试验合成输入，结果字段只读。请确认写入和按键均无外部影响。')
+      console.log('试验只验证结果可重复，不能保证业务计算正确。')
     } else if (effects) {
       if (suggesting) {
-        console.log('本机模型建议以下授权范围，请逐项核对。')
         if (suggestedMenu) console.log('读取菜单', pretty(suggestedMenu))
-        chosen.forEach(({ title, name, control }, i) =>
-          console.log(
+        chosen.forEach((item, i) =>
+          showSuggestedControl(
             i === 0 ? '字段' : i === chosen.length - 1 ? '目标命令' : '候选全选命令',
-            pretty(title),
-            pretty(name),
-            control.kind,
-            ...(control.kind === 'range' ? [control.min, '至', control.max] : []),
+            item,
           ),
         )
       }
@@ -519,6 +621,7 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu })
     if ((await prompt('输入 TRIAL 确认试验，直接回车保留只读预览并退出。')) !== 'TRIAL')
       return suggesting ? { scope: [] } : undefined
     scope.push('--confirm-trials')
+    if (form) scope.push('--discover-form', channel.name)
     if (effects) scope.push('--discover-effects')
     if (textFlag) scope.push(textFlag)
     if (task) scope.push(taskFlag, taskFile)
@@ -533,12 +636,16 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu })
 async function run() {
   const input = command.args[0]
   if (suggesting || endpoint !== undefined || model !== undefined) {
-    if (![suggestEffects, endpoint, model].every((s) => s?.trim()))
-      throw Error('--suggest-effects、--endpoint 和 --model 必须一起指定，且不能为空。')
+    if (form && suggestEffects !== undefined)
+      throw Error('--suggest-form 与 --suggest-effects 不能同时使用。')
+    if (![suggestionGoal, endpoint, model].every((s) => s?.trim()))
+      throw Error(
+        '--suggest-effects 或 --suggest-form 必须搭配 --endpoint 和 --model，且不能为空。',
+      )
     const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/?$/.exec(endpoint)
     if (!port || Number(port[1]) > 65535) throw Error('--endpoint 仅支持 http://127.0.0.1:端口。')
     if (menu.length || menus || discoverEffects || discoverOperations || task || textFlag)
-      throw Error('--suggest-effects 不能与手选菜单或其他学习和探索模式同时使用。')
+      throw Error(suggestionFlag + ' 不能与手选菜单或其他学习和探索模式同时使用。')
   }
   if (discoverEffects && (task || textFlag || menus || discoverOperations))
     throw Error('--discover-effects 不能与 --menus 或其他学习和探索模式同时使用。')
@@ -605,11 +712,14 @@ async function run() {
     if (discoverEffects)
       console.log('无需示范文件。只读预览后请核对字段与命令，另行确认后才会反复试验。')
     if (suggesting) {
-      console.log('本机模型', pretty(model), pretty(endpoint), '目标', pretty(suggestEffects))
-      console.log('只读预览将打开应用，读取可见菜单目录，选择至多一个菜单查看项目。')
-      console.log(
-        '目标、菜单名称和控件标签会发送给上述本机模型。请勿使用敏感数据，确认建议后才会试验。',
-      )
+      console.log('本机模型', pretty(model), pretty(endpoint), '目标', pretty(suggestionGoal))
+      if (form)
+        console.log('只读预览会把目标、控件标签、类型和数值范围发送给本机模型，不读取菜单。')
+      else {
+        console.log('只读预览将打开应用，读取可见菜单目录，选择至多一个菜单查看项目。')
+        console.log('目标、菜单名称和控件标签会发送给上述本机模型。')
+      }
+      console.log('请勿使用敏感数据，确认建议后才会试验。')
     }
     if ((await prompt('输入 OPEN 授权启动和只读预览，直接回车取消。')) !== 'OPEN') return
   }
@@ -636,10 +746,10 @@ async function run() {
   if (discoverOperations) previewFlags.push('--discover-operations')
   if (discoverTask) previewFlags.push('--discover-task', discoverTask)
   if (suggesting)
-    previewFlags.push('--suggest-effects', suggestEffects, '--endpoint', endpoint, '--model', model)
-  let report = create(dir, native ? mode : previewFlags)
+    previewFlags.push(suggestionFlag, suggestionGoal, '--endpoint', endpoint, '--model', model)
+  const preview = create(dir, native ? mode : previewFlags)
+  let report = preview
   if (!native) {
-    const preview = report
     console.log('预览报告', join(dir, 'report.json'))
     const permission = desktop ? await chooseControls(preview, linux) : { scope: [] }
     if (!permission) return
@@ -664,6 +774,7 @@ async function run() {
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
+        (form && !matchesForm(preview.formProposal, report)) ||
         (effects && !matchesEffects(effectLimit, report)) ||
         (discoverOperations && !matchesOperations(preview.operationProposal, report))
       ) {
@@ -696,7 +807,14 @@ async function run() {
   }
   if (effects && report.edit)
     console.log('调用时用字符串参数 value 传入初值，结果为同一字段回读的新值。')
-  if ((discoverOperations || effects) && report.edit)
+  if (form && report.edit) {
+    console.log('调用表单工具时请按下列参数名传入字符串')
+    preview.formProposal.inputs.forEach(({ title }, i) =>
+      console.log(pretty(report.identity.form.plan.steps[i].input), '→', pretty(title)),
+    )
+    console.log('结果来自', pretty(preview.formProposal.output.title))
+  }
+  if (discovery && report.edit)
     console.log(
       '已验证',
       report.actions.length - 1,
@@ -714,7 +832,7 @@ async function run() {
     console.log('核对并保留服务摘要', report.pin)
   }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
-  if ((discoverOperations || effects) && !report.edit) return
+  if (discovery && !report.edit) return
   if (suggesting) {
     console.log('如输入新任务，将继续使用本机模型', pretty(model), pretty(endpoint))
     console.log(

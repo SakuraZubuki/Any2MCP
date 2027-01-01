@@ -15,8 +15,18 @@ const words = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 const contains = (text: string, phrase: string) => (' ' + text + ' ').includes(' ' + phrase + ' ')
-const unsafe =
-  /\b(?:password|passphrase|secret|pin|otp|token|credentials?|api ?key|account|login|e ?mail|phone|address|url|files?|path|folder|command|script|shell|terminal|clipboard|copy|paste|cut|delete|remove|reset|clear|save|saved|open|close|exit|quit|send|submit|post|share|publish|upload|download|print|export|import|purchase|buy|pay|run|execute|install|settings|preferences|search)\b|密码|令牌|口令|验证码|账号|邮箱|地址|文件|路径|删除|清空|保存|发送|提交|支付|上传|下载|导出|复制|粘贴|执行|设置|搜索/
+const sensitive =
+  /\b(?:password|passphrase|secret|pin|otp|token|credentials?|api ?key|account|login|e ?mail|phone|address|url|files?|path|folder|command|script|shell|terminal|clipboard)\b|密码|令牌|口令|验证码|账号|邮箱|地址|文件|路径/
+const action =
+  /\b(?:copy|paste|cut|delete|remove|reset|clear|save|saved|open|close|exit|quit|send|submit|post|share|publish|upload|download|print|export|import|purchase|buy|pay|run|execute|install|settings|preferences|search)\b|删除|清空|保存|发送|提交|支付|上传|下载|导出|复制|粘贴|执行|设置|搜索/
+const unsafe = (text: string) => sensitive.test(text) || action.test(text)
+export function suitableForTrial(label: string, role: 'read' | 'write' = 'write') {
+  const text = words(label)
+  return (
+    !(role === 'read' ? sensitive.test(text) : unsafe(text)) &&
+    !/…|\.\.\.|[\p{Cc}\p{Cf}]/u.test(label)
+  )
+}
 const decimal = (s: string) =>
   /^-?(?:0|[1-9]\d{0,9})(?:\.\d{1,6})?$/.test(s) && String(Number(s)) === s
 const safeText =
@@ -33,7 +43,7 @@ export function suggestControls(
   const keys = Object.keys(training[0]?.input ?? {}).sort()
   if (
     !task ||
-    unsafe.test(task) ||
+    unsafe(task) ||
     keys.length < 1 ||
     keys.length > 3 ||
     training.length < 2 ||
@@ -55,8 +65,7 @@ export function suggestControls(
       (kind !== 'menu' || groups.length > 0) &&
       title === [...groups, label].join(' › ') &&
       words(label) &&
-      !unsafe.test(words(title)) &&
-      !/…|\.\.\.|[\p{Cc}\p{Cf}]/u.test(title),
+      suitableForTrial(title),
   )
   const fields = safe.filter((c) => ['text', 'multiline', 'range'].includes(c.control.kind))
   if (!fields.length) return
@@ -73,7 +82,7 @@ export function suggestControls(
   const add = ({ name, title }: Candidate, reason: string) => controls.push({ name, title, reason })
   for (const key of keys) {
     const alias = words(key)
-    if (!alias || unsafe.test(alias)) return
+    if (!alias || unsafe(alias)) return
     const values = training.map((r) => r.input[key]!)
     if (new Set(values).size < 2 || training.every((r) => r.input[key] === r.output)) return
     const numeric = values.every(decimal)

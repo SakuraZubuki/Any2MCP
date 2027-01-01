@@ -20,7 +20,7 @@ npm run verify
 | [窗口操作](desktop/desktop-live.md) | 已解锁且有辅助功能权限时运行 `ANY2MCP_AX_TEST=1 node --test --test-concurrency=1 test/live-desktop*.test.mjs` | 单独验证系统桥在不同进程间启动、定位和操作测试窗口。请让测试独占这些应用。 |
 | [模型自主操作](desktop/live-agent.md) | [原生窗口演示](desktop/desktop-live.md)与[跨软件任务](desktop/live.md) | 客户端读回最终状态，再与任务要求比对。界面变化和模型的口头回答都不能单独证明任务成功。 |
 
-[桌面任务测试](../test/live-linux-task.test.mjs)从安装指南读取示范，在两个计算器中换新输入，核对窗口、导出和越界拒绝。手选控件后自动搜索另测 MATE 的干扰键、Pluma 的菜单组合和 Gcolor3 的乱序字段。`task proposal` 两项测试从[输入与期望结果](installation.md#只给输入和期望结果)推荐控件，覆盖 Galculator 乘法和 Gucharmap 字号调整。仅改留出样例也会使授权失效。再用 Geany 验证模型思考期间窗口处于空闲状态、实际操作时从新实例开始的情形。Gcolor3、Gucharmap 和 Geany 的这三项测试需要含字符映射表的 `forms` 镜像。
+先按 [Linux 虚拟桌面](desktop/desktop-live.md#linux-虚拟桌面)准备 `IMG`，再构建含 Gcolor3、Gucharmap 和新版 Geany 的 `FORMS`。以下命令使用隔离窗口和合成数据。默认模拟模型响应。
 
 ```sh
 docker build --target forms -t any2mcp-gtk:forms - < examples/desktop-live/Dockerfile
@@ -29,23 +29,18 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
   node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-suggest.test.mjs test/live-linux-compose.test.mjs
 ```
 
-[控件推荐测试](../test/live-linux-suggest.test.mjs)从“将当前字号放大一级”开始，默认模拟本机模型，指定 `ANY2MCP_ATSPI_MODEL_PORT` 时另测真实模型。核对 Gucharmap 只读预览、菜单变更拒绝、生成服务和两组新输入。推荐阶段不接收字段值，服务清单不写入目标或推理地址。Qwen3-4B 曾把修改正文误选为管理文档。Geany 在重连和重复执行时曾出现状态不一致。并行复验发现，试写第一步有时仍显示欢迎语，有时已显示行列信息。现在对带状态文字的 Linux 多行字段试验延长启动等待，仍然比对完整窗口，不一致时停止。
+| 回归入口 | 重点核对 |
+| --- | --- |
+| [示范学习](../test/live-linux-task.test.mjs) | 从[安装说明](installation.md#只给输入和期望结果)提取示范，换值、打乱字段、加入干扰键、改变留出样例，检查授权、窗口和导出。 |
+| [模型推荐](../test/live-linux-suggest.test.mjs) | Gucharmap 放大字号，Gcolor3 将三个 [HSV 输入转为颜色代码](desktop/desktop-live.md#从表单生成多参数工具)。核对只读建议、单项影响、越界拒绝、换值及导出。推理地址和请求不进入服务清单。 |
+| [字段变化](../test/live-linux-effects.test.mjs) | Gucharmap、Geany 和 Pluma 跨连接核对操作方向和读数。Geany 的欢迎语可能在首次编辑时变化，测试会等待状态栏稳定，窗口不一致仍会停止。 |
+| [免示范发现](../test/live-linux-operations.test.mjs) | Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE、Geany 与 Mousepad。L3afpad 只生成读取服务。 |
+| [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
+| [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。在上表的全套 Linux 命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，核对 Mousepad 更名菜单、旧目录和重新授权。 |
 
-[字段变化测试](../test/live-linux-effects.test.mjs)只给控件范围，在 Gucharmap、Geany 和 Pluma 上跨连接验证新输入、操作方向、读数和导出。Qwen3-4B 曾在要求缩小时选中放大。单服务、单个数字且增减要求明确时，本机客户端按实测方向排除相反工具。多步或含糊指令仍需核对实际调用。
+要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 
-[跨软件组合测试](../test/live-linux-compose.test.mjs)使用模拟规划响应和真实窗口。Gcolor3 → Pluma 验证移除样例、关闭模型后仍可调用，操作替换、中间状态变化和来源失效会被拒绝。Galculator → Gcolor3 分别授权两个镜像，验证换值、拒绝覆盖红色分量、拒绝越界参数和交换镜像。
-
-[无需示范的操作发现](../test/live-linux-operations.test.mjs)验证 Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE Calculator、Geany 与 Mousepad。L3afpad 只生成读取服务。Qwen3-4B 在 Galculator 先算 `23 × 17`，回读 `391` 后加 `9` 得到 `400`，在 Gcolor3 输入 `42`、`117`、`233` 得到 `#2a75e9`。这些操作由内置合成样本和用户确认过的控件范围产生。
-
-[人工示范](desktop/desktop-live.md#从控件示范生成任务)生成的加法服务与 Mousepad 连用时，三组结果 `75`、`95`、`132` 与编辑器实际内容一致。另两次任务由 Geany 合并三行英文，传入 Pluma 转标题大小写，回读 `North Lake Station` 和 `Evening River Walk`。
-
-按[升级示例](desktop/desktop-live.md#复验新版编辑器)构建第二个镜像后，在 Linux 测试命令前加 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`。[复验测试](../test/live-linux-review.test.mjs)核对 Mousepad 更名菜单被排除、重新批准后实测试用、旧目录和缩小后的权限。
-
-要复跑跨应用任务，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在上表 Linux 命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[双编辑器测试](../test/live-linux-menu.test.mjs)核对 Mousepad 复制末行后，Pluma 收到的是否为完整原文，并分别检查转大写、转小写的文本文件。[自动组合测试](../test/live-linux-discovery.test.mjs)让模型从两款编辑器的多项操作中选择，客户端用 `--pipe-text` 在 Geany 和 Mousepad 间传递实际回读值，核对原文、交接摘要和两份文件。
-
-[计算器到编辑器测试](../test/live-linux-operations.test.mjs)另核对实际操作序列。Qwen3-4B 自由执行时曾在重复末行前多调用一次去除行尾空格，两次最终文字正确但均未通过。使用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 后，Galculator 分别算出 `26 × 13 = 338`、`135 ÷ 5 = 27`，Mousepad 各收到一次原值并复制末行。两次均只执行两项写操作。
-
-本机 Qwen3-4B 曾把 `28 + 47` 输成 `2847 + 47`，让编辑器收到错误的 `2894`。现在若识别出完整数字键盘、两项明确的非负整数及可验证的整数结果，客户端会在执行前拦截冲突按键，按等号后独立读取显示值并核算。安装包复测 `28 + 47`、`53 × 24`、`37 + 58`，编辑器回读分别为 `75`、`1272`、`95`。检查 `session.json` 中的 `checkedDisplay` 和两份最终窗口快照。此项不能证明任意计算或任意跨软件任务正确。
+**模型已知局限**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
 
 原生接口实测需要受信任的应用、对应版本和本机编译工具。先检查[编辑器](../test/live-application.test.mjs)及[办公软件](../test/live-native-office.test.mjs)的条件。仅启用本机具备的测试。
 

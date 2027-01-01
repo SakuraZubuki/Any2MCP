@@ -128,7 +128,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 1. 用 `"$CLI" analyze /usr/bin/mousepad` 检查应用，再用 `"$CLI" live-desktop /usr/bin/mousepad --confirm-open --out linux-view` 只读预览。
 2. 核对 `linux-view/report.json` 的 `identity.candidates`，将 `identity.approval` 赋给 `APPROVAL`。要编辑空文档，将预览命令的输出目录改成 `linux-editor`，追加 `--confirm-edit --confirm-trials --approve-visible "$APPROVAL" --allow-tool desktop_set_document`。
-3. 需要菜单时先用 `--menus` 列出名称，再用 `--menu Edit` 预览指定分支，生成时保持相同范围。也可用 `--suggest-effects "任务描述" --endpoint http://127.0.0.1:18742 --model local-operator` 将目标和界面标签交给本机模型推荐控件。核对 `effectProposal` 后的试验步骤见 `docs/desktop/desktop-live.md`。
+3. 需要菜单时先用 `--menus` 列出名称，再用 `--menu Edit` 预览指定分支，生成时保持相同范围。要让本机模型推荐控件，用 `--endpoint http://127.0.0.1:18742 --model local-operator`，再加 `--suggest-effects "任务描述"`（原字段变化）或 `--suggest-form "任务描述"`（独立结果字段）。核对建议和授权的步骤见 `docs/desktop/desktop-live.md`。
 
 ### 无示范生成一组操作
 

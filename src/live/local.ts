@@ -126,7 +126,27 @@ export const desktopSource = z
     taskApproval: digest.optional(),
     operationApproval: digest.optional(),
     discoverEffects: z.literal(true).optional(),
+    formResult: z
+      .string()
+      .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
+      .optional(),
   })
+  .refine(
+    (s) =>
+      !s.formResult ||
+      (s.trials &&
+        s.approval &&
+        s.selected &&
+        s.selected.length <= 4 &&
+        !s.selected.includes(s.formResult) &&
+        !s.controls.length &&
+        !s.menus &&
+        !s.discoverEffects &&
+        !s.operationApproval &&
+        !s.task &&
+        !s.discoverText &&
+        !s.learnText),
+  )
   .refine(
     (s) =>
       !s.discoverEffects ||

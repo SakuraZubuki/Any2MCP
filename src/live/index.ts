@@ -43,6 +43,8 @@ type Create = Grant & {
   menu?: string[]
   approveVisible?: string
   approveTask?: string
+  suggestForm?: string
+  discoverForm?: string
   suggestEffects?: string
   endpoint?: string
   model?: string
@@ -135,6 +137,8 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if ((o.suggestForm !== undefined || o.discoverForm !== undefined) && family !== 'desktop')
+    throw Error('DESKTOP_FORM_SCOPE')
   if (
     family !== 'desktop' &&
     (o.discoverEffects ||
@@ -323,6 +327,7 @@ const priorNative = manifest.safeExtend({
     '0.47.0',
     '0.48.0',
     '0.49.0',
+    '0.50.0',
     VERSION,
   ]),
 })
@@ -422,6 +427,7 @@ const priorEditor = manifest.safeExtend({
     '0.47.0',
     '0.48.0',
     '0.49.0',
+    '0.50.0',
     VERSION,
   ]),
 })

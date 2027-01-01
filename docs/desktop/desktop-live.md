@@ -61,6 +61,22 @@ npm run connect -- /usr/bin/mate-calc --linux-image "$IMG" --learn-task add.json
 
 用 `live-agent` 连接加法服务和上面的 Mousepad 服务，沿用[跨窗口命令](#跨窗口原样传值)的连接与共享参数，去掉 `--pipe-text`，将目标改为“用第一个软件算 28 加 47，把它返回的数值原样写到第二个窗口”。核对 `desktop.txt` 与 `other-desktop.json` 里 Document 的值是否都是 `75`。
 
+## 从表单生成多参数工具
+
+有独立结果字段时，可让[本机模型](live-agent.md#1-启动本机模型)从控件标签、类型和范围推荐输入与结果。以 [forms 镜像](../validation.md#桌面软件)中的 Gcolor3 为例。
+
+```sh
+npm run connect -- /usr/bin/gcolor3 --linux-image "$FORMS" \
+  --suggest-form '将色相、饱和度、明度三个数转换成十六进制颜色代码' \
+  --endpoint http://127.0.0.1:18742 --model local-operator
+```
+
+1. 输入 `OPEN` 只读预览。核对输入依次为 `Hue:`、`Saturation:`、`Value:`，结果为 `Color Name:`，没有按钮。推荐时不传字段值。若建议有误，直接回车退出。
+2. 仅在可反复试写的隔离窗口输入 `TRIAL`。生成后用 `mcp.json` 连接，调用 `desktop_form_color_name`，传入 `{"hue":"210","saturation":"60","value":"80"}`。用 `desktop_read` 和 `live://session/export/txt` 核对 `#528fcc`。换成 `300、60、100` 应得到 `#ff66ff`。
+3. 检查 `report.json` 的 `identity.form`。程序逐项改变输入，另换一组全新值，每组都在两个新进程中核对窗口和结果。重连后首次调用先复验最后一组，再用新参数执行两次。重复一致只能说明结果可复现，业务含义仍需独立验收。
+
+直接用 `live-desktop` 时，先读预览的 `formProposal`。另起一次生成命令，按顺序用 `--allow-tool` 授权 1 至 3 个空文本框或有界整数控件，末尾可加一个按钮。用 `--discover-form <结果控件名>` 指定单独的读数位置，结果控件不授予写权限。保留同一镜像，提供 `--approve-visible` 和启动、编辑、试验授权。生成和运行均无需模型。
+
 ## 从编辑器操作生成文本工具
 
 使用上述镜像，先核对 `Edit` 分支的预览，再按任意顺序选择 `Document` 和 1 至 6 个菜单项。输入 `TRIAL` 后，程序会在多个新实例中反复试写合成文本。只选择你允许反复执行的命令。

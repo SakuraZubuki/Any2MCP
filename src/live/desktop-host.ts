@@ -34,6 +34,7 @@ export type DesktopOptions = {
   discoverTask?: string
   learnText?: boolean
   discoverText?: boolean
+  discoverForm?: string
   discoverEffects?: boolean
   only?: string[]
   asset?: string[]
@@ -126,6 +127,24 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     'TEXT_SCOPE',
   )
   ensureDesktop(
+    options.discoverForm === undefined ||
+      (options.confirmTrials &&
+        whole &&
+        selected.length >= 1 &&
+        selected.length <= 4 &&
+        typeof options.discoverForm === 'string' &&
+        /^desktop_set_[a-z0-9_]{1,51}$/.test(options.discoverForm) &&
+        !selected.includes(options.discoverForm) &&
+        !options.discoverEffects &&
+        !options.learnText &&
+        !options.discoverText &&
+        !options.menus &&
+        !menus.length &&
+        options.discoverTask === undefined &&
+        options.learnTask === undefined),
+    'FORM_SCOPE',
+  )
+  ensureDesktop(
     !options.discoverEffects ||
       (options.confirmTrials &&
         whole &&
@@ -183,6 +202,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     trials: !!options.confirmTrials,
     ...(options.learnText ? { learnText: true } : {}),
     ...(options.discoverText ? { discoverText: true } : {}),
+    ...(options.discoverForm !== undefined ? { formResult: options.discoverForm } : {}),
     ...(options.discoverEffects ? { discoverEffects: true } : {}),
     ...(task ? { task } : {}),
   })

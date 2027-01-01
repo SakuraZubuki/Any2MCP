@@ -65,7 +65,8 @@ export function desktop(s: Source): s is Extract<Source, { type: 'desktop' | 'ch
 export function desktopMode(source: Source) {
   if (source.type !== 'desktop') return
   if (source.learnText || source.discoverText) return 'text'
-  if (source.task || source.operationApproval || source.discoverEffects) return 'task'
+  if (source.task || source.operationApproval || source.discoverEffects || source.formResult)
+    return 'task'
 }
 export async function loadLive(directory: string, pin: string, grant: Grant) {
   const m = await pinnedLive(directory, pin)

@@ -30,7 +30,7 @@ const strict = (properties: ObjectValue, required: string[] = Object.keys(proper
 const finalAnswer = strict({ answer: { type: 'string' } })
 const desktopPrefix = /^(?:first_|second_)?desktop_/
 const taskName =
-  /^((?:first_|second_)?desktop_)(?:(?:task|effect)_[a-z][a-z0-9_]*|add|subtract|multiply|divide|rgb_to_hex)$/
+  /^((?:first_|second_)?desktop_)(?:(?:task|effect)_[a-z][a-z0-9_]*|form_[a-z0-9_]+|add|subtract|multiply|divide|rgb_to_hex)$/
 const webPrefix = /^(?:first_|second_)?web_/
 
 const dialogGuide =
