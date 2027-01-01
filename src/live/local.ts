@@ -142,6 +142,7 @@ export const desktopSource = z
     digest,
     linux: linuxRegistration.optional(),
     image: linuxImage.optional(),
+    selectionText: z.literal(true).optional(),
     controls: z.array(z.string().trim().min(1).max(120)).max(64),
     approval: digest.optional(),
     selected: desktopSelection.optional(),
@@ -164,6 +165,40 @@ export const desktopSource = z
       .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
       .optional(),
   })
+  .refine(
+    (s) =>
+      !s.selectionText ||
+      (s.image &&
+        s.linux &&
+        !s.menus &&
+        !s.controls.length &&
+        !s.guardDocument &&
+        !s.suggestions &&
+        !s.formResult &&
+        !s.discoverEffects &&
+        !s.operationApproval &&
+        !s.choiceApproval &&
+        !s.stepperApproval &&
+        !s.settingsApproval &&
+        !s.taskApproval &&
+        !s.learnText &&
+        !s.discoverText &&
+        !s.retainedFrom &&
+        (s.trials
+          ? s.approval &&
+            s.selected?.length === 1 &&
+            s.task &&
+            !('discover' in s.task) &&
+            s.task.repeat &&
+            s.task.training.every(
+              (row) =>
+                row.steps.length === 1 &&
+                typeof row.steps[0] !== 'string' &&
+                row.steps[0]?.tool === s.selected![0] &&
+                row.steps[0]?.value === row.output,
+            )
+          : !s.approval && !s.selected && !s.task)),
+  )
   .refine(
     (s) =>
       !s.guardDocument ||
@@ -332,6 +367,7 @@ export const priorDraftEngines = [
   '0.70.0',
   '0.71.0',
   '0.72.0',
+  '0.73.0',
 ] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const

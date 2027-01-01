@@ -316,6 +316,10 @@ export function appKitCommands(program: Command) {
     .requiredOption('--out <dir>')
     .option('--linux-image <sha256>', 'Use a trusted local image by its immutable ID')
     .option('--menu <title...>', 'Inspect only these menu branches')
+    .option(
+      '--selection-text',
+      'Only in a disposable Linux image: inspect a blank drawing area for verified plain-text drafts via private X selections',
+    )
     .option('--confirm-open', 'Allow opening the application for a read-only preview')
     .action(async (target, o) => print(await inspectWindow(target, o)))
   kit

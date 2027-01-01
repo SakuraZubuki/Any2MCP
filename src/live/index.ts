@@ -44,6 +44,7 @@ type Create = Grant & {
   allowTool?: string[]
   menus?: boolean
   menu?: string[]
+  selectionText?: boolean
   approveVisible?: string
   approveTask?: string
   suggest?: string[]
@@ -186,6 +187,8 @@ export async function createLive(
   )
     throw Error('DESKTOP_TASK_SCOPE')
   if ((o.learnText || o.discoverText) && family !== 'desktop') throw Error('DESKTOP_TEXT_SCOPE')
+  if (o.selectionText && (family !== 'desktop' || !o.linuxImage || o.menu || o.menus))
+    throw Error('DESKTOP_SELECTION_SCOPE')
   if (o.linuxImage !== undefined && family !== 'desktop') throw Error('DESKTOP_IMAGE')
   if (
     o.confirmStore &&

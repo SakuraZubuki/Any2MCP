@@ -88,6 +88,19 @@ async function teach(
     }))
   assert.deepEqual(review.lesson, lesson)
   assert.deepEqual(review.clock, view.clock)
+  if (options.includes('--selection-text')) {
+    assert.match(review.selectionText, /Select All.*paste.*copy/)
+    assert.deepEqual(review.controls, view.controls)
+    assert.deepEqual(Object.keys(review.controls[0].selection).sort(), [
+      'body',
+      'copy',
+      'cut',
+      'paste',
+      'redo',
+      'selectAll',
+      'undo',
+    ])
+  } else assert.equal(review.selectionText, undefined)
   if (!search && !lesson.training[0].steps)
     assert.deepEqual(
       review.suggestion.controls.map((c) => c.name),
@@ -195,43 +208,52 @@ test(
   },
 )
 
-const qt = process.env.ANY2MCP_WINDOW_QT_IMAGE
-test(
-  'App Kit replays FocusWriter drafts across different launch times without using the clock as an output',
-  { skip: !qt, timeout: 300000 },
-  async (t) => {
-    const draft = (topic, owner) => ({
-      input: { topic, owner },
-      output: '事项 ' + topic + '\n负责人 ' + owner,
-    })
-    const { task, replay, clock } = await teach(
-      t,
-      '/usr/bin/focuswriter',
-      (compose) => ({
-        name: 'draft_assignment',
-        repeat: true,
-        compose,
-        training: [draft('复核库存', '林遥'), draft('整理培训材料', '陈星河')],
-        heldOut: [draft('更新 B 组排班表', '苏晴')],
-      }),
-      {
-        image: qt,
-        async validate(client, name) {
-          for (const owner of [42, '张三\n另一行']) {
-            const invalid = await client.callTool({ name, arguments: { topic: '拒绝写入', owner } })
-            assert.equal(invalid.isError, true)
-          }
+for (const [editor, targetImage, options] of [
+  ['focuswriter', process.env.ANY2MCP_WINDOW_QT_IMAGE, []],
+  ['abiword', process.env.ANY2MCP_WINDOW_DRAFTS_IMAGE, ['--selection-text']],
+])
+  test(
+    'App Kit verifies repeated drafts and independent text exports in ' + editor,
+    { skip: !targetImage, timeout: 300000 },
+    async (t) => {
+      const draft = (topic, owner) => ({
+        input: { topic, owner },
+        output: '事项 ' + topic + '\n负责人 ' + owner,
+      })
+      const { task, replay, clock } = await teach(
+        t,
+        '/usr/bin/' + editor,
+        (compose) => ({
+          name: 'draft_assignment',
+          repeat: true,
+          compose,
+          training: [draft('复核库存', '林遥'), draft('整理培训材料', '陈星河')],
+          heldOut: [draft('更新 B 组排班表', '苏晴')],
+        }),
+        {
+          image: targetImage,
+          options,
+          async validate(client, name) {
+            for (const owner of [42, '张三\n另一行']) {
+              const invalid = await client.callTool({
+                name,
+                arguments: { topic: '拒绝写入', owner },
+              })
+              assert.equal(invalid.isError, true)
+            }
+          },
         },
-      },
-    )
-    assert.ok(clock.path.length && clock.identifier && Number.isInteger(clock.line))
-    assert.equal(task.plan.steps[0].kind, 'template')
-    assert.ok(!task.channel.startsWith('line:'))
-    const first = draft('木星项目', '楚禾')
-    await replay(first, draft('Review 22', 'Sam'))
-    await replay(first)
-  },
-)
+      )
+      if (editor === 'focuswriter')
+        assert.ok(clock.path.length && clock.identifier && Number.isInteger(clock.line))
+      else assert.equal(clock, undefined)
+      assert.equal(task.plan.steps[0].kind, 'template')
+      assert.ok(!task.channel.startsWith('line:'))
+      const first = draft('木星项目', '楚禾')
+      await replay(first, draft('Review 22', 'Sam'))
+      await replay(first)
+    },
+  )
 
 const bluefish = process.env.ANY2MCP_BLUEFISH_IMAGE
 test(

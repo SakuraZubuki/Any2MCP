@@ -23,6 +23,7 @@ import { parseJson } from '../strict-json.js'
 
 export type DesktopOptions = {
   linuxImage?: string
+  selectionText?: boolean
   confirmEdit?: boolean
   allowControl?: string[]
   allowTool?: string[]
@@ -189,6 +190,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
     file,
     ...(linux ? await inspectLinux(file, options.linuxImage) : { digest: await fingerprint(file) }),
     controls: labels.slice().sort(),
+    ...(options.selectionText && { selectionText: true }),
     ...(whole ? { approval: options.approveVisible } : {}),
     ...(selected.length
       ? {
@@ -230,17 +232,30 @@ const roles = {
 } as const
 const atspi: Record<keyof typeof roles, string[]> = {
   text: ['ENTRY', 'TEXT'],
-  multiline: ['TEXT', 'ENTRY'],
+  multiline: ['TEXT', 'ENTRY', 'DRAWING_AREA'],
   press: ['PUSH_BUTTON', 'TOGGLE_BUTTON', 'BUTTON'],
   check: ['CHECK_BOX'],
   radio: ['RADIO_BUTTON'],
   range: ['SLIDER', 'SPIN_BUTTON'],
   menu: ['MENU_ITEM'],
 }
+const nodePath = z.array(z.int().nonnegative()).max(32)
+const requiredPath = nodePath.min(1)
 export const control = z
   .strictObject({
     label: desktopLabel,
-    path: z.array(z.int().nonnegative()).max(32),
+    path: nodePath,
+    selection: z
+      .strictObject({
+        body: requiredPath,
+        selectAll: requiredPath,
+        paste: requiredPath,
+        copy: requiredPath,
+        cut: requiredPath,
+        undo: requiredPath,
+        redo: requiredPath,
+      })
+      .optional(),
     role: z.string().min(1).max(64),
     kind: z.enum(['text', 'multiline', 'press', 'check', 'radio', 'range', 'menu']),
     groups: z.array(desktopLabel).min(1).max(6).optional(),
@@ -252,6 +267,22 @@ export const control = z
     max: z.number().optional(),
   })
   .refine((c) => {
+    if (c.selection || c.role === 'DRAWING_AREA')
+      return (
+        c.role === 'DRAWING_AREA' &&
+        c.kind === 'multiline' &&
+        c.selection &&
+        c.label === 'Document' &&
+        !c.identifier &&
+        !c.disabled &&
+        !c.groups &&
+        !c.selected &&
+        c.min === undefined &&
+        c.max === undefined &&
+        (c.value === undefined || typeof c.value === 'string') &&
+        isDeepStrictEqual(c.path, c.selection.body) &&
+        new Set(Object.values(c.selection).map((p) => JSON.stringify(p))).size === 7
+      )
     if (roles[c.kind] !== c.role && !atspi[c.kind].includes(c.role)) return false
     if (
       c.selected !== undefined &&
@@ -319,7 +350,14 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
     if (!linux) await writeFile(driver, bridge, { mode: 0o600, flag: 'wx' })
     const menuArgs = source.menus === undefined ? [] : [JSON.stringify(source.menus)]
     const job = linux
-      ? linuxDriver(bridge.toString('utf8'), source.file, root, source.image, source.menus)
+      ? linuxDriver(
+          bridge.toString('utf8'),
+          source.file,
+          root,
+          source.image,
+          source.menus,
+          source.selectionText,
+        )
       : {
           command: '/usr/bin/swift',
           args: [driver, source.file, root, ...menuArgs],
@@ -450,7 +488,17 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
             'RESPONSE',
           )
         }
+        if (source.selectionText)
+          ensureDesktop(
+            source.image &&
+              !view.clock &&
+              !view.calculation &&
+              view.controls.length === 1 &&
+              view.controls[0]?.selection,
+            'SELECTION_SCOPE',
+          )
         for (const c of view.controls) {
+          ensureDesktop(!c.selection || source.selectionText, 'SELECTION_SCOPE')
           ensureDesktop(
             linux ? atspi[c.kind].includes(c.role) : roles[c.kind] === c.role,
             'RESPONSE',

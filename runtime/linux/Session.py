@@ -190,6 +190,120 @@ def inside(bounds, rect):
             and rect.y <= bounds.y <= rect.y + rect.height - bounds.height)
 
 
+class SelectionText:
+    """One approved draft on a private X display. No general clipboard or menu API."""
+
+    def __init__(self):
+        self.nodes = self.paths = None
+        self.stage = "empty"
+
+    def inspect(self, snap):
+        s = snap.session
+        require(s.menus is None and snap.bar and not snap.targets and not snap.fields
+                and not snap.dialog and not snap.calculation and len(snap.canvases) == 1
+                and snap.caption.strip() and available(snap.window).contains(S.ACTIVE)
+                and s.app.get_toolkit_name() == "gtk", "SELECTION")
+        body, path = snap.canvases[0]
+        nodes, paths = {"body": body}, {"body": path}
+
+        def children(parent, base):
+            count = parent.get_child_count()
+            snap.count += count
+            require(0 <= count <= 128 and snap.count <= 480 and len(base) < MAX_PATH, "LIMIT")
+            for i in range(count):
+                n = parent.get_child_at_index(i)
+                s.owner(n)
+                yield n, base + [i]
+
+        def add(key, n, p):
+            require(key not in nodes and not n.get_child_count() and sole_action(n, "click"),
+                    "SELECTION")
+            nodes[key], paths[key] = n, p
+
+        # Resolve exact, unique semantic controls. Never guess by ordinal or coordinates.
+        headings = [(n, p) for n, p in children(*snap.bar)
+                    if role_of(n) == "MENU" and n.get_name() == "Edit"]
+        require(len(headings) == 1 and visible(available(headings[0][0])), "SELECTION")
+        for n, p in children(*headings[0]):
+            if role_of(n) == "MENU_ITEM" and n.get_name() == "Select All":
+                states = available(n)
+                require(enabled(states) and states.contains(S.VISIBLE), "SELECTION")
+                add("selectAll", n, p)
+        for toolbar, base in snap.toolbars:
+            for item, p in children(toolbar, base):
+                if role_of(item) == "PANEL" and item.get_child_count() == 1:
+                    item, p = next(children(item, p))
+                name = item.get_name()
+                if role_of(item) == "BUTTON" and name in ("Undo", "Redo", "Cut", "Copy", "Paste"):
+                    require(visible(available(item)), "SELECTION")
+                    add(name.lower(), item, p)
+        require(len(nodes) == 7, "SELECTION")
+        if self.nodes is None:
+            self.nodes, self.paths = nodes, paths
+        require(nodes == self.nodes and paths == self.paths, "SELECTION")
+        selected = self.stage in ("selected", "verified")
+        require(selected or available(body).contains(S.FOCUSED), "SELECTION")
+        for key, expected in (("undo", self.stage != "empty"), ("redo", False),
+                              ("copy", selected), ("cut", selected), ("paste", True)):
+            require(enabled(available(nodes[key])) == expected, "SELECTION")
+        control = dict(kind="multiline", role="DRAWING_AREA", label="Document", identifier="",
+                       path=path, disabled=False, selection=paths)
+        if self.stage == "verified":
+            text = self.primary.wait_for_text()
+            require(text and size(text) <= 512 and self.clip.wait_for_text() == text, "READ")
+            control["value"] = text
+        snap.targets.append((control, body))
+
+    def write(self, session, before, value):
+        require(self.stage == "empty" and value.strip(), "SELECTION")
+        os.environ["NO_AT_BRIDGE"] = "1"  # The clipboard helper is not another application.
+        from gi.repository import Gtk, Gdk
+        self.primary = Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY)
+        self.clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+        def press(key):
+            n = self.nodes[key]
+            session.owner(n)
+            require(session.window() == before.window and enabled(available(n))
+                    and sole_action(n, "click") and Atspi.Action.do_action(n, 0), "ACTION")
+            settle(0.35)
+
+        def empty():
+            require(self.primary.wait_for_text() is None and self.clip.wait_for_text() is None,
+                    "SELECTION")
+
+        # A pre-existing selection, undo history, or non-empty document stops the edit.
+        empty()
+        press("selectAll")
+        empty()
+        body = self.nodes["body"]
+        if not available(body).contains(S.FOCUSED):
+            require(session.window() == before.window and Atspi.Component.grab_focus(body), "CONTROL")
+            settle(0.15)
+        require(Snapshot(session).view == before.view, "CONTROL")
+        self.clip.set_text(value, -1)
+        try:
+            settle(0.08)
+            require(self.clip.wait_for_text() == value and Snapshot(session).view == before.view,
+                    "CONTROL")
+            press("paste")
+        finally:
+            self.clip.clear()
+        self.stage = "pasted"
+        empty()
+        Snapshot(session)
+        press("selectAll")
+        self.stage = "selected"
+        Snapshot(session)
+        # Erase the input before reading the application-owned selection and a fresh copy.
+        require(self.primary.wait_for_text() == value and self.clip.wait_for_text() is None, "READ")
+        press("copy")
+        self.stage = "verified"
+        observed = Snapshot(session)
+        require(observed.targets[0][0]["value"] == value, "READ")
+        return observed
+
+
 class Snapshot:
     def __init__(self, session):
         self.session = session
@@ -201,6 +315,7 @@ class Snapshot:
         self.clocks = []
         self.menus = []
         self.bar = None
+        self.toolbars, self.canvases = [], []
         self.popups = {}
         self.window = session.window()
         self.gtk4 = None
@@ -219,7 +334,9 @@ class Snapshot:
                     "WINDOW")
         else:
             self.visit(self.window, [], [])
-        if self.bar is not None:
+        if session.selection:
+            session.selection.inspect(self)
+        elif self.bar is not None:
             self.menu_items(*self.bar, [])
         self.keypad = self.gtk4_keypad()
         self.steppers = [] if self.keypad else self.gtk4_steppers()
@@ -312,10 +429,12 @@ class Snapshot:
         self.session.owner(node)
         role = role_of(node)
         if role == "MENU_BAR":
-            if self.session.menus is not None and visible(available(node)):
+            if (self.session.selection or self.session.menus is not None) and visible(available(node)):
                 require(self.bar is None, "WINDOW")
                 self.bar = (node, path)
             return
+        if self.session.selection and role == "TOOL_BAR" and visible(available(node)):
+            self.toolbars.append((node, path))
         if role in SKIP:
             return
         states = available(node)
@@ -328,6 +447,16 @@ class Snapshot:
         # GTK can embed a chooser inside the sole application frame.
         if role == "COLOR_CHOOSER":
             require(path and "Window" not in node.get_interfaces(), "WINDOW")
+
+        if self.session.selection and role == "DRAWING_AREA" and enabled(states):
+            binding = self.session.selection.nodes
+            if states.contains(S.FOCUSED) or (binding and binding["body"] == node):
+                require(states.contains(S.FOCUSABLE) and not states.contains(S.READ_ONLY)
+                        and not states.contains(S.EDITABLE) and not node.get_name() and not node.get_description() and not node.get_child_count()
+                        and "Component" in node.get_interfaces()
+                        and not {"Action", "Text", "EditableText"}.intersection(node.get_interfaces()),
+                        "SELECTION")
+                self.canvases.append((node, path))
 
         # A drawn result may expose its value as an accessible description.
         # Only accept a unique passive leaf with a bounded integer answer.
@@ -684,7 +813,8 @@ class Snapshot:
 
 
 class Session:
-    def __init__(self, process, executable, desktop, menus):
+    def __init__(self, process, executable, desktop, menus, selection=False):
+        self.selection = SelectionText() if selection else None
         self.process = process
         self.executable = executable
         self.desktop = desktop
@@ -877,6 +1007,9 @@ class Session:
             require(not any(unicodedata.category(ch) == "Cc" and ch not in allowed
                             for ch in value) and not re.search("[\u202a-\u202e\u2066-\u2069]", value),
                     "INPUT")
+            if self.selection:
+                require(request.get("strictView") is True and node == self.selection.nodes["body"], "CONTROL")
+                return self.selection.write(self, fresh, value)
             require(states.contains(S.EDITABLE) and not states.contains(S.READ_ONLY), "CONTROL")
             if fresh.document:
                 require(self.window() == fresh.window and fresh.gtk4_document() == fresh.document
@@ -972,7 +1105,10 @@ def advertise_bus(root):
 def run():
     require(sys.platform == "linux" and len(sys.argv) in (3, 4) and os.geteuid() != 0, "INPUT")
     executable, root = sys.argv[1:3]
-    menus = menu_scope(sys.argv[3]) if len(sys.argv) == 4 else None
+    selection = sys.argv[3:] == ["--selection-text"]
+    if selection:
+        require(root == "/run/any2mcp" and os.path.isfile("/.dockerenv"), "SELECTION")
+    menus = menu_scope(sys.argv[3]) if len(sys.argv) == 4 and not selection else None
     require(re.fullmatch(r"/usr/bin/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}", executable)
             and os.path.realpath(executable) == executable and os.path.isfile(executable)
             and os.access(executable, os.X_OK) and os.stat(executable).st_uid == 0
@@ -987,6 +1123,8 @@ def run():
     global Atspi, GLib, S
     import gi
     gi.require_version("Atspi", "2.0")
+    if selection:
+        gi.require_version("Gtk", "3.0")
     from gi.repository import Atspi, GLib
     S = Atspi.StateType
     Atspi.set_timeout(1000, 2000)
@@ -1000,7 +1138,7 @@ def run():
     process = subprocess.Popen([executable], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        Session(process, executable, desktop, menus).serve()
+        Session(process, executable, desktop, menus, selection).serve()
     finally:
         # Never signal a process looked up via metadata or an accessibility node.
         if process.poll() is None:

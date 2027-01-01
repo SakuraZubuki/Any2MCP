@@ -1124,7 +1124,9 @@ export async function openDesktop(
           view,
           target,
           value,
-          settingsGrant || stepperGrant || choiceGrant || editor ? true : undefined,
+          settingsGrant || stepperGrant || choiceGrant || editor || source.selectionText
+            ? true
+            : undefined,
           draft,
         ),
       read: () => settle(host),

@@ -99,6 +99,14 @@ CLI=./node_modules/.bin/any2mcp
 
 检查预览。若显示 `clock`，请核对它指向的只读标签。仅在隔离 Linux 镜像的单一空白多行编辑框中，两次启动的时刻不同、标签均与系统时间吻合、其余内容和控件均一致时，才将时钟读数排除在任务输出和跨进程比对之外。标签位置和标识仍绑定审批。时钟消失、正文非空或多出控件时，原审批无法继续使用。更换 Linux 窗口桥后需重新录制。
 
+**绘图区的纯文本草稿**　对于正文没有标准文本接口的 GTK 编辑器，可单独尝试下列预览。`EDIT` 必须是装有 AbiWord、GTK 3 和 Python GTK 绑定的隔离镜像 ID。预览只检查结构。不能与 `--menu` 合用。
+
+```sh
+"$CLI" app-kit window /usr/bin/abiword --linux-image "$EDIT" --selection-text --confirm-open --out .any2mcp/selection-studio
+```
+
+该选项只支持 `compose` 和 `repeat: true`。核对 `selection` 中的正文、Edit → Select All、Paste 与 Copy 路径，Cut、Undo、Redo 只检查状态。授权后每份草稿启动独立的断网容器。先全选确认没有已有选区和可撤销内容，粘贴纯文本后清空来源，再全选复制。X11 主选区、重新复制出的文本和目标正文必须一致。窗口关闭后草稿丢弃，使用导出资源保留结果。无法操作宿主机剪贴板或现有文档。
+
 把返回的 `author.json` 交给你的 Agent。可以这样描述任务。
 
 > 用 a2m_catalog 查找正文框。创建 invite，参数 topic 和 host。训练用 Launch、Ivy 和 Design、Sam，留出 Roadmap、Lee。每份期望正文两行，第一行为 Topic 后跟一个空格和主题，第二行为 Host 后跟一个空格和主持人。把正文框的工具名填到 compose，设置 repeat 为 true。用 a2m_plan 检查模板，用 a2m_draft 保存并返回文件路径。

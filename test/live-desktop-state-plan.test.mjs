@@ -288,6 +288,7 @@ test('offline state previews bind current pins and reproduce 0.60 and 0.61 pins'
       '0.70.0',
       '0.71.0',
       '0.72.0',
+      '0.73.0',
     ]) {
       const previous = pair(kind, engine)
       const { read, preview } = await recordings(t, current, previous)

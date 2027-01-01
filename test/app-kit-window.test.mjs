@@ -16,7 +16,8 @@ import {
 import { save } from '../dist/app-kit/workspace.js'
 import { manifest, seal } from '../dist/live/manifest.js'
 import { desktopApproval } from '../dist/live/desktop.js'
-import { hash } from '../dist/live/local.js'
+import { desktopSource, hash } from '../dist/live/local.js'
+import { control } from '../dist/live/desktop-host.js'
 
 const field = 'desktop_set_document'
 async function windowFixture(t) {
@@ -74,9 +75,84 @@ const lesson = {
   heldOut: [sample('Roadmap', 'Lee')],
 }
 
+test('selection drafts bind one complete text step and disjoint paths in an isolated image', () => {
+  const digest = hash('dummy')
+  const { compose, ...task } = lesson
+  task.training = lesson.training.map((row) => ({
+    ...row,
+    steps: [{ tool: compose, value: row.output }],
+  }))
+  const source = {
+    type: 'desktop',
+    file: '/usr/bin/editor',
+    digest,
+    controls: [],
+    image: 'sha256:' + digest,
+    linux: {
+      name: 'Editor',
+      launcher: '/usr/share/applications/editor.desktop',
+      launcherDigest: digest,
+      executableDigest: digest,
+    },
+    selectionText: true,
+    approval: digest,
+    selected: [field],
+    trials: true,
+    task,
+  }
+  desktopSource.parse(source)
+  for (const change of [
+    { image: undefined },
+    { menus: ['Edit'] },
+    { selected: [field, 'desktop_press_copy'] },
+    { task: undefined },
+    { task: { ...task, repeat: undefined } },
+    {
+      task: {
+        ...task,
+        training: task.training.map((row) => ({ ...row, steps: row.steps.concat(row.steps) })),
+      },
+    },
+  ])
+    assert.equal(desktopSource.safeParse({ ...source, ...change }).success, false)
+  const selection = {
+    body: [0],
+    copy: [1],
+    paste: [2],
+    selectAll: [3],
+    cut: [4],
+    undo: [5],
+    redo: [6],
+  }
+  const body = {
+    selection,
+    kind: 'multiline',
+    role: 'DRAWING_AREA',
+    label: 'Document',
+    identifier: '',
+    disabled: false,
+    path: [0],
+  }
+  control.parse(body)
+  control.parse({ ...body, value: 'draft' })
+  for (const change of [
+    { path: [7] },
+    { selection: undefined },
+    { role: 'TEXT' },
+    { selection: { ...selection, paste: selection.copy } },
+  ])
+    assert.equal(control.safeParse({ ...body, ...change }).success, false)
+})
+
 test('window catalog masks private controls and cannot mix author modes', async (t) => {
   const { root, pin, out } = await windowFixture(t)
   await assert.rejects(inspectWindow('untrusted', { out }), /APP_KIT_OPEN/)
+  for (const options of [{}, { linuxImage: 'sha256:' + 'a'.repeat(64), menu: ['Edit'] }]) {
+    await assert.rejects(
+      inspectWindow('untrusted', { out, confirmOpen: true, selectionText: true, ...options }),
+      /APP_KIT_WINDOW_SCOPE/,
+    )
+  }
   const catalog = await windowCatalog(root, pin)
   assert.deepEqual(catalog.controls, [{ name: field, title: 'Document', kind: 'multiline' }])
   const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))

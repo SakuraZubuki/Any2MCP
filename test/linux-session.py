@@ -84,6 +84,78 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(matches(stamp(4999), status))
             self.assertTrue(matches(stamp(5090), status))
 
+    def selection_editor(self, enabled=True, count=1):
+        bodies = [node("DRAWING_AREA") for _ in range(count)]
+        for body in bodies:
+            body.flags.update((S.FOCUSABLE, S.FOCUSED))
+            body.get_description = lambda: ""
+            body.get_interfaces = lambda: {"Component"}
+        select = node("MENU_ITEM", "Select All", actions=("click",))
+        menu = node("MENU_BAR", "", node("MENU", "Edit", select))
+        buttons = [node("BUTTON", n, actions=("click",)) for n in ("Undo", "Redo", "Cut", "Copy", "Paste")]
+        for b in buttons[:-1]:
+            b.flags.remove(S.ENABLED)
+        toolbar = node("TOOL_BAR")
+        toolbar.get_child_count = buttons.__len__
+        toolbar.get_child_at_index = buttons.__getitem__
+        frame = node("FRAME", "Blank", menu, toolbar, *bodies)
+        frame.flags.add(S.ACTIVE)
+        self.session = bridge.Session(NS(pid=7), None, None, None, selection=enabled)
+        self.session.app = NS(get_toolkit_name=lambda: "gtk")
+        self.session.window = lambda: frame
+        return bodies[0], buttons
+
+    def test_selection_text_requires_an_explicit_single_blank_editor(self):
+        self.selection_editor(enabled=False)
+        self.assertEqual(bridge.Snapshot(self.session).targets, [])
+        self.selection_editor(count=2)
+        with self.assertRaisesRegex(bridge.Failure, "SELECTION"):
+            bridge.Snapshot(self.session)
+        for change in (
+            lambda body, buttons: body.flags.remove(S.FOCUSED),
+            lambda body, buttons: body.flags.add(S.EDITABLE),
+            lambda body, buttons: setattr(body, "get_interfaces", lambda: {"Component", "EditableText"}),
+            lambda body, buttons: buttons[0].flags.add(S.ENABLED),
+            lambda body, buttons: buttons.append(buttons[-1]),
+            lambda body, buttons: setattr(buttons[-1], "actions", ("click", "focus")),
+        ):
+            body, buttons = self.selection_editor()
+            change(body, buttons)
+            with self.assertRaisesRegex(bridge.Failure, "SELECTION"):
+                bridge.Snapshot(self.session)
+        self.action.do_action.assert_not_called()
+
+    def test_selection_text_rejects_changed_paths_or_replacement_nodes(self):
+        for move in (True, False):
+            _, buttons = self.selection_editor()
+            bridge.Snapshot(self.session)
+            if move:
+                buttons.reverse()
+            else:
+                buttons[-1] = node("BUTTON", "Paste", actions=("click",))
+            with self.assertRaisesRegex(bridge.Failure, "SELECTION"):
+                bridge.Snapshot(self.session)
+
+    def test_selection_text_requires_strict_view_and_matching_readbacks(self):
+        body, buttons = self.selection_editor()
+        before = bridge.Snapshot(self.session)
+        [(target, _)] = before.targets
+        self.assertNotIn("value", target)
+        self.assertEqual(target["selection"]["paste"], [1, 4])
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(before, {"target": target, "value": "unapproved"})
+        self.action.do_action.assert_not_called()
+        for i in (0, 2, 3):
+            buttons[i].flags.add(S.ENABLED)
+        body.flags.remove(S.FOCUSED)
+        proof = self.session.selection
+        proof.stage, proof.primary, proof.clip = "verified", Mock(), Mock()
+        proof.primary.wait_for_text.return_value = proof.clip.wait_for_text.return_value = "事项 1"
+        self.assertEqual(bridge.Snapshot(self.session).targets[0][0]["value"], "事项 1")
+        proof.clip.wait_for_text.return_value = "事项 2"
+        with self.assertRaisesRegex(bridge.Failure, "READ"):
+            bridge.Snapshot(self.session)
+
     def test_inline_requires_an_inert_contained_qt_child(self):
         self.session.app = NS(get_toolkit_name=lambda: "Qt")
         self.session.window = lambda: frame

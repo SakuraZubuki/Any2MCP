@@ -213,6 +213,11 @@ test('Linux desktop inspection rejects shell syntax, unpinned images and unscope
   assert.ok(
     !launch.args.some((x) => /^(--mount|--volume|-v$|--device|--privileged|--env-file)/.test(x)),
   )
+  const select = (id, menus) => linuxDriver('test', '/usr/bin/editor', '/unused', id, menus, true)
+  assert.throws(() => select(undefined), /SELECTION_SCOPE/)
+  assert.throws(() => select(image, ['Edit']), /SELECTION_SCOPE/)
+  assert.equal(select(image).args.at(-1), '--selection-text')
+  assert.deepEqual(select(image).args.slice(0, -1), launch.args)
   const local = linuxDriver('test', '/usr/bin/editor', '/unused')
   assert.equal(local.command, '/usr/bin/xvfb-run')
   assert.equal(local.args.at(-1), '/unused')
