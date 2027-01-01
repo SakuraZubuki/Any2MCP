@@ -19,7 +19,7 @@ CLI=./node_modules/.bin/any2mcp
 
 ## 用自己的 Agent 开发业务工具
 
-**让 Agent 从公开命令学习**　当目标软件能列出记录、每次新增一条记录时，可以省去 `adapter.mjs`。在隔离环境选择可信程序，可附加 `--guide usage.txt` 提供已核对的公开命令说明。以下使用 Linux 上的 Calibre。
+**让 Agent 从公开命令学习**　当目标软件能列出记录、每次新增一条记录时，可以省去 `adapter.mjs`。在隔离环境选择可信程序，可附加 `--guide usage.txt` 提供已核对的公开命令说明。帮助文本中的退格等控制字符会显示为 `\u{8}` 等转义文本。以下使用 Linux 上的 Calibre。
 
 ```sh
 "$CLI" app-kit inspect /usr/bin/calibredb --out .any2mcp/program
@@ -46,7 +46,7 @@ CLI=./node_modules/.bin/any2mcp
 
 新增示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
 
-**时间参数**　对 JSON 记录，可声明 `"timeWindow":{"from":"2030-05-01T00:00:00Z","until":"2030-06-01T00:00:00Z","rejectOverlap":true}`。声明一个 `utc` 字段，按整秒给出 UTC 开始时间。可加一个 `minutes` 字段，用十进制字符串表示 1 至 1440 分钟。示范可用时长或算出的结束时间。参数和回读分别学习 ISO UTC、`YYYYMMDDTHHmmssZ` 或 UTC 的 `YYYY-MM-DD HH:mm[:ss]`。只支持整分的程序会拒绝非零秒。
+**时间参数**　对 JSON 记录，可声明 `"timeWindow":{"from":"2030-05-01T00:00:00Z","until":"2030-06-01T00:00:00Z","rejectOverlap":true}`。声明一个 `utc` 字段，按整秒给出 UTC 开始时间。可加一个 `minutes` 字段，用十进制字符串表示 1 至 1440 分钟。示范可用时长或算出的结束时间。参数和回读分别学习 ISO UTC、`YYYYMMDDTHHmmssZ` 或 UTC 的 `YYYY-MM-DD HH:mm[:ss]`。JSON 回读还可用 Unix 秒或毫秒的整数值，须精确到整秒。单位由多组示范唯一确定，保留样本独立验证。数字字符串不作时间戳处理。只支持整分的程序会拒绝非零秒。
 
 你要核对只读查询覆盖整个时间窗，包括跨边界的日程。开始时间含下界、不含上界，结束不得晚于上界。可选的 `rejectOverlap` 要求时长和空的训练集合，在所有获准列表内检查重叠，允许首尾相接。审批后执行前再读一次。查询漏项和最后一次检查后来自其他进程的并发写入仍可能导致冲突。
 

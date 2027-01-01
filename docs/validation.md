@@ -48,8 +48,8 @@ node examples/app-kit/sandbox.mjs review .any2mcp/playlist-lab "$REQUEST" --conf
 构建项目后，用断网的 [khal](https://khal.readthedocs.io/en/latest/usage.html) 临时日历测试 2030 年 5 月的 UTC 日程。没有真实账号、参会人或邀请。终端保持运行，退出方式同歌单示例。
 
 ```sh
-docker build --target calendar -t any2mcp-calendar:0.71 - < examples/app-kit/Dockerfile
-CALENDAR=$(docker image inspect --format '{{.Id}}' any2mcp-calendar:0.71)
+docker build --target calendar -t any2mcp-calendar:0.72 - < examples/app-kit/Dockerfile
+CALENDAR=$(docker image inspect --format '{{.Id}}' any2mcp-calendar:0.72)
 node examples/app-kit/sandbox.mjs "$CALENDAR" .any2mcp/calendar-lab --calendar
 ```
 
@@ -64,6 +64,20 @@ node examples/app-kit/sandbox.mjs review .any2mcp/calendar-lab "$REQUEST" --conf
 
 **独立接入试验**　在另一份空白日历中，一名独立 Codex Agent 获得开发用 MCP、程序帮助、测试配置路径、时区、日期格式和查询覆盖要求。未提供草案或操作示例。它自行设计三组示范和查询，首份草案通过录制。人工审核后，Agent 发布 `add_event` 和 `find_event`，分别申请 2032 年 2 月 28 日 23:40 开始的 55 分钟日程和 29 日 22:40 开始的 70 分钟日程。批准并执行后，两次重放分别返回原 ID。独立解析文件得到 5 条日程，3 份示范原件的摘要都未变化。这是一次有环境提示的接入，工具核心已支持该时间格式。下方自动化测试复验同类能力，不能替代新 Agent 的接入测试。
 
+## 陌生软件接入实测
+
+先固定 0.71.0（`5448b8e`）和三个未测目标。每项要求生成业务 MCP、用两组新输入操作软件、独立回读并重连验证。原版通过 **0/3**。两款编辑器的目标是在空白正文写入两行交接稿。两项在 Agent 获得控件前停止，另一项在写入后核验失败。这个比例衡量端到端接入，不能用来给模型打分。
+
+| 隔离应用 | 原版结果 | 后续验证 |
+| --- | --- | --- |
+| Todoman 4.5.0-2 | 帮助文本含退格，先移除该字符。独立 Codex Agent 只看开发用 MCP、程序帮助、测试列表和时间配置，自行设计三组示范。第一条实际落盘，数字截止时间触发 `APP_KIT_READBACK`，没有生成服务。 | 0.72 在空白环境中复用同一草案，通过全部示范。Agent 发布新增与查询工具，审批后分两次写入。 |
+| FocusWriter 1.8.11-1 | 三次均因 `DESKTOP_CHANGED` 停止。 | 另做四次冷启动，共 48 帧。状态栏时钟变化，完整窗口指纹随之改变。保留现有校验。 |
+| AbiWord 3.0.6~dfsg-1 | 识别到程序，开发用 MCP 的控件列表为空。 | 未验证正文编辑。 |
+
+Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.io/en/stable/configure.html)指定日期和时间格式，进程使用 UTC。从示范学习按分钟写入、按 Unix 秒读取。独立解析五份 `.ics`，核对“回访供应商”截止 2032-03-11 10:25 UTC，“校对目录”截止 2032-03-29 23:40 UTC。三份示范文件摘要未变。两次重放返回原 ID，越界时间、非零秒和同一请求号改值均被拒绝。从 Agent 首次列工具到提交草案约 16 秒，至最终查询约 13 分钟，含修复与审批等待。期间没有提示参数修正。下节通过 `ANY2MCP_TODOMAN_IMAGE` 重放此案例，需重建包含两款程序的日历镜像。
+
+**已支持的软件对照**　另一个独立 Codex Agent 在 0.71 的 Mousepad 上只看任务和开发用 MCP，约 17 秒提交首份双字段草案，通过审批和试写。两次调用分别生成“事项 木星项目”和“事项 Review 22”，第二行的负责人分别为楚禾和 Sam。回读与导出逐字相同。另在同一窗口验证连续调用和错误参数拒绝。此对照与修复后的复测均不计入原版结果。
+
 ## 从命令行示范学习业务操作
 
 构建项目后，可运行[真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
@@ -71,7 +85,8 @@ node examples/app-kit/sandbox.mjs review .any2mcp/calendar-lab "$REQUEST" --conf
 ```sh
 docker build -t any2mcp-collection:0.68 - < examples/app-kit/Dockerfile
 ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.68) \
-  ANY2MCP_PLAYLIST_IMAGE="$PLAYLISTS" ANY2MCP_CALENDAR_IMAGE="$CALENDAR" node --test test/app-kit*.test.mjs
+  ANY2MCP_PLAYLIST_IMAGE="$PLAYLISTS" ANY2MCP_CALENDAR_IMAGE="$CALENDAR" ANY2MCP_TODOMAN_IMAGE="$CALENDAR" \
+  node --test test/app-kit*.test.mjs
 ```
 
 测试客户端向开发用 MCP 提交[Calibre 书目](../examples/app-kit/library.mjs)、[MPD 队列](../examples/app-kit/media.mjs)和 [Taskwarrior 项目任务](../examples/app-kit/tasks.mjs)的示范。每项用两组学习、一组验证，再经业务 MCP 写入两组新值。独立读取应用数据，重连后重复请求，最终各有五条。MPD 和 Calibre 各生成一个独立的只读服务，验证查询成功且不能写入。Calibre 另做三次示范改名和两次新书改名，每次比较全库的 ID、书名和作者。只用合成数据和静音样本。
@@ -143,7 +158,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_EDIT_IMAGE="$EDIT" ANY2MCP_ATSPI_PANELS_IMAGE
 | [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
 | [升级复验](../test/live-linux-review.test.mjs) | 按[升级示例](desktop/desktop-live.md#复验新版编辑器)准备 `NEW`。设置 `ANY2MCP_ATSPI_UPGRADE_IMAGE="$NEW"`，运行全套 Linux 测试。核对 Mousepad 菜单改名，以及 Pluma 只保留获批的小写转换，在移除原目录后换值调用。 |
 
-要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[节拍器与 Mousepad](../test/live-linux-auto.test.mjs)从两次跨窗口传值[合成工具](desktop/desktop-live.md#把两次传值合成一个工具)，第二次保持初始拍号。再用新拍号和速度连续调用，核对两侧回读、TXT 和重连清空。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
+新接入验收使用独立的 Codex Agent，记录上下文、提示、失败与重试。已有草案的自动回放只验证执行链路。可选的本地模型实验单独记录。要复跑本地模型实验，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[节拍器与 Mousepad](../test/live-linux-auto.test.mjs)从两次跨窗口传值[合成工具](desktop/desktop-live.md#把两次传值合成一个工具)，第二次保持初始拍号。再用新拍号和速度连续调用，核对两侧回读、TXT 和重连清空。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 
 **同一任务的两种接口**　两名独立 Codex Agent 分别通过 SDK 连接隔离的 KCalc。每题使用新窗口，只给任务和工具清单，不提供按键顺序或答案。三题是 `28 + 47`、从工单 716 的描述里忽略旧算式 `39 + 8` 并从 106 减去 39、用 252 除以 12。逐键工具分别调用 6、7、7 次，高层工具分别调用 1 次。测试端另行读取六个窗口，结果均为 75、67、21，未见多余写入。这里统计的是客户端修改操作次数，不含读取、工具生成或服务内部按键。
 
@@ -153,6 +168,16 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_EDIT_IMAGE="$EDIT" ANY2MCP_ATSPI_PANELS_IMAGE
 ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" \
   node --test --test-name-pattern='KCalc replays|operation group for kcalc' test/live-linux-operations.test.mjs
 ```
+
+**直接调用生成的工具**　0.72 用[字段试写](desktop/desktop-live.md#从字段变化发现工具)生成 Gcolor3 的 RGB、HSV 两个工具和读取工具。在新上下文中让 Codex Agent 只看任务与工具说明，自行调用，客户端不校正参数。每次连接新窗口，核对首次工具选择、参数、写入调用次数、`desktop_read` 和导出文本。
+
+| 按顺序给出的任务 | 首次选择 | 窗口与导出 |
+| --- | --- | --- |
+| 红色 29、绿色 170、蓝色 99 | RGB | `#1daa63` |
+| 色相 300 度、饱和度 60%、明度 100% | HSV | `#ff66ff` |
+| 忽略旧样本红 29、绿 170、蓝 99，实际取蓝 174、红 13、绿 82 | RGB | `#0d52ae` |
+
+三题各发起一次写入，参数均正确，没有重试。使用本次会话默认模型，未锁定独立版本号。工具集和历史实验不同，不能直接比较模型成绩。[自动回归](../test/live-linux-goals.test.mjs)可复验红蓝次序和结果，无法复验模型选择。
 
 **历史小模型实验**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
 

@@ -83,7 +83,12 @@ async function renameBooks(config, root, { lookup, edit }, records, renames) {
   return { lookup: lookup.name, edit: edit.name, renamed: expected.slice(edit.examples.length) }
 }
 
-async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, aliases, locked) {
+async function exercise(
+  { recipe, inputs, list, renames, baseline = [], pinFile, write },
+  name,
+  aliases,
+  locked,
+) {
   const folder = await mkdtemp('/tmp/app-kit-')
   const root = join(folder, 'workspace')
   const records = () => list(join(root, 'state'))
@@ -102,9 +107,9 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
       return call('a2m_draft', draft)
     })
     const command = ['record', file, '--out', root]
-    if (recipe.app === 'khal') command.push('--pin-file', recipe.read[1])
+    if (pinFile) command.push('--pin-file', pinFile)
     const preview = await cli(...command)
-    if (recipe.app === 'khal') assert.equal(preview.binary.config.path, recipe.read[1])
+    if (pinFile) assert.equal(preview.binary.config.path, pinFile)
     assert.deepEqual(preview.recipe, recipe)
     assert.equal(preview.executed, false)
     assert.equal(preview.writes, recipe.edit ? 6 : 3)
@@ -161,6 +166,8 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
     const requests = inputs
       .slice(3)
       .map((r, i) => ({ ...project(r), requestId: 'appkit-request-00' + i }))
+    const fields = recipe.action.fields
+    const utcField = Object.keys(fields).find((key) => fields[key] === 'utc')
     // Have a valid, approved request waiting while another booking takes
     // its slot. The server must notice this before dispatching the write.
     const delayed = recipe.timeWindow?.rejectOverlap && {
@@ -193,7 +200,7 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
         if (recipe.timeWindow) {
           assert.deepEqual(grant.timeWindow, recipe.timeWindow)
           const sample = inputs[i + 3]
-          const start = sample.startAt ?? sample.dueAt
+          const start = sample[utcField]
           assert.equal(grant.range.startAt, start)
           if (sample.minutes) {
             const end =
@@ -203,7 +210,8 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
             assert.equal(grant.range.endAt, end)
             const stamp = (s) => s.slice(0, 16).replace('T', ' ')
             assert.deepEqual(grant.write.slice(-4), [stamp(start), stamp(end), 'UTC', sample.topic])
-          } else assert.ok(grant.write.includes('due:' + start.replace(/[-:]/g, '')))
+          } else if (write) assert.deepEqual(grant.write, write(sample))
+          else assert.ok(grant.write.includes('due:' + start.replace(/[-:]/g, '')))
         }
         await cli('review', root, p.request, '--confirm-write')
         assert.equal((await call(name, request)).status, 'verified')
@@ -212,6 +220,14 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
       }
     })
     await connect(config, 'app', async (call) => {
+      if (recipe.timeWindow) {
+        const outside = {
+          ...requests[0],
+          requestId: 'appkit-outside-000',
+          [aliases[utcField]]: recipe.timeWindow.until,
+        }
+        await assert.rejects(call(name, outside), /APP_KIT_TIME_WINDOW/)
+      }
       assert.equal((await call(name, requests[0])).status, 'prior_confirmation')
       const again = { ...requests[1], requestId: 'appkit-repeat-000' }
       const duplicate = await call(name, again)
@@ -316,9 +332,9 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
         await assert.rejects(call(name, requests[0]), /APP_KIT_TOOL/)
         if (recipe.edit) await assert.rejects(call(recipe.edit.name, {}), /APP_KIT_TOOL/)
       })
-    if (recipe.app === 'khal') {
+    if (pinFile) {
       await connect(reader, 'app', async (call) => {
-        await appendFile(recipe.read[1], '\n# change after connecting\n')
+        await appendFile(pinFile, '\n# change after connecting\n')
         await assert.rejects(call(recipe.lookup.name), /APP_KIT_CHANGED/)
       })
       await checkRows()
@@ -346,14 +362,14 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
 // Keep one isolated, seeded application available to an external client.
 // Only the checked-in synthetic lesson runs here. Every new write still needs
 // an independent local review, including writes through the fixed tool.
-async function studio({ recipe, list, baseline }) {
-  const calendar = recipe.app === 'khal'
+async function studio({ recipe, list, baseline, pinFile }) {
+  const calendar = Boolean(recipe.timeWindow)
   const root = '/tmp/studio'
   const source = '/tmp/recipe.json'
   const { writeFile } = await import('node:fs/promises')
   await writeFile(source, JSON.stringify(recipe), { flag: 'wx', mode: 0o600 })
   const record = ['record', source, '--out', root]
-  if (calendar) record.push('--pin-file', recipe.read[1])
+  if (pinFile) record.push('--pin-file', pinFile)
   const preview = await cli(...record)
   assert.equal(preview.writes, 3)
   assert.equal(preview.recipe.executable, calendar ? '/usr/bin/khal' : '/usr/bin/mpc')
@@ -412,6 +428,11 @@ if (process.argv[2] === 'calendar-studio') {
 } else if (process.argv[2] === 'calendar') {
   await withCalendar((opts) =>
     exercise(opts, 'schedule_event', { topic: 'title', startAt: 'start', minutes: 'length' }),
+  )
+} else if (process.argv[2] === 'todoman') {
+  await withCalendar(
+    (opts) => exercise(opts, 'create_desk_task', { title: 'task', due: 'deadline' }),
+    'todoman',
   )
 } else if (process.argv[2] === 'deadlines') {
   await withDeadlines((opts) => exercise(opts, 'add_deadline', { title: 'task', dueAt: 'due' }))

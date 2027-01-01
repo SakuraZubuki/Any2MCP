@@ -656,6 +656,7 @@ for (const { app, linuxImage, fields, alpha, channel, sample, passive } of [
         for (const [name, params, expected] of [
           [rgbTool, { red: '13', green: '82', blue: '174' }, '#0d52ae'],
           [hsvTool, sample, '#528fcc'],
+          [rgbTool, { red: '29', green: '170', blue: '99' }, '#1daa63'],
           [rgbTool, { red: '128', green: '128', blue: '0' }, '#808000'],
         ]) {
           const result = await call(client, name, params)

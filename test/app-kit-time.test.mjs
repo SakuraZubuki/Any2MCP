@@ -78,6 +78,49 @@ test('time slots are learned independently for command and observation, includin
   assert.equal(lookup(learned, rows, { where: { length: '45' } }).total, 0)
 })
 
+test('integer JSON epochs are typed, inferred per column and checked against the holdout', () => {
+  const rows = samples.map(({ argv, args }) => ({
+    argv,
+    args,
+    added: {
+      summary: args.label,
+      begin: Date.parse(args.at) / 1000,
+      finish: Date.parse(args.at) + Number(args.length) * 60000,
+    },
+  }))
+  const m = fit(rows)
+  assert.deepEqual(m.readAs, {
+    at: { format: 'unix-seconds' },
+    length: { format: 'unix-milliseconds', after: 'at' },
+  })
+  for (const { args, added, argv } of rows) {
+    assert.deepEqual(render(m, args), argv)
+    assert.deepEqual(normalized(m, added), {
+      summary: args.label,
+      begin: args.at,
+      finish: args.length,
+    })
+  }
+  const { added } = rows.at(-1)
+  for (const begin of [String(added.begin), null, false, added.begin + 0.1, 2 ** 53, 253402300800])
+    assert.throws(() => normalized(m, { ...added, begin }), /TIME_READBACK/)
+  for (const finish of [added.finish + 1, added.finish / 1000, added.begin * 1000])
+    assert.throws(() => normalized(m, { ...added, finish }), /TIME_READBACK/)
+  const change = (f) => rows.map((s, i) => ({ ...s, added: f(s.added, i) }))
+  assert.throws(() => fit(change((a) => ({ ...a, begin: String(a.begin) }))), /COLUMN/)
+  assert.throws(() => fit(change((a, i) => (i === 2 ? a : { ...a, copy: a.begin }))), /COLUMN/)
+  assert.throws(
+    () => fit(change((a, i) => (i === 2 ? { ...a, begin: a.begin + 60 } : a))),
+    /HOLDOUT/,
+  )
+  assert.throws(
+    () =>
+      fit(rows.map((s) => ({ ...s, argv: [s.args.label, String(s.added.begin), s.args.length] }))),
+    /ARGV/,
+  )
+  assert.equal(normalized(m, { begin: -60, finish: 0 }).begin, '1969-12-31T23:59:00Z')
+})
+
 test('time inference never uses the holdout to choose a rule and never rounds seconds', () => {
   assert.throws(() => infer(fields, samples, 'id'), /ARGV/)
   const duplicate = structuredClone(samples)

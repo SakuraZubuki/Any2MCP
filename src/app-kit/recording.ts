@@ -239,7 +239,7 @@ export const witnessSchema = z.strictObject({
   after: pinSchema,
   count: z.int().nonnegative().lt(maxRows),
   id: pinSchema,
-  added: z.record(word, word),
+  added: z.record(word, z.union([word, z.int()])),
   partitions: partitions.optional(),
 })
 export type Witness = z.infer<typeof witnessSchema>

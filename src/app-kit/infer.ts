@@ -24,7 +24,7 @@ export function render(mapping: Mapping, args: Sample['args']): string[] {
     if (typeof token === 'string') return token
     check(unused.delete(token.field) && safe(token.field) && prefix.test(token.prefix), 'ARGV')
     const value = encode(token, args)
-    check(value !== undefined, 'TIME_PRECISION')
+    check(typeof value === 'string', 'TIME_PRECISION')
     return token.prefix + value
   })
   check(!unused.size, 'ARGV')
@@ -60,18 +60,18 @@ export function inferArguments(
 
   // A changing position must be explained in full by one field. Consider all
   // fields at every position, even ones already used in an earlier token.
-  const candidates = projections(fields, window)
+  const candidates = projections(fields, window, 'argument')
   const used = new Set<string>()
   const argv = first.argv.map((token, i) => {
     if (train.every((s) => s.argv[i] === token)) return token
     const matches = candidates.flatMap((p) => {
       const value = encode(p, first.args)
-      if (value === undefined || !token.endsWith(value)) return []
+      if (typeof value !== 'string' || !token.endsWith(value)) return []
       const fixed = token.slice(0, -value.length)
       return prefix.test(fixed) &&
         train.every((s) => {
           const v = encode(p, s.args)
-          return v !== undefined && s.argv[i] === fixed + v
+          return typeof v === 'string' && s.argv[i] === fixed + v
         })
         ? [{ ...p, prefix: fixed }]
         : []
@@ -91,7 +91,7 @@ export function inferArguments(
       argv.every((t, i) => {
         if (typeof t === 'string') return t === last.argv[i]
         const value = encode(t, last.args)
-        return value !== undefined && t.prefix + value === last.argv[i]
+        return typeof value === 'string' && t.prefix + value === last.argv[i]
       }),
     'HOLDOUT',
   )
@@ -112,7 +112,7 @@ export function infer(
   // Infer readback independently. An argv transformation is not evidence of a column format.
   const keys = Object.keys(first.added).filter((key) => key !== idField)
   const columns: Mapping['columns'] = {}
-  const candidates = projections(fields, window)
+  const candidates = projections(fields, window, 'readback')
   const readAs: NonNullable<Mapping['readAs']> = {}
   for (const name of names) {
     const matches = candidates

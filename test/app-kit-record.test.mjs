@@ -96,7 +96,7 @@ test(
     }
     const guide = join(root, 'usage.txt')
     const usage = 'list prints a JSON array. add OWNER --title=TITLE creates a record.'
-    await writeFile(guide, usage)
+    await writeFile(guide, usage + '\n\b\u202e')
     const design = await kit(
       'inspect',
       executable,
@@ -110,7 +110,7 @@ test(
     try {
       await planner.connect(new StdioClientTransport((await load(design.author)).mcpServers.author))
       const current = await call(planner, 'a2m_catalog', {})
-      assert.equal(current.guide, usage)
+      assert.equal(current.guide, usage + '\n\\u{8}\\u{202e}')
       assert.equal(current.executed, false)
       await assert.rejects(call(planner, 'a2m_draft', recipe), /APP_KIT_INPUT/)
       await assert.rejects(call(planner, 'a2m_publish', {}), /APP_KIT_TOOL/)

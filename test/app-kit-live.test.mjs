@@ -20,6 +20,11 @@ for (const [title, target, mode] of [
     process.env.ANY2MCP_CALENDAR_IMAGE,
     'calendar',
   ],
+  [
+    'verify Todoman Unix deadlines against independent VTODO files',
+    process.env.ANY2MCP_TODOMAN_IMAGE,
+    'todoman',
+  ],
   ['verify exact Taskwarrior projects and a single-project service', image, 'projects'],
   [
     'verify separate stored MPD playlists and a fixed Liked service',

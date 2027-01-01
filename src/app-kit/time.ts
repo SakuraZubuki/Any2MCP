@@ -19,7 +19,7 @@ export const timeWindow = z
   )
 type Values = Record<string, string>
 type Window = z.infer<typeof timeWindow>
-type Format = 'iso' | 'compact' | 'utc-minute' | 'utc-second'
+type Format = 'iso' | 'compact' | 'utc-minute' | 'utc-second' | 'unix-seconds' | 'unix-milliseconds'
 export type Rule = { format: Format; after?: string }
 export type Projection = { field: string; transform?: Rule }
 
@@ -37,6 +37,10 @@ function format(ms: number, style: Format) {
   const value = iso(ms)
   if (value === undefined) return
   switch (style) {
+    case 'unix-seconds':
+      return ms / 1000
+    case 'unix-milliseconds':
+      return ms
     case 'iso':
       return value
     case 'compact':
@@ -48,6 +52,12 @@ function format(ms: number, style: Format) {
   }
 }
 function parse(raw: unknown, style: Format) {
+  if (style === 'unix-seconds' || style === 'unix-milliseconds') {
+    check(typeof raw === 'number' && Number.isSafeInteger(raw), 'TIME_READBACK')
+    const ms = style === 'unix-seconds' ? raw * 1000 : raw
+    check(Number.isSafeInteger(ms) && ms % 1000 === 0 && format(ms, style) === raw, 'TIME_READBACK')
+    return ms
+  }
   check(typeof raw === 'string', 'TIME_READBACK')
   let text = raw
   if (style === 'compact')
@@ -59,15 +69,21 @@ function parse(raw: unknown, style: Format) {
   return ms
 }
 
-// The bounded hypotheses are the same for command tokens and observations.
+// Numeric epochs are JSON observations only. Never guess a unit from the number of digits.
 // A duration can appear as the end of an interval, never as a second start.
-export function projections(fields: Fields, window?: Window) {
+export function projections(
+  fields: Fields,
+  window: Window | undefined,
+  channel: 'argument' | 'readback',
+) {
   const result: Projection[] = Object.keys(fields)
     .sort()
     .map((field) => ({ field }))
   if (!window) return result
   const { start, duration } = timeFields(fields, window)
-  for (const format of ['iso', 'compact', 'utc-minute', 'utc-second'] as const) {
+  const formats: Format[] = ['iso', 'compact', 'utc-minute', 'utc-second']
+  if (channel === 'readback') formats.push('unix-seconds', 'unix-milliseconds')
+  for (const format of formats) {
     if (format !== 'iso') result.push({ field: start, transform: { format } })
     if (duration) result.push({ field: duration, transform: { format, after: start } })
   }
@@ -80,11 +96,14 @@ export function encode({ field, transform }: Projection, args: Values) {
   return format(after ? ms + Number(args[field]) * 60000 : ms, style)
 }
 export function witnesses(fields: Fields, window: Window | undefined, args: Values) {
-  return new Set(
-    projections(fields, window)
-      .map((p) => encode(p, args))
-      .filter((v) => v !== undefined),
-  )
+  const values = new Map<string | number, Set<string>>()
+  for (const p of projections(fields, window, 'readback')) {
+    const value = encode(p, args)
+    if (value === undefined) continue
+    const names = values.get(value) ?? new Set<string>()
+    values.set(value, names.add(p.field))
+  }
+  return values
 }
 
 // Normalize only columns supported by the observed mapping. The input to
@@ -152,7 +171,8 @@ export function timeOf(r: Recipe, values: Values, mapping?: Mapping) {
   check(covered(r.timeWindow, range), 'TIME_WINDOW')
   if (mapping) {
     for (const token of mapping.argv)
-      if (typeof token !== 'string') check(encode(token, values) !== undefined, 'TIME_PRECISION')
+      if (typeof token !== 'string')
+        check(typeof encode(token, values) === 'string', 'TIME_PRECISION')
     for (const [field, transform] of Object.entries(mapping.readAs ?? {}))
       check(encode({ field, transform }, values) !== undefined, 'TIME_PRECISION')
   }

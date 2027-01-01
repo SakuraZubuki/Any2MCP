@@ -69,7 +69,13 @@ export async function inspectProgram(path: string, out: string, guide?: string) 
     binary: await executable(target),
     ...(guide
       ? {
-          guide: new TextDecoder('utf-8', { fatal: true }).decode(await regular(guide, 16384)),
+          // Render control characters in reviewed help as text. Do not interpret terminal output.
+          guide: new TextDecoder('utf-8', { fatal: true })
+            .decode(await regular(guide, 16384))
+            .replace(
+              /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\p{Cf}]/gu,
+              (c) => '\\u{' + c.codePointAt(0)!.toString(16) + '}',
+            ),
         }
       : {}),
   })

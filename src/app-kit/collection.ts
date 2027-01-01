@@ -7,15 +7,7 @@ import { hash, regular } from '../live/local.js'
 import { parseJson } from '../strict-json.js'
 import { check, digest, observation } from './contract.js'
 import { readScope, verifyPartitions, type Scope } from './scope.js'
-import {
-  normalized,
-  timeOf,
-  observedTime,
-  overlaps,
-  witnesses,
-  projections,
-  encode,
-} from './time.js'
+import { normalized, timeOf, observedTime, overlaps, witnesses } from './time.js'
 import { render } from './infer.js'
 import { canonical, lookup, projectRecord, lookupInput } from './lookup.js'
 import {
@@ -294,21 +286,18 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
     const { proof, id, item } = await append(before, example.argv, example.args)
     ids.push(id)
     const values = witnesses(recipe.action.fields, recipe.timeWindow, example.args)
-    const added: Args = {}
+    const added: Witness['added'] = {}
+    const seen = new Set<string>()
     for (const [key, value] of Object.entries(item)) {
-      if (key !== idColumn(recipe) && typeof value === 'string' && values.has(value))
-        added[key] = value
+      if (key === idColumn(recipe) || (typeof value !== 'string' && typeof value !== 'number'))
+        continue
+      const fields = values.get(value)
+      if (!fields) continue
+      added[key] = value
+      for (const name of fields) seen.add(name)
     }
-    const observed = Object.values(added)
-    const candidates = projections(recipe.action.fields, recipe.timeWindow)
     check(
-      Object.keys(example.args).every((name) =>
-        candidates.some((p) => {
-          if (p.field !== name) return false
-          const value = encode(p, example.args)
-          return value !== undefined && observed.includes(value)
-        }),
-      ),
+      Object.keys(example.args).every((name) => seen.has(name)),
       'READBACK',
     )
     trials.push({
