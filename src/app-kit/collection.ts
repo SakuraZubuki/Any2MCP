@@ -1,0 +1,178 @@
+import { execFile } from 'node:child_process'
+import { realpath, lstat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isDeepStrictEqual as same, promisify } from 'node:util'
+import { z } from 'zod'
+import { hash, regular } from '../live/local.js'
+import { parseJson } from '../strict-json.js'
+import { check, digest, observation } from './contract.js'
+import { render } from './infer.js'
+import {
+  argumentSchema,
+  derive,
+  idColumn,
+  maxRows,
+  type Binary,
+  type Learned,
+  type Recipe,
+  type Witness,
+} from './recording.js'
+
+const run = promisify(execFile)
+type Item = Record<string, unknown>
+type Snapshot = Map<string, Item>
+type Args = Record<string, string>
+
+export async function executable(r: Pick<Recipe, 'executable'>): Promise<Binary> {
+  const path = await realpath(r.executable)
+  const info = await lstat(path)
+  check(info.isFile() && !!(info.mode & 0o111) && !(info.mode & 0o022), 'PROGRAM')
+  return { path, sha256: hash(await regular(path, 64 * 1024 * 1024)) }
+}
+
+function parseRows(r: Recipe, bytes: Buffer) {
+  if (r.format === 'json')
+    return z.array(z.record(z.string(), z.unknown())).max(maxRows).parse(parseJson(bytes))
+  if (!bytes.length) return []
+  const raw = new TextDecoder('utf8', { fatal: true }).decode(bytes)
+  const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/)
+  check(lines.length <= maxRows, 'LIMIT')
+  return lines.map((value) => {
+    check(
+      value.length > 0 &&
+        value.length <= 1024 &&
+        value.trim() === value &&
+        !/[\p{Cc}\p{Cf}]/u.test(value),
+      'LINE',
+    )
+    return { recordId: hash(value), value }
+  })
+}
+export function collection(r: Recipe, bytes: Buffer): Snapshot {
+  const rows: Item[] = parseRows(r, bytes)
+  const snapshot: Snapshot = new Map()
+  for (const row of rows) {
+    const raw = row[idColumn(r)]
+    const id = typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? String(raw) : raw
+    check(
+      typeof id === 'string' && observation.shape.id.safeParse(id).success && !snapshot.has(id),
+      'IDENTITY',
+    )
+    snapshot.set(id, row)
+  }
+  return snapshot
+}
+function fingerprint(rows: Snapshot, r: Recipe) {
+  if (r.format === 'lines') return digest([...rows])
+  return digest([...rows].sort(([x], [y]) => (x === y ? 0 : x < y ? -1 : 1)))
+}
+
+export function addition(before: Snapshot, after: Snapshot, ordered = false) {
+  if (ordered)
+    check(
+      same(
+        [...before.keys()],
+        [...after.keys()].filter((id) => before.has(id)),
+      ),
+      'DELTA',
+    )
+  check(after.size === before.size + 1, 'DELTA')
+  for (const [id, item] of before) check(same(after.get(id), item), 'DELTA')
+  const [id, item] = [...after].find(([id]) => !before.has(id))!
+  return { id, item }
+}
+
+function commands(root: string, r: Recipe, binary: Binary) {
+  const home = join(root, 'state')
+  async function command(args: string[]) {
+    check((await realpath(home)) === home && same(await executable(r), binary), 'CHANGED')
+    // All literals come from the owner's reviewed invocation. There is no
+    // shell, inherited account environment or model-selected program.
+    const job = run(r.executable, args, {
+      shell: false,
+      encoding: 'buffer',
+      cwd: home,
+      timeout: 15000,
+      maxBuffer: 512 * 1024,
+      env: { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8' },
+    })
+    job.child.stdin?.end()
+    try {
+      return (await job).stdout
+    } catch {
+      throw Error('APP_KIT_COMMAND')
+    }
+  }
+  async function read() {
+    const rows = collection(r, await command(r.read))
+    const again = collection(r, await command(r.read))
+    check(
+      same(rows, again) && (r.format !== 'lines' || same([...rows.keys()], [...again.keys()])),
+      'UNSTABLE',
+    )
+    return rows
+  }
+  async function append(before: Snapshot, args: string[]) {
+    check(before.size < maxRows, 'LIMIT')
+    await command(args)
+    const after = await read()
+    return { ...addition(before, after, r.format === 'lines'), after }
+  }
+  return { read, append }
+}
+
+// A write acknowledgement alone is never evidence. Re-read the collection
+// with the fixed query, before and after every demonstration.
+export async function capture(root: string, recipe: Recipe, binary: Binary) {
+  const { read, append } = commands(root, recipe, binary)
+  const trials: Witness[] = []
+  for (const example of recipe.examples) {
+    const before = await read()
+    const previous = trials.at(-1)
+    check(!previous || previous.after === fingerprint(before, recipe), 'UNSTABLE')
+    const { after, id, item } = await append(before, example.argv)
+    const values = Object.values(example.args)
+    const added: Args = {}
+    for (const [key, value] of Object.entries(item)) {
+      if (key !== idColumn(recipe) && typeof value === 'string' && values.includes(value))
+        added[key] = value
+    }
+    check(
+      values.every((v) => Object.values(added).includes(v)),
+      'READBACK',
+    )
+    trials.push({
+      before: fingerprint(before, recipe),
+      after: fingerprint(after, recipe),
+      count: before.size,
+      id: digest(id),
+      added,
+    })
+  }
+  return derive({ version: 1, recipe, binary, trials })
+}
+
+export async function applyRecording(root: string, learned: Learned, args: Args) {
+  const {
+    mapping,
+    record: { recipe, binary },
+  } = learned
+  const { read, append } = commands(root, recipe, binary)
+  const values = argumentSchema(recipe).parse(args)
+  const matches = (row: Item) =>
+    Object.entries(mapping.columns).every(([key, column]) => row[column] === values[key])
+  const before = await read()
+  const prior: string[] = []
+  for (const [id, row] of before) {
+    check(
+      Object.values(mapping.columns).every((column) => typeof row[column] === 'string'),
+      'COLUMN',
+    )
+    if (matches(row)) prior.push(id)
+  }
+  check(prior.length <= 1, 'AMBIGUOUS_RECORD')
+  if (prior[0]) return { status: 'already_present', id: prior[0] }
+  const { id, item } = await append(before, render(mapping, args))
+  check(matches(item), 'READBACK')
+  return { status: 'verified', id }
+}

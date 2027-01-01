@@ -230,7 +230,11 @@ export function verifyStateSources(
   )
   const guard = verifyDocumentSource(second, document)
   if (state.prior) {
-    if (guard?.header) check(state.prior.engine === '0.65.0' && !isDraft(guard), 'COMPOSE_SOURCE')
+    if (guard?.header)
+      check(
+        state.prior.engine === '0.66.0' || (state.prior.engine === '0.65.0' && !isDraft(guard)),
+        'COMPOSE_SOURCE',
+      )
     const { engine, pin, withPin } = state.prior
     check(
       earlierPin(first, engine) === pin && earlierPin(second, engine) === withPin,

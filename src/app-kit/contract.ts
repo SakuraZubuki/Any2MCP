@@ -18,10 +18,10 @@ const fields = {
   minutes: z.string().regex(/^(?:[1-9][0-9]{0,2}|1[0-3][0-9]{2}|14[0-3][0-9]|1440)$/),
 }
 const kind = z.enum(['id', 'text', 'utc', 'minutes'])
-const row = z
+export const row = z
   .record(key, text)
   .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 12)
-const actionSchema = z.strictObject({
+export const actionSchema = z.strictObject({
   id: identifier,
   description: text,
   fields: z.record(key, kind),
@@ -58,7 +58,7 @@ export const digest = (record: unknown) => hash(JSON.stringify(record))
 export function check(condition: unknown, code: string): asserts condition {
   if (!condition) throw Error('APP_KIT_' + code)
 }
-function shape(types: z.infer<typeof actionSchema>['fields']) {
+export function shape(types: z.infer<typeof actionSchema>['fields']) {
   return Object.fromEntries(Object.entries(types).map(([k, t]) => [k, fields[t]]))
 }
 const keys = (r: object) => Object.keys(r).sort()

@@ -5,8 +5,12 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { regular, hash, jsonFile as load } from '../live/local.js'
 import { inspectRegistration } from '../live/sdef.js'
+import { parseJson } from '../strict-json.js'
 import { VERSION } from '../version.js'
 import { catalogSchema, check, digest, learn, lessonSchema, pinSchema } from './contract.js'
+import { capture, executable } from './collection.js'
+import { binarySchema, derive, draftSchema, recipeSchema, validateRecipe } from './recording.js'
+import { inferArguments } from './infer.js'
 import { blankAdapter, demoKit } from './examples.js'
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url))
@@ -27,6 +31,98 @@ export async function existing(path: string) {
     throw e
   }
 }
+async function createRoot(out: string) {
+  await mkdir(dirname(resolve(out)), { recursive: true, mode: 0o700 })
+  await mkdir(resolve(out), { mode: 0o700 })
+  return realpath(resolve(out))
+}
+
+async function workspace(
+  root: string,
+  target: unknown,
+  kit: { catalog: unknown; lesson: unknown },
+) {
+  await save(join(root, 'target.json'), target)
+  await save(join(root, 'catalog.json'), kit.catalog)
+  await save(join(root, 'lesson.json'), kit.lesson)
+  const author = join(root, 'author.json')
+  await save(author, config('author', 'author', root))
+  return author
+}
+
+// First give an agent the owner's choice of program and a bounded, reviewed
+// help excerpt. Neither inspecting a program nor drafting a recipe launches it.
+const program = z.strictObject({
+  executable: recipeSchema.shape.executable,
+  binary: binarySchema,
+  guide: z
+    .string()
+    .max(16384)
+    .regex(/^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f\p{Cf}]*$/u)
+    .optional(),
+})
+export async function inspectProgram(path: string, out: string, guide?: string) {
+  const target = { executable: resolve(path) }
+  const selected = program.parse({
+    ...target,
+    binary: await executable(target),
+    ...(guide
+      ? {
+          guide: new TextDecoder('utf-8', { fatal: true }).decode(await regular(guide, 16384)),
+        }
+      : {}),
+  })
+  const root = await createRoot(out)
+  const pin = digest([VERSION, root, selected])
+  await save(join(root, 'program.json'), selected)
+  const author = join(root, 'author.json')
+  await save(author, config('author', 'author', root, '--program', pin))
+  return { root, pin, author, binary: selected.binary, executed: false }
+}
+export async function openProgram(directory: string, pin: string) {
+  const root = await realpath(resolve(directory))
+  const selected = program.parse(await load(join(root, 'program.json')))
+  check(
+    digest([VERSION, root, selected]) === pin && same(await executable(selected), selected.binary),
+    'CHANGED',
+  )
+  return { root, selected }
+}
+export async function draft(directory: string, pin: string, raw: unknown) {
+  const { root, selected } = await openProgram(directory, pin)
+  const recipe = validateRecipe({ ...draftSchema.parse(raw), executable: selected.executable })
+  const file = join(root, 'recipe-' + digest(recipe) + '.json')
+  if (await existing(file)) check(same(await load(file), recipe), 'CHANGED')
+  else await save(file, recipe)
+  return {
+    file,
+    executed: false,
+    argv: inferArguments(recipe.action.fields, recipe.examples),
+    writes: recipe.examples.length,
+  }
+}
+
+// Only the owner's local CLI can approve a program or run the reviewed trials.
+export async function record(
+  source: string,
+  out: string,
+  options: { approve?: string; confirmTrials?: boolean },
+) {
+  const recipe = validateRecipe(await load(source))
+  const binary = await executable(recipe)
+  const review = { engine: VERSION, out: resolve(out), binary, recipe }
+  const approval = digest(review)
+  if (options.approve === undefined && !options.confirmTrials)
+    return { approval, ...review, writes: recipe.examples.length, executed: false }
+  check(options.approve === approval && options.confirmTrials, 'APPROVAL')
+  const root = await createRoot(out)
+  await mkdir(join(root, 'state'), { mode: 0o700 })
+  const learned = await capture(root, recipe, binary)
+  await save(join(root, 'recording.json'), learned.record)
+  const author = await workspace(root, null, learned)
+  return { root, author, approval, executed: true, evidence: learned.evidence }
+}
+
 export async function init(out: string, options: { app?: string; demo?: boolean }) {
   check(!(options.app && options.demo), 'SOURCE')
   const file = options.app ? await realpath(resolve(options.app)) : undefined
@@ -38,15 +134,9 @@ export async function init(out: string, options: { app?: string; demo?: boolean 
         lesson: { tools: [] },
         adapter: blankAdapter,
       }
-  await mkdir(dirname(resolve(out)), { recursive: true, mode: 0o700 })
-  await mkdir(resolve(out), { mode: 0o700 })
-  const root = await realpath(resolve(out))
-  await save(join(root, 'target.json'), target)
-  await save(join(root, 'catalog.json'), kit.catalog)
-  await save(join(root, 'lesson.json'), kit.lesson)
+  const root = await createRoot(out)
   await writeFile(join(root, 'adapter.mjs'), kit.adapter, { flag: 'wx', mode: 0o600 })
-  const author = join(root, 'author.json')
-  await save(author, config('author', 'author', root))
+  const author = await workspace(root, target, kit)
   return { root, author, target, actions: kit.catalog.actions.length, verified: [] }
 }
 export async function snapshot(directory: string) {
@@ -57,10 +147,29 @@ export async function snapshot(directory: string) {
     check(same(target, { file, ...(await inspectRegistration(file)) }), 'APP_CHANGED')
   }
   const catalog = catalogSchema.parse(await load(join(root, 'catalog.json')))
-  const module = await regular(join(root, 'adapter.mjs'), 128 * 1024)
+  const recording = join(root, 'recording.json')
+  const code = join(root, 'adapter.mjs')
+  const captured = await existing(recording)
+  check(captured !== (await existing(code)), 'ADAPTER')
+  const module = await regular(captured ? recording : code, captured ? 512 * 1024 : 128 * 1024)
+  const learned = captured ? derive(parseJson(module)) : undefined
+  if (learned)
+    check(
+      target === null &&
+        same(catalog, learned.catalog) &&
+        same(await executable(learned.record.recipe), learned.record.binary),
+      'CHANGED',
+    )
   const adapter = hash(module)
-  const source = digest([VERSION, root, target, catalog, adapter])
-  return { root, catalog, target, source, adapter, module }
+  const source = digest([
+    VERSION,
+    root,
+    target,
+    catalog,
+    adapter,
+    captured ? 'collection' : 'module',
+  ])
+  return { root, catalog, target, source, adapter, module, learned }
 }
 export type Snapshot = Awaited<ReturnType<typeof snapshot>>
 export function plan(s: Snapshot, raw: unknown) {
@@ -94,6 +203,7 @@ export async function publish(s: Snapshot, raw: unknown) {
     adapter: s.adapter,
     pin,
     plans,
+    ...(s.learned && { recording: s.learned.evidence }),
     verified: [],
   }
   const report = join(dir, 'report.json')

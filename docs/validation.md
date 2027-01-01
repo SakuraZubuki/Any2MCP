@@ -9,6 +9,17 @@ npm run verify
 
 `verify` 检查格式、文档和编译，在 macOS 和 Linux 上还用 `sh -n` 检查命令示例的语法。它运行契约、REA 证据、应用声明、授权及版本复验测试。无需授权控制桌面。未启用的集成测试会标为跳过。完整本机测试用 `npm test`。安装包另用 `npm run test:package` 验证，包含从安装说明提取示例、安装到空目录和通过 stdio 调用。
 
+## 从命令行示范学习业务操作
+
+构建项目后，可运行[两项真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
+
+```sh
+docker build -t any2mcp-collection:0.67 - < examples/app-kit/Dockerfile
+ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.67) node --test test/app-kit*.test.mjs
+```
+
+测试客户端向开发用 MCP 提交预先编写的[Calibre 书目](../examples/app-kit/library.mjs)与 [MPD 队列](../examples/app-kit/media.mjs)示范。每个应用用两组学习、一组验证，再经业务 MCP 写入两组新值。客户端独立查库或读取队列，重连后重复请求，最终各有五条。只用合成书目和静音样本。此测试不评估模型独立编写示范的成功率。
+
 ## 桌面软件
 
 `node --test test/app-kit*.test.mjs` 通过真实 stdio 客户端验证开发与业务两个服务，另用工单分配检查未知动作、歧义、留出验证和版本变化。音乐和会议演示在本地运行。第三方适配器使用模拟客户端，不代表真实账号已接通。

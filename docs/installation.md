@@ -19,6 +19,29 @@ CLI=./node_modules/.bin/any2mcp
 
 ## 用自己的 Agent 开发业务工具
 
+**让 Agent 从公开命令学习**　当目标软件能列出记录、每次新增一条记录时，可以省去 `adapter.mjs`。在隔离环境选择可信程序，可附加 `--guide usage.txt` 提供已核对的公开命令说明。以下使用 Linux 上的 Calibre。
+
+```sh
+"$CLI" app-kit inspect /usr/bin/calibredb --out .any2mcp/program
+```
+
+把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含固定的列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。列表可以是有唯一 `idField` 的 JSON 数组，或每行一项、没有重复的文本。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
+
+```sh
+"$CLI" app-kit record "$RECIPE" --out .any2mcp/learned-app
+```
+
+逐条核对程序、路径、查询确实只读、写入仅影响测试数据。**确认后会真实写入，示范不会回滚**。工作目录和 HOME 指向新目录中的 `state`，程序仍有当前用户的权限。仅在隔离环境中试用。把预览的 `approval` 赋给 `APPROVAL`。
+
+```sh
+"$CLI" app-kit record "$RECIPE" --out .any2mcp/learned-app --approve "$APPROVAL" --confirm-trials
+"$CLI" app-kit build .any2mcp/learned-app
+```
+
+每次示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
+
+**先用模拟应用练习**
+
 ```sh
 "$CLI" app-kit init --demo --out .any2mcp/app-demo
 ```

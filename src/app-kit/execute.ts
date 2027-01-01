@@ -9,14 +9,29 @@ import {
   observation,
   pinSchema,
   type Adapter,
+  type Plan,
   type Call,
 } from './contract.js'
+import { argumentSchema } from './recording.js'
+import { render } from './infer.js'
+import { applyRecording } from './collection.js'
 import { existing, load, openService, save, snapshot, type Service } from './workspace.js'
 
+export function businessInput(s: Service, plan: Plan) {
+  const schema = inputSchema(plan)
+  if (!s.learned) return schema
+  const declared = argumentSchema(s.learned.record.recipe).shape
+  return z.strictObject({
+    ...Object.fromEntries(
+      Object.entries(plan.bindings).map(([key, alias]) => [alias, declared[key]!]),
+    ),
+    requestId: schema.shape.requestId,
+  })
+}
 function pending(s: Service, name: string, raw: unknown) {
   const plan = s.plans.find((t) => t.name === name)
   check(plan, 'TOOL')
-  const input = inputSchema(plan).parse(raw)
+  const input = businessInput(s, plan).parse(raw)
   const { requestId } = input
   const args = bind(plan.bindings, input)
   return { pin: s.pin, tool: name, input, action: plan.action, args, requestId }
@@ -44,11 +59,17 @@ export async function review(directory: string, request: string, approve: boolea
     root,
     adapter: service.adapter,
     app: service.catalog.app,
+    ...(service.learned && {
+      program: service.learned.record.binary,
+      read: service.learned.record.recipe.read,
+      write: render(service.learned.mapping, current.args),
+    }),
     ...current,
   }
 }
 
 async function invoke(s: Service, call: Call) {
+  if (s.learned) return applyRecording(s.root, s.learned, call.args)
   // The owner reviews trusted code. Import exactly the bytes sealed in this
   // revision, even if someone replaces the file between check and execution.
   // This is not a sandbox. No code is loaded during discovery or preview.
