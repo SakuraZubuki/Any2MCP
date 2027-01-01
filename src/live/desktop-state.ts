@@ -1,5 +1,8 @@
+import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
-import { ensureDesktop as check } from './desktop-host.js'
+import { ensureDesktop as check, type DesktopView } from './desktop-host.js'
+import type { TaskBinding } from './desktop-task.js'
+import type { LiveApp, LiveTool } from './types.js'
 import { desktopLabel, hash, statePlan, taskString } from './local.js'
 
 export type StatePlan = z.infer<typeof statePlan>
@@ -64,6 +67,10 @@ export function stateValue(view: StateView, tool: string) {
   return c.kind === 'range' ? Number(c.value) : c.value
 }
 
+export function renderRange(value: unknown, current: unknown) {
+  return String(value) + (String(current).match(/\.0+$/)?.[0] ?? '')
+}
+
 // A range input is an integer even when the native field shows e.g. 34.0.
 // Only the addressed value and its exact text projection may change.
 export function changeState(view: StateView, tool: string, value: unknown): StateView {
@@ -75,8 +82,7 @@ export function changeState(view: StateView, tool: string, value: unknown): Stat
         ? typeof value === 'string'
         : typeof value === 'boolean'
   check(typed, 'CHAIN_INPUT')
-  const rendered =
-    c.kind === 'range' ? String(value) + (String(c.value).match(/\.0+$/)?.[0] ?? '') : value
+  const rendered = c.kind === 'range' ? renderRange(value, c.value) : value
   const controls = view.controls.map((item) => (item === c ? { ...item, value: rendered } : item))
   const next = stateView.safeParse({
     ...view,
@@ -101,4 +107,99 @@ export function projectState(view: StateView, read?: string, labels = false) {
   }
   check(read ? view.text === '' : view.text !== '', 'CHAIN_HANDOFF')
   return read ? String(field(view, read).value) : view.text
+}
+
+const readers = {
+  choice: 'Read the current selection and any observed numeric setting.',
+  stepper: 'Read the observed numeric setting.',
+  settings: 'Read the verified settings in the current desktop window.',
+}
+type Mode = keyof typeof readers
+type Value = string | number | boolean
+type Control = StateView['controls'][number]
+type Descriptor<T extends Value = Value> = Omit<Control, 'value'> & {
+  description: string
+  schema: z.ZodType<T>
+}
+export type Adjustment<T extends Value = string | number> = Descriptor<T> & {
+  value: (view: DesktopView) => Value
+  set: (before: DesktopView, value: T) => Promise<DesktopView>
+}
+
+// Runtime publication and offline upgrade checks must expose identical contracts.
+export function adjustmentContracts(mode: Mode, settings: Descriptor[]): Omit<LiveTool, 'run'>[] {
+  return [
+    { name: 'desktop_read', description: readers[mode], inputSchema: {}, mutates: false },
+    ...settings.map(({ tool, description, schema }) => ({
+      name: tool,
+      description,
+      inputSchema: { value: schema },
+      mutates: true,
+    })),
+  ]
+}
+
+// All setters share one verified full window. Each setter checks its own transition
+// and independent readback before returning the next observation to this session.
+export function serveAdjustments<T extends Value>(
+  b: TaskBinding,
+  identity: LiveApp['identity'],
+  mode: Mode,
+  settings: Adjustment<T>[],
+): LiveApp {
+  let last = b.start,
+    busy = false,
+    closed = false
+  const changed = mode.toUpperCase() + '_CHANGED'
+  async function close() {
+    if (!closed) {
+      closed = true
+      await b.close()
+    }
+  }
+  async function run(setting?: Adjustment<T>, value?: T) {
+    check(!busy && !closed, 'SESSION')
+    busy = true
+    try {
+      const before = await b.read()
+      check(same(before, last), changed)
+      const current = setting?.value(before)
+      const target =
+        typeof value === 'number' && typeof current === 'string'
+          ? renderRange(value, current)
+          : value
+      const applied = !!setting && value !== undefined && current !== target
+      if (applied) {
+        last = await setting.set(before, value)
+        check(setting.value(last) === target, changed)
+      }
+      const controls = settings.map(({ kind, label, tool, value }) => {
+        const raw = value(last)
+        return { kind, label, tool, value: typeof raw === 'number' ? String(raw) : raw }
+      })
+      return {
+        title: last.title,
+        text: mode === 'settings' ? '' : controls.map((c) => c.value).join('\n'),
+        controls,
+        ...(setting ? { applied, ...(!applied ? { reason: 'Already set.' } : {}) } : {}),
+      }
+    } catch (error) {
+      await close()
+      throw error
+    } finally {
+      busy = false
+    }
+  }
+  return {
+    identity,
+    close,
+    tools: adjustmentContracts(mode, settings).map((tool, index) => ({
+      ...tool,
+      run: async (input) => {
+        const parsed = z.strictObject(tool.inputSchema).safeParse(input)
+        check(parsed.success, 'INPUT')
+        return index ? run(settings[index - 1], parsed.data.value as T) : run()
+      },
+    })),
+  }
 }

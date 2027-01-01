@@ -5,9 +5,8 @@ import { ensureDesktop as check, type DesktopView } from './desktop-host.js'
 import { locate, type Candidate } from './desktop.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
 import { proposeStepper, prepareStepper, type StepperProposal } from './desktop-stepper.js'
-import { serveAdjustments, type Adjustment } from './desktop-adjustment.js'
+import { serveAdjustments, stateStamp as stamp, type Adjustment } from './desktop-state.js'
 import type { TaskBinding } from './desktop-task.js'
-import { hash } from './local.js'
 
 export type ChoiceProposal = {
   approval: string
@@ -17,7 +16,6 @@ export type ChoiceProposal = {
   options: Pick<Candidate, 'name' | 'title'>[]
   stepper?: StepperProposal
 }
-const stamp = (x: unknown) => hash(JSON.stringify(x))
 const suffix = (name: string) =>
   /^[a-zA-Z0-9]+(?:[./-][a-zA-Z0-9]+)? ([a-zA-Z][a-zA-Z0-9]{1,23})$/.exec(name)?.[1]
 // Do not interpret a plausible exclusive row as independent switches,
@@ -232,6 +230,7 @@ export async function learnChoice(
   return serveAdjustments(
     b,
     { choiceProposal: proposal, choiceEvidence: evidence, ...numeric?.identity },
+    'choice',
     numeric ? [setting, numeric.setting] : [setting],
   )
 }

@@ -8,8 +8,13 @@ import { suitableForTrial } from './desktop-task-suggest.js'
 import { choiceRow } from './desktop-choice.js'
 import { keyForLabel } from './desktop-keypad.js'
 import { effectSamples } from './desktop-effect-samples.js'
-import { hash } from './local.js'
-import type { LiveApp, LiveTool } from './types.js'
+import {
+  adjustmentContracts,
+  renderRange,
+  serveAdjustments,
+  stateStamp as stamp,
+} from './desktop-state.js'
+import type { LiveApp } from './types.js'
 
 type Value = number | boolean
 export type Setting = Pick<Candidate, 'name' | 'title'> & { tool: string } & (
@@ -17,8 +22,6 @@ export type Setting = Pick<Candidate, 'name' | 'title'> & { tool: string } & (
     | { kind: 'boolean'; initial: boolean; samples: boolean[] }
   )
 export type SettingsProposal = { approval: string; controls: Setting[] }
-
-const stamp = (v: unknown) => hash(JSON.stringify(v))
 
 // The application must expose the actual state. Never infer it from a
 // caption, a click acknowledgement or an unrelated change in the window.
@@ -102,18 +105,28 @@ export function settingsProposal(
   return { approval: stamp([engine, 'settings', window, controls]), controls }
 }
 
-function schema(s: Setting) {
-  return s.kind === 'integer' ? z.int().min(s.min).max(s.max) : z.boolean()
+function descriptor(s: Setting) {
+  return {
+    label: s.title,
+    tool: s.tool,
+    kind: s.kind === 'integer' ? ('range' as const) : ('check' as const),
+    schema: s.kind === 'integer' ? z.int().min(s.min).max(s.max) : z.boolean(),
+    description:
+      'Set ' +
+      JSON.stringify(s.title) +
+      ' in this window. Returns the observed settings. Repeating the same value makes no change.',
+  }
+}
+
+export function settingContracts(controls: Setting[]) {
+  return adjustmentContracts('settings', controls.map(descriptor))
 }
 
 // Construct the only permitted transition from the previous full view.
 // Retain the exact numeric rendering used by this bridge (e.g. "12.0").
 function changed(before: DesktopView, index: number, value: Value): DesktopView {
   const current = before.controls[index]!
-  const next =
-    typeof value === 'boolean'
-      ? value
-      : String(value) + (String(current.value).match(/\.0+$/)?.[0] ?? '')
+  const next = typeof value === 'boolean' ? value : renderRange(value, current.value)
   return {
     ...before,
     controls: before.controls.map((c, i) => (i === index ? { ...c, value: next } : c)),
@@ -189,73 +202,14 @@ export async function learnSettings(
       }
     }
   }
-  let last = b.start
-  let busy = false,
-    closed = false
-  async function close() {
-    if (!closed) {
-      closed = true
-      await b.close()
-    }
-  }
-  async function run(index?: number, value?: Value) {
-    check(!busy && !closed, 'SESSION')
-    busy = true
-    try {
-      const before = await b.read()
-      check(same(before, last), 'SETTINGS_CHANGED')
-      const edit = index !== undefined && value !== undefined
-      const applied = edit && !same(before, changed(before, indexes[index]!, value))
-      if (applied) last = await write(before, index, value)
-      return {
-        ...(edit ? { applied, ...(!applied ? { reason: 'Already set.' } : {}) } : {}),
-        title: last.title,
-        text: '',
-        controls: controls.map(({ title, tool, kind }, i) => ({
-          label: title,
-          tool,
-          kind: kind === 'integer' ? 'range' : 'check',
-          value: last.controls[indexes[i]!]!.value,
-        })),
-      }
-    } catch (error) {
-      await close()
-      throw error
-    } finally {
-      busy = false
-    }
-  }
-  return {
-    identity: { settingsProposal: proposal, settingsEvidence: evidence },
-    close,
-    tools: settingContracts(controls).map((tool, index) => ({
-      ...tool,
-      run: async (input) => {
-        const parsed = z.strictObject(tool.inputSchema).safeParse(input)
-        check(parsed.success, 'INPUT')
-        return index ? run(index - 1, parsed.data.value as Value) : run()
-      },
+  return serveAdjustments<Value>(
+    b,
+    { settingsProposal: proposal, settingsEvidence: evidence },
+    'settings',
+    controls.map((control, i) => ({
+      ...descriptor(control),
+      value: (view) => view.controls[indexes[i]!]!.value!,
+      set: (before, value) => write(before, i, value),
     })),
-  }
-}
-
-// Use the same parameter contract for publication and upgrade checks.
-export function settingContracts(controls: Setting[]): Omit<LiveTool, 'run'>[] {
-  return [
-    {
-      name: 'desktop_read',
-      description: 'Read the verified settings in the current desktop window.',
-      inputSchema: {},
-      mutates: false,
-    },
-    ...controls.map((s) => ({
-      name: s.tool,
-      description:
-        'Set ' +
-        JSON.stringify(s.title) +
-        ' in this window. Returns the observed settings. Repeating the same value makes no change.',
-      inputSchema: { value: schema(s) },
-      mutates: true,
-    })),
-  ]
+  )
 }

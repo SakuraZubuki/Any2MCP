@@ -210,6 +210,30 @@ test('settings round trips verify each full observation twice, then reconnect wi
   assert.equal(fresh.calls.length, 3)
 })
 
+test('a pending setting blocks other tools and preserves native values on a repeated request', async () => {
+  const b = session()
+  const {
+    tools: [read, grid, , scale],
+  } = await learnSettings(b, plan())
+  b.calls.length = 0
+  const pending = scale.run({ value: 0 })
+  await Promise.all([
+    assert.rejects(grid.run({ value: true }), /DESKTOP_SESSION/),
+    assert.rejects(read.run({}), /DESKTOP_SESSION/),
+  ])
+  assert.equal((await pending).applied, true)
+  const repeated = await scale.run({ value: 0 })
+  assert.equal(repeated.applied, false)
+  assert.equal(repeated.reason, 'Already set.')
+  assert.equal(repeated.text, '')
+  assert.deepEqual(
+    repeated.controls.map((c) => c.value),
+    [false, true, '0.0'],
+  )
+  assert.deepEqual(b.calls, [[2, 0]])
+  assert.equal(b.closed, false)
+})
+
 test('an independent read can invalidate a successful action before another write', async () => {
   const p = plan()
   const { identity } = await learnSettings(session(), p)

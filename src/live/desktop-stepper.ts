@@ -5,8 +5,7 @@ import { ensureDesktop as check, type DesktopView } from './desktop-host.js'
 import { locate, type Candidate } from './desktop.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
 import type { TaskBinding } from './desktop-task.js'
-import { serveAdjustments, type Adjustment } from './desktop-adjustment.js'
-import { hash } from './local.js'
+import { serveAdjustments, stateStamp as stamp, type Adjustment } from './desktop-state.js'
 
 type Button = Pick<Candidate, 'name' | 'title'>
 export type StepperProposal = {
@@ -18,7 +17,6 @@ export type StepperProposal = {
   decrease: Button
 }
 
-const stamp = (x: unknown) => hash(JSON.stringify(x))
 const offsets = Object.freeze([0, 1, 2, 1, 0, -1, -2, -1, 0])
 const radius = 12
 export { offsets as stepperOffsets, radius as stepperRadius }
@@ -214,5 +212,5 @@ export async function learnStepper(
   expected?: Record<string, unknown>,
 ) {
   const { identity, setting } = await prepareStepper(b, proposal, expected)
-  return serveAdjustments(b, identity, [setting])
+  return serveAdjustments(b, identity, 'stepper', [setting])
 }
