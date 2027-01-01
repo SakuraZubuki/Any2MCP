@@ -10,6 +10,8 @@
 
 `node dist/cli.js --help-all` 列出实验和兼容命令。0.71 起，独立示例改用 `npm run build` 后直接执行 [指南](docs/README.md) 中的 `node examples/…` 命令。
 
+[陌生软件接入实测](docs/validation.md#第三轮冻结验收)分别报告原版接入、修复后复测和独立 Agent 调用。最新一轮四款应用在原版上均未通过。修复后两款编辑器可用，播放器仍依赖专用适配器，计算器仍无法定位乘号。
+
 ## 用自己的 Agent 开发业务工具
 
 [App Kit](docs/installation.md#用自己的-agent-开发业务工具) 提供开发用 MCP 和独立的业务服务。先按下方步骤构建，再运行 `node dist/cli.js app-kit init --demo --out .any2mcp/first-app`，将生成的 `author.json` 接入 Agent。可以让它“只生成一个把歌曲加入指定歌单的工具，用 song 和 mix 作参数，先给我看绑定关系”。四个示例都使用本地合成数据。如果软件有列出记录和新增单条记录的命令，Agent 可以用三组示范学习参数与回读字段，无需手写适配器。还可单独授权查询和修改一个字段。
