@@ -140,7 +140,7 @@
 | [WebAssembly 模块实例化](https://webassembly.github.io/spec/core/exec/modules.html) | 实例化涉及导入、初始化与启动 | [计算模块](tools/wasm.md)仅保留小型无导入函数，重建实例并独立核对实参顺序 |
 | [MCP 工具枚举与调用](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) | 工具清单与调用结果分离 | [学习服务](workflows/studio.md)固定五项操作，生成结果各有独立配置，实际协议兼容性按本项目 SDK 验证 |
 | [W3C PROV-DM 5.2.2](https://www.w3.org/TR/prov-dm/#term-revision) 与 [W3C 表格数据模型](https://www.w3.org/TR/tabular-data-model/#tables) | 前者说明版本间的派生关系，后者强调列顺序的意义 | [多任务维护](workflows/portfolio.md)记录前版、依赖与验证证据。替换快照需复核规范化列名、次序和映射 |
-| [WHATWG 关联列表](https://html.spec.whatwg.org/multipage/grouping-content.html#the-dl-element) | `dt` 与 `dd` 可以组织成组的名称与值 | [卡片识别](web/cards.md)只接受每组一名一值且同级记录结构一致的子集 |
+| [WHATWG 关联列表](https://html.spec.whatwg.org/multipage/grouping-content.html#the-dl-element) | `dt` 与 `dd` 可以组织成组的名称与值 | [卡片识别](web/site.md#卡片结构与排查)只接受每组一名一值且同级记录结构一致的子集 |
 | [Python sqlite3](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.deserialize) 和 [SQLite PRAGMA](https://www.sqlite.org/pragma.html#pragma_query_only) | 内存反序列化和只读检查 | [SQLite 适配器](files/sqlite.md)只接收受审离线字节，采用固定查询和长度限制 |
 | [W3C 表格教程](https://www.w3.org/WAI/tutorials/tables/) | 表头和标题描述行列关系 | 在可见表格中优先查找标识列，再检查实际唯一性。多种键均可行时报告歧义 |
 | [W3C PROV 数据模型](https://www.w3.org/TR/prov-dm/) | 显式区分实体、活动与派生关系 | 保留原版本摘要、步骤依赖、重学轮次和核验结果。这里使用本项目自己的 JSON 格式 |

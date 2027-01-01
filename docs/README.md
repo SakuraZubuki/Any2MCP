@@ -40,7 +40,7 @@
 
 ## 把网页操作学成固定工具
 
-- 结构化查询　[站点发现](web/site.md) · [表格查行](web/table.md) · [卡片查找](web/cards.md) · [示范选列与路线发现](web/table-examples.md)
+- 结构化查询　[站点发现与卡片查询](web/site.md) · [表格查行](web/table.md) · [示范选列与路线发现](web/table-examples.md)
 - 表单　[跨页只读查询](web/search.md) · [单页多步提交](web/flows.md) · [跨页确认提交](web/journey.md)
 - 计算器　[手动示范](web/show.md) · [从样例推断](web/widget.md) · [重新定位控件](web/relocate.md)
 - 多步计算　[推断页面操作与印刷报价](web/wizard.md) · [教学窗口](web/wizard-desk.md)
