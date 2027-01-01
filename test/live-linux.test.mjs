@@ -226,7 +226,22 @@ test('Linux desktop inspection rejects shell syntax, unpinned images and unscope
     assert.throws(() => blank(image, mode, ['Edit']), /BLANK_SCOPE/)
     assert.throws(() => blank(image, mode, undefined, true), /BLANK_SCOPE/)
   }
-  assert.throws(() => blank(image, 'other'), /BLANK_SCOPE/)
+  for (const mode of ['other', 'block-file', 'python-file'])
+    assert.throws(() => blank(image, mode), /BLANK_SCOPE/)
+  const registered = (launch, id = image, mode = 'file') =>
+    linuxDriver('test', '/usr/bin/editor', '/unused', id, undefined, false, mode, undefined, launch)
+  const python = { python: '/usr/bin/python3.13', digest: 'a'.repeat(64) }
+  assert.equal(registered('-b').args.at(-1), '--blank-document=block-file')
+  assert.equal(registered(python).args.at(-1), '--blank-document=python-file')
+  for (const invalid of [
+    '-x',
+    '-b %U',
+    { ...python, python: '/usr/local/bin/python3' },
+    { ...python, digest: '' },
+  ])
+    assert.throws(() => registered(invalid), /BLANK_SCOPE/)
+  assert.throws(() => registered(python, image, 'new'), /BLANK_SCOPE/)
+  assert.throws(() => registered('-b', ''), /BLANK_SCOPE/)
   const dialog = (id, pair, menus, selection, mode) =>
     linuxDriver('test', '/usr/bin/editor', '/unused', id, menus, selection, mode, pair)
   const pair = ['Tools', 'Parse...']

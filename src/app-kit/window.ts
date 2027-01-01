@@ -293,6 +293,7 @@ export async function recordWindow(file: string, o: Review) {
     ...view.details,
     ...(source.blankDocument && {
       blankDocument: source.blankDocument,
+      ...(source.linux?.launch && { launch: source.linux.launch }),
       startup:
         source.blankDocument === 'file'
           ? 'Open only a fresh private /run/any2mcp/Untitled.txt in the container.'

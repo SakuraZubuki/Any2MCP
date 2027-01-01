@@ -935,7 +935,7 @@ class Snapshot:
                 and role_of(self.session.app) == "APPLICATION")
 
     def gtk4_document(self):
-        # Only an initially empty, focused editor with a mirrored tab caption.
+        # A focused, empty editor must mirror its tab or the private file name.
         # Subsequent snapshots must observe the last write on the same objects.
         if (not self.gtk4 or self.session.menus or self.fields != 1 or self.calculation is not None
                 or not self.targets
@@ -944,11 +944,23 @@ class Snapshot:
         c, node = self.targets[0]
         groups = c.get("groups", [])
         draft = self.session.draft
+        if self.session.blank in ("file", "python-file", "block-file"):
+            if groups:
+                return None
+            # Some editors hide the entire header while typing. Only accept
+            # this exact transition after the one authorized edit. Never grant
+            # access to a hidden button or change the pinned editor ancestry.
+            if draft and draft[1]:
+                if self.caption != "• Untitled.txt" or self.lines or len(self.targets) != 1:
+                    return None
+            elif self.caption != "Untitled.txt" or self.lines != ["Untitled.txt"]:
+                return None
+        elif (len(groups) != 1 or not self.caption.startswith(groups[0] + " ")
+              or groups[0] not in self.lines or (not c["value"] and self.lines != groups)):
+            return None
         if (c["kind"] != "multiline" or c["label"] != "Document" or role_of(node) != "TEXT"
                 or c.get("selected") or node.get_name() or node.get_accessible_id()
-                or c["value"] != (draft[1] if draft else "") or len(groups) != 1
-                or not self.caption.startswith(groups[0] + " ")
-                or groups[0] not in self.lines or (not c["value"] and self.lines != groups)
+                or c["value"] != (draft[1] if draft else "")
                 or not {"Text", "EditableText"} <= set(node.get_interfaces())):
             return None
         states = available(node)
@@ -1058,6 +1070,7 @@ class Session:
         self.selection = SelectionText() if selection else None
         self.process = process
         self.executable = executable
+        self.python = blank == "python-file"
         self.desktop = desktop
         self.menus = menus
         self.app = self.frame = None
@@ -1083,7 +1096,14 @@ class Session:
 
     def verify(self):
         require(self.process.poll() is None, "SESSION")
-        require(os.readlink(f"/proc/{self.process.pid}/exe") == self.executable, "SESSION")
+        expected = self.executable
+        if self.python:
+            expected = os.path.realpath("/usr/bin/python3")
+            require(re.fullmatch(r"/usr/bin/python3\.\d{1,2}", expected), "SESSION")
+            command = b"".join(os.fsencode(s) + b"\0" for s in ["/usr/bin/python3", *self.process.args])
+            with open(f"/proc/{self.process.pid}/cmdline", "rb") as handle:
+                require(handle.read(len(command) + 1) == command, "SESSION")
+        require(os.readlink(f"/proc/{self.process.pid}/exe") == expected, "SESSION")
 
     def owner(self, node):
         require(node is not None and node.get_process_id() == self.process.pid, "SESSION")
@@ -1296,8 +1316,11 @@ class Session:
             settle(0.25)
             return Snapshot(self)
         if fresh.document:
-            self.draft = (fresh.document, value)
-            settle(0.42)
+            # Wait for the header animation before taking a full snapshot.
+            # The editor chain must persist, the disabled header must disappear.
+            document = (*fresh.document[:-1], []) if self.blank and value else fresh.document
+            self.draft = (document, value)
+            settle(1.1 if self.blank else 0.42)
             return Snapshot(self)
         # GTK 4 can complete a toggle activation after the click returns.
         settle(0.35 if choice else 0.09)
@@ -1372,10 +1395,10 @@ def advertise_bus(root):
 
 
 def blank_args(executable, root, mode):
-    if mode == "file":
+    if mode in ("file", "block-file", "python-file"):
         path = os.path.join(root, "Untitled.txt")
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        return [path]
+        return ["-b", path] if mode == "block-file" else [path]
     require(mode == "new", "INPUT")
     config = os.path.join(root, ".config")
     os.mkdir(config, 0o700)
@@ -1388,7 +1411,7 @@ def run():
     executable, root = sys.argv[1:3]
     selection = sys.argv[3:] == ["--selection-text"]
     option = sys.argv[3] if len(sys.argv) == 4 else None
-    blank = {"--blank-document=file": "file", "--blank-document=new": "new"}.get(option)
+    blank = {"--blank-document=" + mode: mode for mode in ("file", "new", "block-file", "python-file")}.get(option)
     dialog = None
     if option and option.startswith("--open-dialog="):
         dialog = dialog_scope(option.removeprefix("--open-dialog="))
@@ -1425,7 +1448,7 @@ def run():
     process = subprocess.Popen([executable, *args], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        Session(process, executable, desktop, menus, selection, bool(blank), dialog).serve()
+        Session(process, executable, desktop, menus, selection, blank, dialog).serve()
     finally:
         # Never signal a process looked up via metadata or an accessibility node.
         if process.poll() is None:

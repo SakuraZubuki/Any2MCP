@@ -5,12 +5,16 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 spec = importlib.util.spec_from_file_location(
     "bridge", Path(__file__).resolve().parents[1] / "runtime/linux/Session.py")
 bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
+entry_spec = importlib.util.spec_from_file_location(
+    "entry", Path(bridge.__file__).with_name("Inspect.py"))
+entry = importlib.util.module_from_spec(entry_spec)
+entry_spec.loader.exec_module(entry)
 S = bridge.S = Mock()
 bridge.settle = lambda seconds: None
 
@@ -55,18 +59,58 @@ class EntryTests(unittest.TestCase):
             path.write_bytes(b"existing")
             self.assertEqual(create("new"), ["--new"])
             self.assertEqual(list((Path(root) / ".config/editor").iterdir()), [])
-            for mode in ("file", "new"):
+            for mode in ("file", "new", "python-file", "block-file"):
                 with self.assertRaises(FileExistsError):
                     create(mode)
             self.assertEqual(path.read_bytes(), b"existing")
             with self.assertRaisesRegex(bridge.Failure, "INPUT"):
                 create("--arbitrary")
 
+    def test_blocking_flag_never_forwards_other_launcher_arguments(self):
+        prefix = "[Desktop Entry]\nType=Application\nName=Example\nExec="
+        path = "/usr/bin/demo"
+        self.assertIsNone(entry.desktop_entry(prefix + "demo -b %U", path))
+        self.assertEqual(entry.desktop_entry(prefix + "demo -b %U", path, block=True), "Example")
+        for cmd in ("other -b %U", "demo -b", "demo -b %U --extra", "demo -b file"):
+            self.assertIsNone(entry.desktop_entry(prefix + cmd, path, block=True))
+        with TemporaryDirectory() as root:
+            self.assertEqual(bridge.blank_args(path, root, "block-file"),
+                             ["-b", str(Path(root) / "Untitled.txt")])
+
+    def test_script_requires_isolated_file_mode_and_a_pinned_native_interpreter(self):
+        script, binary = b"#! /usr/bin/python3\n", b"\x7fELF" + bytes(64)
+        python = "/usr/bin/python3.13"
+        with patch.object(entry, "snapshot") as read, patch.object(entry.os.path, "realpath", return_value=python):
+            read.side_effect = [script, binary]
+            info = entry.executable_info("/usr/bin/demo", True)
+            self.assertEqual(info["launch"], {"python": python, "digest": entry.hashlib.sha256(binary).hexdigest()})
+            for data, draft in [(script, False), (b"#!/usr/bin/python3 -O\n", True),
+                                (b"#!/usr/bin/env python3\n", True), (b"#!/bin/sh\n", True)]:
+                read.side_effect = [data]
+                with self.assertRaises(ValueError):
+                    entry.executable_info("/usr/bin/demo", draft)
+            read.side_effect = [script, script]
+            with self.assertRaises(ValueError):
+                entry.executable_info("/usr/bin/demo", True)
+
+    def test_python_process_requires_the_exact_command_and_executable(self):
+        program = "/usr/bin/demo"
+        process = NS(pid=7, args=[program, "/run/any2mcp/Untitled.txt"], poll=lambda: None)
+        session = bridge.Session(process, program, None, None, blank="python-file")
+        command = b"/usr/bin/python3\0/usr/bin/demo\0/run/any2mcp/Untitled.txt\0"
+        python = "/usr/bin/python3.13"
+        with patch.object(bridge.os.path, "realpath", return_value=python), \
+                patch.object(bridge.os, "readlink", return_value=python) as image:
+            with patch("builtins.open", mock_open(read_data=command)):
+                session.verify()
+            for bad in (command.replace(b"demo", b"else"), command + b"extra\0", command[:-1]):
+                with patch("builtins.open", mock_open(read_data=bad)), self.assertRaisesRegex(bridge.Failure, "SESSION"):
+                    session.verify()
+            image.return_value = "/usr/bin/other"
+            with patch("builtins.open", mock_open(read_data=command)), self.assertRaisesRegex(bridge.Failure, "SESSION"):
+                session.verify()
+
     def test_title_placeholder_is_only_registration_metadata(self):
-        entry_spec = importlib.util.spec_from_file_location(
-            "entry", Path(bridge.__file__).with_name("Inspect.py"))
-        entry = importlib.util.module_from_spec(entry_spec)
-        entry_spec.loader.exec_module(entry)
         def name(command):
             return entry.desktop_entry("[Desktop Entry]\nType=Application\nName=Example\nExec=" +
                                        command, "/usr/bin/demo")
@@ -656,6 +700,34 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
             self.session.act(before, request)
         setter.assert_called_once_with(doc, "Draft")
+
+    def test_private_gtk_file_requires_the_same_focused_body_and_exact_header_transition(self):
+        doc, _, _, frame = self.draft()
+        self.session.blank = "python-file"
+        self.session.blank_node = doc
+        panel, caption = [frame.get_child_at_index(i) for i in (0, 1)]
+        panel.get_name = lambda: ""
+        frame.get_name = lambda: "Untitled.txt"
+        self.assertIsNone(bridge.Snapshot(self.session).document)
+        caption.get_name = frame.get_name
+        current = bridge.Snapshot(self.session)
+        self.assertTrue(current.document)
+        self.session.draft = (current.document, "")
+
+        def edit(n, value):
+            n.value = value
+            frame.get_child_count = lambda: 1
+            frame.get_name = lambda: "• Untitled.txt"
+            return True
+
+        bridge.Atspi.EditableText.set_text_contents.side_effect = edit
+        after = self.session.act(current, dict(target=current.targets[0][0], value="Draft", strictView=True))
+        self.assertEqual(after.view["controls"][0]["value"], "Draft")
+        for name, count in [("another file", 1), ("• Untitled.txt", 3)]:
+            frame.get_name = lambda: name
+            frame.get_child_count = lambda: count
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+                bridge.Snapshot(self.session)
 
     def test_gtk4_only_the_reviewed_draft_can_change_and_be_read_back(self):
         doc, _, _, _ = self.draft()

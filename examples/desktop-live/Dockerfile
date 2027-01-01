@@ -15,6 +15,13 @@ FROM upgrade AS catalog
 USER root
 RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o APT::Update::Error-Mode=any update
 
+FROM catalog AS transfer
+RUN --mount=type=cache,id=any2mcp-transfer77,target=/var/cache/apt/archives,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=22 install --no-install-recommends -y \
+    kate=4:25.04.3-2 apostrophe=3.2-3 deepin-calculator=6.5.4-1 quodlibet=4.6.0-6 x11-utils python3-chardet=5.2.0+dfsg-2 && rm -rf /var/lib/apt/lists/*
+USER app
+
 FROM catalog AS qt
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y featherpad kcalc color-picker focuswriter x11-utils && rm -rf /var/lib/apt/lists/*
 USER app

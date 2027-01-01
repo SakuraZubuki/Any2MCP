@@ -192,7 +192,9 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
   return desktopSource.parse({
     type: 'desktop',
     file,
-    ...(linux ? await inspectLinux(file, options.linuxImage) : { digest: await fingerprint(file) }),
+    ...(linux
+      ? await inspectLinux(file, options.linuxImage, options.blankDocument)
+      : { digest: await fingerprint(file) }),
     controls: labels.slice().sort(),
     ...(options.selectionText && { selectionText: true }),
     ...(options.blankDocument !== undefined && { blankDocument: options.blankDocument }),
@@ -218,7 +220,7 @@ export async function getDesktopSource(target: string, options: DesktopOptions) 
 
 export async function verifyApp(source: DesktopSource) {
   if (source.linux) {
-    const current = await inspectLinux(source.file, source.image)
+    const current = await inspectLinux(source.file, source.image, source.blankDocument)
     ensureDesktop(
       current.digest === source.digest && isDeepStrictEqual(current.linux, source.linux),
       'CHANGED',
@@ -377,6 +379,7 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
           source.selectionText,
           source.blankDocument,
           source.openDialog,
+          source.linux?.launch,
         )
       : {
           command: '/usr/bin/swift',

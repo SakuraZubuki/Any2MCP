@@ -79,6 +79,12 @@ export const linuxRegistration = z.strictObject({
   launcher: z.string().regex(/^\/usr\/share\/applications\/[\w.+-]{1,180}\.desktop$/),
   launcherDigest: digest,
   executableDigest: digest,
+  launch: z
+    .union([
+      z.literal('-b'),
+      z.strictObject({ python: z.string().regex(/^\/usr\/bin\/python3\.\d{1,2}$/), digest }),
+    ])
+    .optional(),
 })
 const taskValue = z
   .string()
@@ -216,6 +222,7 @@ export const desktopSource = z
       .regex(/^desktop_set_[a-z0-9_]{1,51}$/)
       .optional(),
   })
+  .refine((s) => !s.linux?.launch || (s.image && s.blankDocument === 'file'))
   .refine(
     (s) =>
       (!s.selectionText && !s.blankDocument && !s.openDialog) ||
@@ -421,6 +428,7 @@ export const priorDraftEngines = [
   '0.74.0',
   '0.75.0',
   '0.76.0',
+  '0.77.0',
 ] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const

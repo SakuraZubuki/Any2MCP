@@ -42,7 +42,11 @@ export function containerCommand(image: string, command: string, args: string[])
   }
 }
 
-export async function inspectLinux(file: string, image?: string) {
+export async function inspectLinux(
+  file: string,
+  image?: string,
+  blank?: DesktopSource['blankDocument'],
+) {
   if (
     (image === undefined && process.platform !== 'linux') ||
     !/^\/usr\/bin\/[A-Za-z0-9][A-Za-z0-9+._-]{0,119}$/.test(file)
@@ -54,6 +58,7 @@ export async function inspectLinux(file: string, image?: string) {
   )
   const command = '/usr/bin/python3',
     args = ['-I', '-B', '-c', inspector.toString('utf8'), file]
+  if (image && blank === 'file') args.push('--draft-file')
   const job = image === undefined ? { command, args } : containerCommand(image, command, args)
   const { stdout } = await promisify(execFile)(job.command, job.args, {
     encoding: 'buffer',
@@ -107,9 +112,16 @@ export function linuxDriver(
   selectionText?: boolean,
   blankDocument?: DesktopSource['blankDocument'],
   openDialog?: DesktopSource['openDialog'],
+  launch?: NonNullable<DesktopSource['linux']>['launch'],
 ) {
   const issue = launchIssue({ selectionText, blankDocument, openDialog }, image, menus)
   if (issue) throw Error(issue)
+  if (
+    launch !== undefined &&
+    (blankDocument !== 'file' || !linuxRegistration.shape.launch.safeParse(launch).success)
+  )
+    throw Error('DESKTOP_BLANK_SCOPE')
+  const mode = launch === '-b' ? 'block-file' : launch ? 'python-file' : blankDocument
   const home = image ? '/run/any2mcp' : root
   const env = {
     PATH: '/usr/bin:/bin',
@@ -139,7 +151,7 @@ export function linuxDriver(
       file,
       home,
       ...(selectionText ? ['--selection-text'] : []),
-      ...(blankDocument ? ['--blank-document=' + blankDocument] : []),
+      ...(mode ? ['--blank-document=' + mode] : []),
       ...(openDialog ? ['--open-dialog=' + JSON.stringify(openDialog)] : []),
       ...(menus === undefined ? [] : [JSON.stringify(menus)]),
     ]

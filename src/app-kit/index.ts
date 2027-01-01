@@ -328,7 +328,7 @@ export function appKitCommands(program: Command) {
     .option('--menu <title...>', 'Inspect only these menu branches')
     .option(
       '--blank-document <mode>',
-      'Disposable Linux draft only. Open a private empty Untitled.txt (file) or use a fresh config directory and --new (new)',
+      'Disposable Linux draft only. Open a private empty Untitled.txt (file, including registered -b or system Python launches) or use a fresh config directory and --new (new)',
     )
     .option(
       '--selection-text',

@@ -92,7 +92,8 @@ async function teach(
       assert.equal(matches.length, 1, title)
       return matches[0].name
     }
-    const title = blankDocument === 'file' ? 'Untitled.txt' : 'Document'
+    const title =
+      blankDocument === 'file' && target !== '/usr/bin/apostrophe' ? 'Untitled.txt' : 'Document'
     const chosen = select
       ? select(control, dialog)
       : [control(view.clock ? undefined : title, 'multiline')]
@@ -128,6 +129,11 @@ async function teach(
   assert.deepEqual(review.clock, view.clock)
   assert.deepEqual(review.dialog, view.dialog)
   assert.equal(review.blankDocument, blankDocument)
+  if (target === '/usr/bin/kate') assert.equal(review.launch, '-b')
+  else if (target === '/usr/bin/apostrophe') {
+    assert.match(review.launch.python, /^\/usr\/bin\/python3\.\d+$/)
+    assert.match(review.launch.digest, /^[a-f0-9]{64}$/)
+  } else assert.equal(review.launch, undefined)
   if (blankDocument) assert.deepEqual(review.controls, view.controls)
   if (options.includes('--selection-text')) {
     assert.match(review.selectionText, /Select All.*paste.*copy/)
@@ -252,6 +258,8 @@ test(
 for (const [editor, targetImage, options] of [
   ['focuswriter', process.env.ANY2MCP_WINDOW_QT_IMAGE, []],
   ['abiword', process.env.ANY2MCP_WINDOW_DRAFTS_IMAGE, ['--selection-text']],
+  ['kate', process.env.ANY2MCP_WINDOW_TRANSFER_IMAGE, ['--blank-document', 'file']],
+  ['apostrophe', process.env.ANY2MCP_WINDOW_TRANSFER_IMAGE, ['--blank-document', 'file']],
   ['kwrite', process.env.ANY2MCP_WINDOW_BLANK_IMAGE, ['--blank-document', 'file']],
   ['xpad', process.env.ANY2MCP_WINDOW_BLANK_IMAGE, ['--blank-document', 'new']],
 ])

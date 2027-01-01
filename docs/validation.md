@@ -102,6 +102,25 @@ Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.
 | Deepin Calculator | `DESKTOP_WINDOW`。另行只读观察发现嵌套标题栏，五个按钮没有可区分的名称。未尝试按坐标点击。 |
 | Quod Libet | 独立 Codex Agent 查阅内置帮助后尝试六份草案，均为 `APP_KIT_ARGV`。样本目录前缀无法表示。另行试验[队列命令](https://quodlibet.readthedocs.io/en/quodlibet-4.6/guide/commands/quodlibet.html)，没有已启动的播放器时查询退出码为 1。未审批或执行草案。 |
 
+**修复后的复测**　0.78 复用现有 [空文件入口](installation.md#从软件窗口学习业务工具)。只对可信隔离镜像识别两种额外启动方式。没有新增 CLI 子命令。每款编辑器由独立 Codex 上下文自选三条示范和两条留样，另一个上下文只拿业务工具和上表任务。使用会话默认模型，未固定快照。客户端原样转发参数，自动回读并取出文本，重连和反例由测试脚本执行。
+
+| 应用 | 实际证据与限制 |
+| --- | --- |
+| Kate | 登记要求 `-b %U`。仅传入固定 `-b` 和新文件，保持原进程。Agent 两次各调用一次 `desktop_task_draft_handover`，三项参数均正确。 |
+| Apostrophe | 同时固定 Python 解释器与入口，核对进程参数。GTK 4 工具栏收起期间曾读到不存在的子控件，改为动画结束后核对完整控件树。用同一草案重新录制。Agent 确认过允许保存草案，未获参数提示。两次各调用一次 `desktop_task_draft_markdown_checklist`。 |
+| Deepin Calculator | 仍无可用服务。不能从未命名的控件推断乘号。 |
+| Quod Libet | 单独使用临时专用适配器和 0.77，局限于指定的五个静音文件，未纳入核心。操作者提供允许的名称、示范顺序和适配器说明。独立 Agent 建立服务，另一 Agent 查询队列、分次申请追加。分别授权后直接查询播放器，原三项和新两项顺序正确，播放器仍暂停。重放第二笔返回 `prior_confirmation`，未列入许可的名称被拒。 |
+
+两款编辑器均在同一 MCP 连接下完成两次调用，每次使用新隔离窗口。返回、回读和导出逐字一致。重连复跑首条成功。错类型、缺字段和参数内换行均拒绝，初始状态未变。仅证明拟稿，不涉及保存原文件。以下命令重放两款应用的共享回归用例，不测试模型决策。
+
+```sh
+docker build --target transfer -t any2mcp-transfer:0.78 - < examples/desktop-live/Dockerfile
+npm run build
+ANY2MCP_WINDOW_TRANSFER_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-transfer:0.78) node --test --test-name-pattern='in (kate|apostrophe)$' test/app-kit-window-live.test.mjs
+```
+
+**另测 Agent 跨服务选择**　给两个新上下文同样的三个业务服务，仅提供任务和工具访问方法。队列中按原顺序取文件名以单个数字加 `.wav` 结尾的项目。两项且尾号总和达标时，偶数交给林青，期限为“周四 16 点”，事项为“复核 文件名”。奇数用“样本复核”作 Markdown 标题，待办为“检查 文件名”。总和低于门槛就停止，不得追加或拟稿。门槛分别为 13 和 14。事先预期前者生成两份，依次对应 Amber6.wav、Rain7.wav，后者不生成。
+
 ### 第二轮冻结验收
 
 固定 0.74.0（`ec002bc`），只用安装包和公开接口。以下软件此前没有项目专用规则。取样覆盖三个桌面窗口和两个有状态的命令行程序，不能用结果估计任意软件的成功率。运行时使用断网、无宿主挂载的临时环境，不接触真实账号、播放、发送或保存到宿主。只允许合成数据。软件帮助、文件位置与授权边界可以提供给独立 Codex Agent。工具名、示范和参数由它自行决定。记录实际模型来源、补充提示、重试和失败阶段。
