@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { inspect } from '../dist/live/desktop.js'
 import { learnOperations } from '../dist/live/desktop-task.js'
-import { operationTests, proposeOperations } from '../dist/live/desktop-operations.js'
+import { keypadPlans, operationTests, proposeOperations } from '../dist/live/desktop-operations.js'
+import { proposeTask } from '../dist/live/desktop-task-proposal.js'
+import { verifyPriorSuggestions } from '../dist/live/desktop-suggestions.js'
+import { hash } from '../dist/live/local.js'
 
 const source = { file: '/usr/bin/demo', digest: 'e'.repeat(64), image: 'sha256:' + '1'.repeat(64) }
 const window = 'a'.repeat(64)
@@ -16,6 +19,12 @@ const controls = (keys) =>
     disabled: false,
   }))
 const keypad = () => controls([...'0123456789+-*/=', 'Erase', 'Settings'])
+const words = 'Zero One Two Three Four Five Six Seven Eight Nine'.split(' ')
+const spoken = (role = 'BUTTON') =>
+  controls([...words, 'Add', 'Subtract', 'Multiply', 'Divide', 'Equals']).map((c) => ({
+    ...c,
+    role,
+  }))
 const colors = () =>
   ['Blue:', 'Green:', 'Red:'].map((label, i) => ({
     kind: 'range',
@@ -107,6 +116,75 @@ function device(items) {
   }
   return binding
 }
+
+test('spoken keypad captions stay visible while calibration binds actual digit presses', async () => {
+  const buttons = spoken()
+  const p = proposal(buttons)
+  assert.deepEqual(
+    p.controls.map((c) => c.title),
+    buttons.map((c) => c.label),
+  )
+  assert.equal(p.finish, 'desktop_press_equals')
+  const b = device(buttons)
+  const display = b.display
+  b.display = (sequence) =>
+    display(
+      sequence.replace(
+        /[A-Z][a-z]+/g,
+        (word) => '0123456789+-*/='[buttons.findIndex((c) => c.label === word)],
+      ),
+    )
+  const app = await learnOperations(b, b.tests)
+  const add = app.tools.find((t) => t.name === 'desktop_add')
+  assert.equal((await add.run({ left: '31', right: '12' })).text, '43')
+  assert.deepEqual(b.logs.at(-1), ['Three', 'One', 'Multiply', 'One', 'Two', 'Equals'])
+  const task = b.tests[0].lesson
+  const suggest = (items) => proposeTask(source, window, inspect({ controls: items }), task)
+  const list = suggest(buttons)
+  assert.deepEqual(
+    list.controls.map((c) => c.title),
+    [...words, 'Add', 'Equals'],
+  )
+  const repeated = [...buttons, { ...buttons[1], label: '1', path: [buttons.length] }]
+  assert.equal(proposal(repeated), null)
+  assert.equal(suggest(repeated), null)
+  assert.deepEqual(keypadPlans(inspect({ controls: repeated })), [])
+  const ambiguous = device(spoken())
+  ambiguous.start.controls.push(...controls(['1']))
+  ambiguous.actions.push('desktop_press_1')
+  const locate = ambiguous.locate
+  ambiguous.locate = (v, i) => (i === buttons.length ? v.controls.at(-1) : locate(v, i))
+  await assert.rejects(learnOperations(ambiguous, ambiguous.tests), /TASK_DIGIT/)
+  assert.deepEqual(ambiguous.logs, [[]])
+})
+
+test('older review engines cannot authorize digit names by rehashing a new plan', () => {
+  const check = (items, engine) => {
+    const candidates = inspect({ controls: items })
+    const { name, tools } = keypadPlans(candidates)[0]
+    const plans = [{ kind: 'keypad', name, tools }]
+    const approval = hash(JSON.stringify([engine, window, candidates, [], plans]))
+    verifyPriorSuggestions(
+      { approval: window, selected: tools, suggestions: { approval, menus: [], plans } },
+      candidates,
+      engine,
+    )
+  }
+  check(spoken(), '0.55.0')
+  for (const engine of ['0.52.0', '0.53.0', '0.54.0']) {
+    check(keypad(), engine)
+    assert.throws(() => check(spoken('PUSH_BUTTON'), engine), /REVIEW_PROOF/)
+    assert.throws(
+      () =>
+        check(
+          keypad().map((c) => ({ ...c, role: 'BUTTON' })),
+          engine,
+        ),
+      /REVIEW_PROOF/,
+    )
+  }
+})
+
 test('unlabelled behavior selects actual paths and four operations share one verified result', async () => {
   const first = device(keypad())
   const { identity } = await learnOperations(first, first.tests)

@@ -122,7 +122,7 @@ J98,north
 
 ## 从 Linux 窗口生成工具
 
-Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。
+Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。
 
 `--confirm-open` 启动应用，`--confirm-edit` 允许改变状态，`--confirm-trials` 会反复执行真实操作。直接启动本机程序可能访问文件或联网。只用可信、可丢弃且无外部影响的实例和合成数据。生成后先检查 `mcp.json` 再连接。
 
@@ -132,7 +132,7 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 也可以让本机模型选控件。第 1 步的预览命令加 `--endpoint http://127.0.0.1:18742 --model local-operator` 和一至四个 `--suggest "任务描述"`，不要加手选参数。若 `suggestions` 为空，保留只读服务。否则核对 `suggestions.plans`、控件和菜单路径。保持应用和镜像不变，另选输出目录，去掉推荐和模型选项，用 `--apply-suggestions <report.json路径> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials` 试验。
 
-对于输入后自动更新的表单，可改用 `"$CLI" live-desktop /usr/bin/gcolor3 --confirm-open --discover-fields --out view`。核对 `view/report.json` 的 `fieldProposal.inputs`、样本和 `outputs`。确认可反复试写后，将输出改为 `probe` 并追加 `--approve-fields <fieldProposal.approval> --confirm-edit --confirm-trials`。探测记录在 `probe/report.json` 的 `fieldEvidence`，服务仍只读。核对 `suggestions` 后按上一段的最后一步试验，只使用探测报告和其中的建议摘要。没有候选时停止。
+对于输入后自动更新的表单，可改用 `"$CLI" live-desktop /usr/bin/gcolor3 --confirm-open --discover-fields --out view`。核对 `view/report.json` 的 `fieldProposal.inputs`、样本和 `outputs`。若有 `passive`，按名称和数量核对可能联动的同名文本框。它们不会作为工具输入或结果。确认可反复试写后，将输出改为 `probe` 并追加 `--approve-fields <fieldProposal.approval> --confirm-edit --confirm-trials`。探测记录在 `probe/report.json` 的 `fieldEvidence`，服务仍只读。核对 `suggestions` 后按上一段的最后一步试验，只使用探测报告和其中的建议摘要。没有候选时停止。
 
 ### 无示范生成一组操作
 

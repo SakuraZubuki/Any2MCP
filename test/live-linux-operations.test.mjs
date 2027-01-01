@@ -10,6 +10,7 @@ import { operate } from '../dist/live/cli.js'
 
 const enabled = process.env.ANY2MCP_ATSPI_TEST === '1'
 const linuxImage = process.env.ANY2MCP_ATSPI_IMAGE
+const qtImage = process.env.ANY2MCP_ATSPI_QT_IMAGE
 const formsImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
 const uri = 'live://session/export/txt'
 
@@ -57,20 +58,34 @@ test('operation group approval cannot be implicit, mixed with other scopes or ap
 const base = { image: linuxImage, skip: !enabled || (process.platform !== 'linux' && !linuxImage) }
 const pair = (left, right) => ({ left, right })
 const rgb = (red, green, blue) => ({ red, green, blue })
+const arithmetic = {
+  cases: [
+    ['desktop_divide', pair('132', '11'), '12'],
+    ['desktop_add', pair('28', '47'), '75'],
+    ['desktop_multiply', pair('17', '23'), '391'],
+    ['desktop_subtract', pair('201', '87'), '114'],
+    ['desktop_divide', pair('720', '8'), '90'],
+  ],
+  invalid: [pair('11', '3'), pair('7', '0'), pair('2+4', '3')],
+}
 for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
   {
     ...base,
     app: 'galculator',
     kind: 'keypad',
     labels: [...'0123456789+-*/='],
-    cases: [
-      ['desktop_divide', pair('132', '11'), '12'],
-      ['desktop_add', pair('28', '47'), '75'],
-      ['desktop_multiply', pair('17', '23'), '391'],
-      ['desktop_subtract', pair('201', '87'), '114'],
-      ['desktop_divide', pair('720', '8'), '90'],
-    ],
-    invalid: [pair('11', '3'), pair('7', '0'), pair('2+4', '3')],
+    ...arithmetic,
+  },
+  {
+    image: qtImage,
+    skip: !enabled || !qtImage,
+    app: 'kcalc',
+    kind: 'keypad',
+    labels:
+      'Zero One Two Three Four Five Six Seven Eight Nine Add Subtract Multiply Divide Equals'.split(
+        ' ',
+      ),
+    ...arithmetic,
   },
   {
     image: formsImage,
@@ -131,7 +146,10 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
       const { controls } = proposal
       assert.deepEqual(controls.map((c) => c.title).sort(), [...labels].sort())
       assert.equal(new Set(controls.map((c) => c.name)).size, controls.length)
-      assert.equal(proposal.finish, controls.find((c) => c.title === '=')?.name)
+      assert.equal(
+        proposal.finish,
+        controls.find((c) => c.title === '=' || c.title === 'Equals')?.name,
+      )
       for (const { name, title, reason } of controls) {
         assert.equal(preview.identity.candidates.find((c) => c.name === name)?.title, title)
         assert.ok(typeof reason === 'string' && reason.trim())

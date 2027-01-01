@@ -78,6 +78,18 @@ test('a fixed press and a digit field can exchange positions until an extra trac
   assert.deepEqual(expandTrace(plan, { x: '22' }), [push('p'), push('m'), push('m')])
 })
 
+test('traces accept a whole spoken digit but refuse an alternative caption for the same key', () => {
+  const rows = lesson(['1', '12', '221'])
+  const named = controls.map((c) => (c.name === 'p' ? { ...c, label: 'ONE' } : c))
+  assert.deepEqual(expandTrace(inferTrace(rows, named), { x: '112' }), keys('112'))
+  const twin = { ...controls[1], name: 'twin' }
+  assert.throws(() => inferTrace(rows, [...named, twin]), /TRACE_AMBIGUOUS/)
+  for (const label of ['one more', '1st', 'ONE!', 'ＯＮＥ']) {
+    const changed = controls.map((c) => (c.name === 'p' ? { ...c, label } : c))
+    assert.throws(() => inferTrace(rows, changed), /TRACE_UNMATCHED/)
+  }
+})
+
 test('equivalent field assignments are ambiguous even if a suffix is identical', () => {
   const trace = (x, y) =>
     row({ x, y }, [{ tool: 'title', value: y }, { tool: 'body', value: x }, push('split')])

@@ -4,6 +4,7 @@ import { VERSION } from '../version.js'
 import { control, ensureDesktop as check } from './desktop-host.js'
 import { effectName } from './desktop-effects.js'
 import { keypadPlans } from './desktop-operations.js'
+import { digitForLabel } from './desktop-keypad.js'
 import { suitableForTrial } from './desktop-task-suggest.js'
 import type { GoalChoice } from './desktop-goals.js'
 import type { Candidate } from './desktop.js'
@@ -218,11 +219,23 @@ export function verifyPriorSuggestions(
   candidates: Candidate[],
   engine: string,
 ): void {
+  const prior = inventory(candidates, candidates)
+  // These engines could only bind literal digits. Never reinterpret a spoken
+  // label as a previously approved key, even with a self-consistent digest.
+  if (['0.52.0', '0.53.0', '0.54.0'].includes(engine)) {
+    check(!candidates.some((c) => c.control.role === 'BUTTON'), 'REVIEW_PROOF')
+    prior.keypad = keypadPlans(
+      candidates.filter(({ control: { label } }) => {
+        const digit = digitForLabel(label)
+        return !digit || digit === label
+      }),
+    )
+  }
   check(
     typeof engine === 'string' &&
       engine.length > 0 &&
       unique(candidates) &&
-      matches(source, candidates, inventory(candidates, candidates), engine),
+      matches(source, candidates, prior, engine),
     'REVIEW_PROOF',
   )
 }

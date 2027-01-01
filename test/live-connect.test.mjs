@@ -1057,6 +1057,17 @@ test('connect desktop fields requires an exclusive mode and preserves only the l
   }
 })
 
+test('connect desktop fields discloses unaddressable text groups before PROBE', async (t) => {
+  const run = await desktopPreview(t, fieldIdentity, {
+    ...discovered,
+    fieldProposal: { ...fieldProposal, passive: [{ title: 'Text', count: 2 }] },
+  })
+  const result = await run('OPEN\nPROBE\nTRIAL\n\n', [fields])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /允许同步变化的同名文本框 "Text" 2 个，仅观察[^\n]*[\s\S]*输入 PROBE/)
+  assert.ok(result.published)
+})
+
 test('connect desktop fields rejects expanded fields and invalid sample values before PROBE', async (t) => {
   const [number, text] = fieldProposal.inputs
   for (const patch of [
@@ -1071,6 +1082,16 @@ test('connect desktop fields rejects expanded fields and invalid sample values b
     { outputs: [note, note] },
     { outputs: [calculate] },
     { outputs: [total] },
+    { passive: [{ title: 'Text', count: 1 }] },
+    { passive: [{ title: 'Text', count: 14 }] },
+    { passive: [{ title: number.title, count: 2 }] },
+    { passive: [{ title: 'Text', count: 2, name: 'desktop_set_text' }] },
+    {
+      passive: [
+        { title: 'Text', count: 2 },
+        { title: 'Text', count: 2 },
+      ],
+    },
   ]) {
     const run = await desktopPreview(t, fieldIdentity, {
       ...discovered,
@@ -1583,6 +1604,44 @@ const proofs = ({ plans }) =>
         ? { effects: { operations: [{ name }] } }
         : { operations: [{ name }] },
   )
+
+test('connect desktop reviews spoken digit titles and rejects conflicting aliases before trials', async (t) => {
+  const candidates = 'Zero One Two Three Four Five Six Seven Eight Nine Add Subtract Equals'
+    .split(' ')
+    .map((label) => ({
+      name: 'desktop_press_' + label.toLowerCase(),
+      title: label,
+      control: { kind: 'press', label, role: 'BUTTON' },
+    }))
+  const plan = {
+    ...add,
+    tools: candidates.filter((c) => c.title !== 'Subtract').map((c) => c.name),
+  }
+  for (const [flags, proposal] of [
+    [batchFlags('整数加法'), { ...batchPlans, menus: [], plans: [plan] }],
+    [
+      [discoverOps],
+      { ...operationProposal('keypad', candidates, '合成试算'), finish: candidates.at(-1).name },
+    ],
+  ]) {
+    const options = { proposal, evidence: proposal.plans && proofs(proposal) }
+    const run = await desktopPreview(t, { candidates }, options)
+    const valid = await run('OPEN\nTRIAL\n\n', flags)
+    assert.equal(valid.status, 0, valid.stderr)
+    assert.ok(valid.published)
+    assert.match(valid.stdout.split('输入 TRIAL')[0], /"Zero"[\s\S]*"One"[\s\S]*"Equals"/)
+    const mixed = structuredClone(candidates)
+    mixed[1].control.role = 'TOGGLE_BUTTON'
+    const alias = { ...keys[1], control: { ...keys[1].control, role: 'BUTTON' } }
+    for (const controls of [mixed, [...candidates, alias]]) {
+      const refused = await desktopPreview(t, { candidates: controls }, options)
+      const invalid = await refused('OPEN\nTRIAL\n\n', flags)
+      assert.notEqual(invalid.status, 0)
+      assert.deepEqual(invalid.grants, [flags])
+      assert.doesNotMatch(invalid.stdout, /输入 TRIAL/)
+    }
+  }
+})
 
 test('connect desktop batch reviews every ordered plan and applies the report once without sending goals again', async (t) => {
   const proposal = {

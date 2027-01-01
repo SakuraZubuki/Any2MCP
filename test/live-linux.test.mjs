@@ -4,9 +4,20 @@ import { promisify } from 'node:util'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { call } from '../dist/client.js'
 import { createLive, withLive } from '../dist/live/index.js'
+
+test('Linux bridge checks window containment, selection offsets and hidden menu items offline', async (t) => {
+  const script = fileURLToPath(new URL('./linux-session.py', import.meta.url))
+  try {
+    await promisify(execFile)('python3', ['-I', '-B', script], { timeout: 15000 })
+  } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('python3 unavailable')
+    throw error
+  }
+})
 
 // Run inside the Linux test image, or target the same image by full ID on the host.
 const linuxImage = process.env.ANY2MCP_ATSPI_IMAGE

@@ -11,9 +11,15 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::htt
 USER app
 WORKDIR /tmp
 
-FROM upgrade AS forms
+FROM upgrade AS catalog
 USER root
 RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o APT::Update::Error-Mode=any update
+
+FROM catalog AS qt
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y featherpad kcalc color-picker x11-utils && rm -rf /var/lib/apt/lists/*
+USER app
+
+FROM catalog AS forms
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y gcolor3 gucharmap && rm -rf /var/lib/apt/lists/*
 USER app
 

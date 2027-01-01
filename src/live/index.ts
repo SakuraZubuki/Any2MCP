@@ -457,6 +457,9 @@ export async function reviewDesktop(
     o.approveVisible !== undefined || o.confirmTrials || o.confirmEdit || o.out !== undefined
   authorize(o, !!trials)
   if (trials && (!o.confirmTrials || !o.approveVisible)) throw Error('LIVE_CONFIRM_TRIALS')
+  // An upgrade may name a different image, but must never fall back to a
+  // same-named executable on the host or implicitly reuse the previous image.
+  if (m.source.image && !o.linuxImage) throw Error('DESKTOP_IMAGE_GRANT')
   const before = { ...m, source: m.source }
   if (m.source.suggestions && o.rebind !== undefined) throw Error('DESKTOP_REVIEW_BINDING')
   const paths = await priorPaths(before)

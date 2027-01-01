@@ -1,5 +1,5 @@
 import { VERSION } from '../version.js'
-import { operatorForLabel } from './agent-keypad.js'
+import { keyForLabel, operatorForLabel } from './desktop-keypad.js'
 import type { Candidate } from './desktop.js'
 import type { DesktopView } from './desktop-host.js'
 import { suggestEditor } from './desktop-editor-suggest.js'
@@ -42,7 +42,7 @@ function rgb(input: Input) {
 function button(c: Candidate) {
   const { kind, label, groups } = c.control
   if (kind !== 'press' || groups?.length) return
-  return /^[0-9]$/.test(label) ? label : operatorForLabel(label)
+  return keyForLabel(label)
 }
 
 function keypad(candidates: Candidate[]): Group | undefined {

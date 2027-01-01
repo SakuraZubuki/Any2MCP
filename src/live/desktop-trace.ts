@@ -1,3 +1,5 @@
+import { digitForLabel } from './desktop-keypad.js'
+
 export type Action = { tool: string; value?: string }
 export type Trace = { input: Record<string, string>; steps: Action[]; output: string }
 type Control = { name: string; kind: string; label: string }
@@ -52,6 +54,7 @@ export function inferTrace(training: Trace[], controls: Control[]): Plan {
   check(fields.length >= 1 && fields.length <= 3, 'LIMIT')
   const approved = new Map(controls.map((c) => [c.name, c]))
   check(approved.size === controls.length && !approved.has(''), 'SCOPE')
+  const labels = controls.filter((c) => c.kind === 'press').map((c) => digitForLabel(c.label))
   for (const row of training) {
     check(row && Array.isArray(row.steps), 'INPUT')
     const { input, steps } = row
@@ -123,8 +126,8 @@ export function inferTrace(training: Trace[], controls: Control[]): Plan {
           const digit = value[j]!
           const action = training[i]!.steps[at[i]! + j]
           const c = action && approved.get(action.tool)
-          if (c?.kind !== 'press' || c.label !== digit) return false
-          if (keys[digit] && keys[digit] !== c.name) {
+          if (c?.kind !== 'press' || digitForLabel(c.label) !== digit) return false
+          if (labels.indexOf(digit) !== labels.lastIndexOf(digit)) {
             conflict = true
             return false
           }

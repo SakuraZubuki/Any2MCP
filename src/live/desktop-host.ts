@@ -231,7 +231,7 @@ const roles = {
 const atspi: Record<keyof typeof roles, string[]> = {
   text: ['ENTRY', 'TEXT'],
   multiline: ['TEXT', 'ENTRY'],
-  press: ['PUSH_BUTTON', 'TOGGLE_BUTTON'],
+  press: ['PUSH_BUTTON', 'TOGGLE_BUTTON', 'BUTTON'],
   check: ['CHECK_BOX'],
   radio: ['RADIO_BUTTON'],
   range: ['SLIDER', 'SPIN_BUTTON'],

@@ -391,6 +391,8 @@ async function resultPipe(
   {
     selection,
     plan = multiply,
+    sourceName = multiply.first,
+    goal,
     text = '338',
     schema = {},
     observed = {},
@@ -417,7 +419,7 @@ async function resultPipe(
   const output = { first: result(text), second: result(target ? 'Stamped' : text + '\n' + text) }
   const source =
     sourceText === undefined
-      ? tool(multiply.first, ['left', 'right'], schema)
+      ? tool(sourceName, ['left', 'right'], schema)
       : tool(firstText, ['value'])
   const sources = [source]
   if (extraSource) sources.push(tool(alternate.first, [], extraSource))
@@ -453,7 +455,9 @@ async function resultPipe(
     pipeEditors(
       sim.peer,
       {
-        goal: target ? 'Stamp the first result' : 'Multiply 26 by 13 and duplicate the result line',
+        goal:
+          goal ??
+          (target ? 'Stamp the first result' : 'Multiply 26 by 13 and duplicate the result line'),
         model: 'test',
         port: sim.port,
         ...(sourceText === undefined ? { pipeResult: true } : { value: sourceText }),
@@ -670,6 +674,49 @@ test('every offered task needs its own required string shape and a result view',
     assert.equal(sim.requests.length, 0)
     assert.equal(sim.calls.length, 2)
   }
+})
+
+test('a two-window plan rejects swapped named fields before either application is edited', async (t) => {
+  const first = 'first_desktop_form_html_from_blue_green_red'
+  const second = multiply.second
+  const keys = ['blue', 'green', 'red']
+  const valid = { red: '13', green: '82', blue: '174' }
+  const options = {
+    goal: '请用取色器把红色 13 绿色 82 蓝色 174 转成 HTML 颜色代码，将结果传给编辑器并复制末行。',
+    sourceName: first,
+    text: '#0d52ae',
+    schema: {
+      required: keys,
+      properties: Object.fromEntries(
+        keys.map((k) => [
+          k,
+          {
+            type: 'string',
+            description: 'Integer string within 0 to 255',
+            pattern: '^[0-9]{1,3}$',
+          },
+        ]),
+      ),
+    },
+    extraSource: { required: ['hue'], properties: { hue: { type: 'string' } } },
+    selection: { first, second },
+  }
+  const invalid = await resultPipe(t, {
+    ...options,
+    plan: { first, second, input: { blue: '13', green: '82', red: '174' } },
+  })
+  await assert.rejects(invalid.run(), /LIVE_PIPE_PLAN/)
+  assert.equal(invalid.calls.length, 2)
+  assert.deepEqual(invalid.reads, [])
+  const good = await resultPipe(t, { ...options, plan: { first, second, input: valid } })
+  assert.equal((await good.run()).answer, '#0d52ae\n#0d52ae')
+  const spec = good.requests[1].response_format.json_schema.schema.properties.input
+  assert.deepEqual(spec.properties.red, { enum: ['13'] })
+  assert.deepEqual(spec.properties.blue, { enum: ['174'] })
+  assert.deepEqual(good.calls.slice(2), [
+    { tool: first, input: valid },
+    { tool: second, input: { value: '#0d52ae' } },
+  ])
 })
 
 const mixed = {

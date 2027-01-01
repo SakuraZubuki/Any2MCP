@@ -3,6 +3,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { call } from '../client.js'
 import { identifier } from '../primitives.js'
 import type { WorkflowPeer } from '../workflows/index.js'
+import { namedIntegers } from './agent-fields.js'
 import { desktopState } from './agent.js'
 import { completion, record, type ObjectValue } from './agent-model.js'
 import { inputSha256 } from './desktop-params.js'
@@ -60,6 +61,9 @@ export async function pipeEditors(
 
   // Validate every offered operation, including alternatives the model
   // may never choose. A text editor accepts only the client-bound value.
+  // Pin explicit source parameters in both the grammar and the preflight
+  // validator. Never substitute a number for a destination's handoff.
+  const sourceFields = new Map<string, Record<string, { enum: string[] }>>()
   function shape(name: string) {
     const schema = catalog.get(name)!.inputSchema
     const fields = Object.entries(schema?.properties ?? {})
@@ -78,9 +82,16 @@ export async function pipeEditors(
       (!task(name.startsWith('first_') ? 'first' : 'second') && !same(keys, ['value']))
     )
       throw Error('LIVE_PIPE_VIEW')
+    const pinned =
+      options.pipeResult && name.startsWith('first_')
+        ? namedIntegers(options.goal, name, schema)
+        : undefined
+    if (pinned) sourceFields.set(name, pinned)
     return {
       type: 'object',
-      properties: Object.fromEntries(keys.map((k) => [k, { type: 'string' }])),
+      properties: Object.fromEntries(
+        keys.map((k) => [k, pinned ? { enum: pinned[k]!.enum } : { type: 'string' }]),
+      ),
       required: keys,
       additionalProperties: false,
     }
@@ -177,6 +188,7 @@ export async function pipeEditors(
     const validator = new AjvJsonSchemaValidator()
     const validate = validator.getValidator({
       ...schema,
+      ...(sourceFields.has(name) ? { properties: sourceFields.get(name) } : {}),
       ...(marker ? { properties: { ...schema.properties, [marker]: { const: '$result' } } } : {}),
       additionalProperties: false,
     } as Parameters<typeof validator.getValidator>[0])

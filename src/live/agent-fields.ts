@@ -39,7 +39,7 @@ export function namedIntegers(
   )
     return
 
-  const entries: [string, object][] = []
+  const entries: [string, { enum: string[] }][] = []
   for (const key of required) {
     const schema = properties[key]
     if (
@@ -65,7 +65,7 @@ export function namedIntegers(
     if (!match || !Number.isSafeInteger(Number(match[1]))) return
     // The same literal is enforced by both the local model grammar and
     // the original validator, including its range and pattern constraints.
-    entries.push([key, { ...schema, enum: [match[1]] }])
+    entries.push([key, { ...schema, enum: [match[1]!] }])
   }
   return Object.fromEntries(entries)
 }

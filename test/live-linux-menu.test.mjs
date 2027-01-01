@@ -114,6 +114,72 @@ for (const [app, excluded] of [
   })
 }
 
+const qtImage = process.env.ANY2MCP_ATSPI_QT_IMAGE
+test(
+  'AT-SPI2 learns FeatherPad case operations through a Qt popup and reads back UTF-16 selections',
+  { skip: process.env.ANY2MCP_ATSPI_TEST !== '1' || !qtImage, timeout: 360000 },
+  async (t) => {
+    assert.match(qtImage, /^sha256:[a-f0-9]{64}$/)
+    const root = await mkdtemp(join(tmpdir(), 'any2mcp-featherpad-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const open = { confirmOpen: true, linuxImage: qtImage }
+    const create = (name, opts) =>
+      createLive('desktop', '/usr/bin/featherpad', {
+        ...open,
+        ...opts,
+        out: join(root, name),
+      })
+    const headings = await create('headings', { menus: true })
+    assert.ok(headings.identity.menus.includes('Edit'))
+    assert.ok(!headings.identity.candidates.some((c) => c.control.kind === 'menu'))
+    const scope = { menu: ['Edit'], discoverOperations: true }
+    const preview = await create('view', scope)
+    assert.deepEqual(preview.actions, ['desktop_read'])
+    assert.equal(preview.edit, false)
+    const { kind, controls, approval } = preview.operationProposal
+    assert.equal(kind, 'editor')
+    assert.deepEqual(
+      controls.map((c) => c.title),
+      ['Document', 'Edit › Select All', 'Edit › To Upper Case', 'Edit › To Lower Case'],
+    )
+    for (const c of preview.identity.candidates.filter((c) => c.control.kind === 'menu')) {
+      assert.deepEqual(c.control.groups, ['Edit'])
+      assert.doesNotMatch(c.title, /cut|copy|paste/i)
+    }
+    const grant = { ...open, confirmEdit: true }
+    const reviewed = await create('service', {
+      ...scope,
+      ...grant,
+      confirmTrials: true,
+      approveOperations: approval,
+    })
+    const actions = ['desktop_lowercase', 'desktop_read', 'desktop_uppercase']
+    assert.deepEqual(reviewed.actions.slice().sort(), actions)
+    await withLive(join(root, 'service'), reviewed.pin, grant, async (client) => {
+      const { tools } = await client.listTools()
+      assert.deepEqual(tools.map((t) => t.name).sort(), actions)
+      const read = () => call(client, 'desktop_read', {})
+      assert.equal((await read()).text, '')
+      for (const [name, value, expected] of [
+        ['desktop_uppercase', 'Blue 🦆\nCafé 雨', 'BLUE 🦆\nCAFÉ 雨'],
+        ['desktop_lowercase', 'River 8\nSKY 🦆', 'river 8\nsky 🦆'],
+      ]) {
+        assert.equal((await call(client, name, { value })).text, expected)
+        const current = await read()
+        assert.equal(current.text, expected)
+        const uri = 'live://session/export/txt'
+        assert.deepEqual(current.document, {
+          uri,
+          bytes: Buffer.byteLength(expected),
+          sha256: createHash('sha256').update(expected).digest('hex'),
+        })
+        const { contents } = await client.readResource({ uri })
+        assert.deepEqual(Buffer.from(contents[0].blob, 'base64'), Buffer.from(expected))
+      }
+    })
+  },
+)
+
 async function textService(root, app, commands, { learnText = true } = {}) {
   const target = '/usr/bin/' + app
   const open = { confirmOpen: true, linuxImage, menu: ['Edit'] }

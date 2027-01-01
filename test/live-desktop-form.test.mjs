@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { effectSamples } from '../dist/live/desktop-effect-samples.js'
 import { probeFields } from '../dist/live/desktop-field-probes.js'
+import { discoverFields } from '../dist/live/desktop-fields.js'
 import { learnDesktopForm } from '../dist/live/desktop-form.js'
+import { inventory } from '../dist/live/desktop-suggestions.js'
+import { inspect } from '../dist/live/desktop.js'
 import { hash } from '../dist/live/local.js'
 
 const channel = 'desktop_set_badge'
@@ -421,6 +424,110 @@ test('duplicate text displays may mirror only the exact previous and next range 
   hidden.outputs.push({ name: 'desktop_set_text', title: 'Text' })
   await assert.rejects(hidden.run(), /FIELD_SCOPE/)
   assert.deepEqual(hidden.b.passes, [])
+})
+
+function discover(b, grant) {
+  const candidates = inspect(b.start)
+  const pool = inventory(
+    candidates,
+    candidates.filter((c) => b.actions.includes(c.name)),
+  )
+  // Hold the window grant constant to exercise the field scope's own binding.
+  return discoverFields(b, hash('window'), candidates, pool, grant)
+}
+
+test('only explicit field approval lets duplicate displays change without becoming tools or results', async () => {
+  const { b, inputs, outputs } = mirroredProbe('extra')
+  const pair = b.start.controls.slice(2, 4)
+  pair.forEach((c) => (c.groups = ['Preview']))
+  const { fieldProposal: proposal } = await discover(b)
+  assert.deepEqual(proposal, {
+    approval: proposal.approval,
+    inputs,
+    outputs,
+    passive: [{ title: 'Preview › Text', count: 2 }],
+  })
+  pair[1].value = ''
+  const { fieldProposal: plain } = await discover(b)
+  assert.equal(plain.passive, undefined)
+  assert.notEqual(plain.approval, proposal.approval)
+  await assert.rejects(discover(b, proposal.approval), /FIELDS_APPROVAL/)
+  pair[1].value = 'private display'
+  await assert.rejects(discover(b, plain.approval), /FIELDS_APPROVAL/)
+  assert.deepEqual(b.passes, [])
+  const report = await discover(b, proposal.approval)
+  assert.doesNotMatch(JSON.stringify(report), /private display|modified|desktop_set_text/)
+  assert.equal(report.fieldEvidence.trials.length, 6)
+  for (const t of report.fieldEvidence.trials) {
+    assert.deepEqual(t.changed, [channel, 'desktop_set_linked'])
+    assert.deepEqual(t.echoes, [])
+  }
+})
+
+test('passive approval requires the exact complete safe group and counts every observed slot', async () => {
+  const passive = [{ title: 'Text', count: 2 }]
+  for (const alter of [
+    ([c]) => (c.value = '  '),
+    ([c]) => (c.selected = c.value),
+    ([c]) => (c.kind = 'multiline'),
+    (pair) => pair.forEach((c) => (c.groups = ['Password'])),
+    ([a, b]) => {
+      a.label = 'Preview › Text'
+      b.groups = ['Preview']
+    },
+    ([a, b]) => {
+      a.label = 'Café'
+      b.label = 'Cafe\u0301'
+    },
+  ]) {
+    const { b, inputs, outputs } = mirroredProbe()
+    alter(b.start.controls.slice(2, 4))
+    assert.equal((await discover(b)).fieldProposal.passive, undefined)
+    await assert.rejects(probeFields(b, inputs, outputs, passive), /FIELD_SCOPE/)
+    assert.deepEqual(b.passes, [])
+  }
+  const { b, inputs, outputs } = mirroredProbe()
+  for (const scope of [
+    [],
+    [...passive, ...passive],
+    [{ title: 'Text', count: 3 }],
+    [{ title: 'Other', count: 2 }],
+  ])
+    await assert.rejects(probeFields(b, inputs, outputs, scope), /FIELD_SCOPE/)
+  const add = () =>
+    b.start.controls.splice(2, 0, { ...b.start.controls[2], path: [b.start.controls.length + 20] })
+  while (b.start.controls.length < 16) add()
+  assert.deepEqual((await discover(b)).fieldProposal.passive, [{ title: 'Text', count: 12 }])
+  add()
+  assert.equal((await discover(b)).fieldProposal, null)
+  await assert.rejects(
+    probeFields(b, inputs, outputs, [{ title: 'Text', count: 13 }]),
+    /FIELD_SCOPE/,
+  )
+  assert.deepEqual(b.passes, [])
+})
+
+test('passive scope preserves layout and replay checks, and empty siblings keep exact mirrors', async () => {
+  const blank = mirroredProbe()
+  blank.b.start.controls[3].value = ''
+  await blank.run()
+  const extra = mirroredProbe('extra')
+  extra.b.start.controls[3].value = ''
+  await assert.rejects(extra.run(), /FIELD_CHANGED/)
+  for (const mode of ['layout', 'repeat']) {
+    const { b } = mirroredProbe(mode)
+    const { fieldProposal } = await discover(b)
+    const perform = b.perform
+    b.perform = async (...args) => {
+      const step = await perform(...args)
+      if (b.passes.length === 2) step.after.controls[3].value = 'drift'
+      return step
+    }
+    await assert.rejects(
+      discover(b, fieldProposal.approval),
+      mode === 'layout' ? /FIELD_CHANGED/ : /FIELD_REPEAT/,
+    )
+  }
 })
 
 test('field probes reject unapproved identities, inputs and samples before any writes', async () => {

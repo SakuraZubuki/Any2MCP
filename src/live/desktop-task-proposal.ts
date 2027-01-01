@@ -1,5 +1,5 @@
 import { VERSION } from '../version.js'
-import { operatorForLabel } from './agent-keypad.js'
+import { digitForLabel, keyForLabel } from './desktop-keypad.js'
 import type { Candidate } from './desktop.js'
 import type { Relation } from './desktop-relation.js'
 import { validateTaskExamples } from './desktop-task.js'
@@ -21,9 +21,7 @@ function keypad(presses: Candidate[], task: Discovery, relation: Relation): Grou
   const required = [...digits].sort().concat([...new Set(operations(relation))], '=')
   const controls: Group['controls'] = []
   for (const key of required) {
-    const buttons = presses.filter(({ control: { label } }) =>
-      digits.has(key) ? label === key : operatorForLabel(label) === key,
-    )
+    const buttons = presses.filter((c) => keyForLabel(c.control.label) === key)
     if (buttons.length !== 1) return
     const { name, title } = buttons[0]!
     controls.push({
@@ -45,7 +43,9 @@ export function proposeTask(
 ): TaskProposal | null {
   const relation = validateTaskExamples(task)
   const presses = candidates.filter((c) => c.control.kind === 'press' && !c.control.groups?.length)
-  const hasKeypad = [...'0123456789'].every((key) => presses.some((c) => c.control.label === key))
+  const digits = presses.map((c) => digitForLabel(c.control.label)).filter(Boolean)
+  const hasKeypad = new Set(digits).size === 10
+  if (relation && hasKeypad && digits.length !== 10) return null
   const group =
     relation && hasKeypad
       ? keypad(presses, task, relation)

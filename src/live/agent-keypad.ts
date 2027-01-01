@@ -1,31 +1,33 @@
 import { record, type ObjectValue } from './agent-model.js'
+import { keyForLabel, operatorForLabel } from './desktop-keypad.js'
 
-const operators = new Map<string, string>([
-  ['+', '+'],
-  ['add', '+'],
-  ['plus', '+'],
-  ['加', '+'],
-  ['−', '-'],
-  ['-', '-'],
-  ['subtract', '-'],
-  ['minus', '-'],
-  ['减', '-'],
-  ['×', '*'],
-  ['*', '*'],
-  ['multiply', '*'],
-  ['乘以', '*'],
-  ['乘', '*'],
-  ['÷', '/'],
-  ['/', '/'],
-  ['divide', '/'],
-  ['除以', '/'],
-  ['=', '='],
-  ['equals', '='],
-  ['result', '='],
-])
+export { operatorForLabel }
 
-export function operatorForLabel(label: string) {
-  return operators.get(label.trim().toLowerCase())
+// Some keypads expose a single line of status text and a separate value
+// field. Read only its value and require the same label and status
+// at both observations. Never use an editable tool to enter an expression.
+function displayReader(view: ObjectValue) {
+  if (typeof view.text !== 'string') return
+  if (['', '0'].includes(view.text.trim())) return (v: ObjectValue) => v.text
+  if (/[\p{N}\r\n]/u.test(view.text)) return
+  const field = (v: ObjectValue) => {
+    if (v.text !== view.text || !Array.isArray(v.controls)) return
+    const fields = v.controls.filter((c) => record(c) && c.kind !== 'press')
+    const c = fields[0]
+    if (fields.length === 1 && record(c) && c.kind === 'text' && !c.disabled) return c
+  }
+  const start = field(view)
+  if (
+    !start ||
+    typeof start.label !== 'string' ||
+    !start.label ||
+    (start.value !== '' && start.value !== '0')
+  )
+    return
+  return (v: ObjectValue) => {
+    const c = field(v)
+    return c && c.label === start.label ? c.value : undefined
+  }
 }
 
 // A narrow independent check for an unambiguous literal calculation on a
@@ -51,25 +53,34 @@ export function keypadCheck(goal: string, initial: Record<string, ObjectValue>) 
   const devices = Object.entries(initial).flatMap(([reader, view]) => {
     if (!/^(?:first_|second_)?desktop_read$/.test(reader) || !Array.isArray(view.controls))
       return []
-    if (typeof view.text !== 'string' || !['', '0'].includes(view.text.trim())) return []
+    const read = displayReader(view)
+    if (!read) return []
     const prefix = reader.slice(0, -4)
-    const digits = new Set()
+    const tokens = new Set<string>()
+    let conflict = false
     const keys = new Map<string, string>()
     for (const c of view.controls) {
       if (!record(c) || c.kind !== 'press' || typeof c.label !== 'string') continue
-      const digit = /^[0-9]$/.test(c.label)
-      if (digit) digits.add(c.label)
-      const token = digit ? c.label : operators.get(c.label.toLowerCase())
-      if (token && !c.disabled && typeof c.tool === 'string' && c.tool.startsWith(prefix))
+      const token = keyForLabel(c.label)
+      if (!token) continue
+      if (tokens.has(token)) conflict = true
+      tokens.add(token)
+      if (!c.disabled && typeof c.tool === 'string' && c.tool.startsWith(prefix)) {
+        if (keys.has(c.tool)) conflict = true
         keys.set(c.tool, token)
+      }
     }
     const available = new Set(keys.values())
-    if (digits.size !== 10 || ![...left, op, ...right, '='].every((k) => available.has(k)))
+    if (
+      ![...'0123456789'].every((k) => tokens.has(k)) ||
+      ![...left, op, ...right, '='].every((k) => available.has(k))
+    )
       return []
-    return [{ keys, prefix, reader }]
+    if (conflict) throw Error('LIVE_AGENT_KEYPAD')
+    return [{ keys, prefix, reader, read }]
   })
   if (devices.length !== 1) return
-  const { keys, prefix, reader } = devices[0]!
+  const { keys, prefix, reader, read } = devices[0]!
   let entered = '',
     finished = false
   const expression = left + op + right + '='
@@ -77,19 +88,20 @@ export function keypadCheck(goal: string, initial: Record<string, ObjectValue>) 
     permits(name: string) {
       const token = keys.get(name)
       if (token) return !finished && expression.startsWith(entered + token)
-      if (name === reader || !entered || finished) return true
+      if (name === reader) return true
+      if (name.startsWith(prefix)) return false
+      if (!entered || finished) return true
       // Once input has started, do not pass an unchecked intermediate
       // display to another application or continue with an unknown key.
-      return !name.startsWith(prefix) && Object.hasOwn(initial, name)
+      return Object.hasOwn(initial, name)
     },
     reader,
     verify(display: ObjectValue) {
-      if (
-        typeof display.text !== 'string' ||
-        display.text.trim().replaceAll('−', '-') !== String(reference)
-      )
+      const text = read(display)
+      if (typeof text !== 'string' || text.trim().replaceAll('−', '-') !== String(reference))
         throw Error('LIVE_AGENT_RESULT')
       finished = true
+      return text
     },
     observe(name: string, view: ObjectValue) {
       const key = keys.get(name)

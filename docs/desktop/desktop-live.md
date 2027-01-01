@@ -4,7 +4,7 @@
 
 ## Linux 虚拟桌面
 
-先完成[仓库构建](../../README.md#从桌面软件开始)。以下示例在本机 Docker 中运行真实 GTK 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
+先完成[仓库构建](../../README.md#从桌面软件开始)。以下示例在本机 Docker 中运行真实 GTK 和 Qt 应用，无需操作宿主桌面。先审阅 [Dockerfile](../../examples/desktop-live/Dockerfile)。构建时需要联网，运行时指定本机镜像的完整 ID，禁用网络，不挂载宿主目录。
 
 ```sh
 docker build -t any2mcp-gtk:0.40 - < examples/desktop-live/Dockerfile
@@ -23,6 +23,20 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 3. [Linux 桥](../../runtime/linux/Session.py)通过 [AT-SPI2](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) 读取单窗口。每次连接都会新建 [Xvfb 显示](https://manpages.debian.org/bookworm/xvfb/xvfb-run.1.en.html)和 [D-Bus 会话](https://manpages.debian.org/bookworm/dbus-daemon/dbus-run-session.1.en.html)。本机 Linux 普通用户装齐镜像中的依赖后可去掉 `--linux-image`。此时程序可能访问本机文件和网络。
 
 [手选控件](../installation.md#从-linux-窗口生成工具)需绑定预览摘要，明确指定最多 16 个工具。普通控件的两轮试验按指定顺序执行，只有能重复观察到变化的控件才会发布。按键顺序会影响结果。默认不读取菜单。`--menus` 只列名称，`--menu Edit` 只检查指定分支，按完整路径选取操作。可试用撤销和重做等最初禁用的命令，需要先选能启用它的动作。只在可丢弃的环境试用。菜单名无法保证动作无副作用。暂不接管现有窗口或原地保存文档。
+
+### Qt 应用
+
+按需选择下列三条 `connect` 命令之一。KCalc 和 FeatherPad 用 `TRIAL` 试算或试写。Color Picker 先用 `PROBE` [探测字段变化](#从字段变化发现工具)，核对建议后再用 `TRIAL`。
+
+```sh
+docker build --target qt -t any2mcp-qt:0.55 - < examples/desktop-live/Dockerfile
+QT=$(docker image inspect --format '{{.Id}}' any2mcp-qt:0.55)
+npm run connect -- /usr/bin/kcalc --linux-image "$QT" --discover-operations
+npm run connect -- /usr/bin/featherpad --linux-image "$QT" --menu Edit --discover-operations
+npm run connect -- /usr/bin/color-picker --linux-image "$QT" --discover-fields
+```
+
+镜像中的 `xprop` 在独立 Xvfb 内公布当前会话的[辅助功能总线地址](https://raw.githubusercontent.com/qt/qtbase/5.15/src/platformsupport/linuxaccessibility/dbusconnection.cpp)。预览时不展开 Qt 弹出菜单，执行时只选指定菜单下能核验的直接命令。Color Picker 的两个同名文本框列在 `passive` 中，可随试写联动，不用作输入或结果。它的 Sat 和 Val 上限为 255，输入 210、153、204 可从 HTML 字段读回 `#528fcc`。
 
 ## 按目标生成多个工具
 

@@ -227,6 +227,19 @@ function checkProposal(proposal, { approval, candidates }) {
   if (!unique(chosen.map((c) => c.name))) invalid()
   const last = chosen.find((c) => c.name === finish)
   if (finish !== undefined && last?.control.kind !== 'press') invalid()
+  if (proposal.kind === 'keypad') {
+    const pad = keypadButtons(candidates)
+    const expected = [...'0123456789', ...keypadOperators.keys(), '=']
+      .map((key) => pad.get(key))
+      .filter(Boolean)
+    if (
+      !last ||
+      pad.get('=') !== last ||
+      chosen.length < 12 ||
+      !isDeepStrictEqual(chosen, expected)
+    )
+      invalid()
+  }
   return { approval: proposal.approval, chosen, controls, last, operation }
 }
 
@@ -451,6 +464,26 @@ const keypadOperators = new Map([
   ['desktop_multiply', /^(?:×|\*|multiply|乘以?)$/i],
   ['desktop_divide', /^(?:÷|\/|divide|除以)$/i],
 ])
+// Check the complete preview independently, including keys outside a
+// proposed plan. Display the original captions even for spoken digits.
+function keypadButtons(candidates) {
+  const words = 'zero one two three four five six seven eight nine'.split(' ')
+  const pad = new Map()
+  for (const candidate of candidates) {
+    const { kind, label, groups } = candidate.control
+    if (kind !== 'press' || groups?.length || typeof label !== 'string') continue
+    const index = words.indexOf(label.toLowerCase())
+    let key = index < 0 ? label : String(index)
+    if (/^(?:=|equals|result)$/i.test(label)) key = '='
+    else if (!/^[0-9]$/.test(key)) key = [...keypadOperators].find(([, re]) => re.test(label))?.[0]
+    if (!key) continue
+    if (pad.has(key)) invalidSuggestion()
+    pad.set(key, candidate)
+  }
+  const roles = new Set([...pad.values()].map((c) => c.control.role))
+  if (roles.size !== 1 || ![...'0123456789'].every((k) => pad.has(k))) invalidSuggestion()
+  return pad
+}
 function reviewPlan(plan, candidates) {
   const { kind, tools, name, result } = plan ?? {}
   if (
@@ -477,18 +510,11 @@ function reviewPlan(plan, candidates) {
   }
   if (kind !== 'keypad' || tools.length !== 12) invalidSuggestion()
   const chosen = tools.map((t) => suggestedControl(t, candidates))
+  const pad = keypadButtons(candidates)
+  const expected = [...'0123456789', name, '=']
   if (
-    !chosen.every(
-      ({ control: c }, i) =>
-        c.kind === 'press' &&
-        c.role === chosen[0].control.role &&
-        !c.groups?.length &&
-        (i < 10
-          ? c.label === String(i)
-          : i === 10
-            ? keypadOperators.get(name)?.test(c.label)
-            : /^(?:=|equals|result)$/i.test(c.label)),
-    )
+    !keypadOperators.has(name) ||
+    !chosen.every((candidate, i) => candidate === pad.get(expected[i]))
   )
     invalidSuggestion()
   return { chosen }
@@ -522,11 +548,11 @@ async function approveFields({ fieldProposal, identity, suggestions, fieldEviden
     console.log('没有可独立试验的字段，已保留只读服务。')
     return { scope: [] }
   }
-  const { approval, inputs, outputs } = fieldProposal ?? {}
+  const { approval, inputs, outputs, passive } = fieldProposal ?? {}
   if (
     !digest(approval) ||
     approval === identity.approval ||
-    !isDeepStrictEqual(fieldProposal, { approval, inputs, outputs })
+    !isDeepStrictEqual(fieldProposal, { approval, inputs, outputs, ...(passive && { passive }) })
   )
     invalidSuggestion()
   for (const [fields, write] of [
@@ -551,6 +577,35 @@ async function approveFields({ fieldProposal, identity, suggestions, fieldEviden
     if (!unique(fields.map((f) => f.name))) invalidSuggestion()
   }
   if (!inputs.every((i) => outputs.some((o) => i.name === o.name))) invalidSuggestion()
+  if (passive !== undefined) {
+    if (!Array.isArray(passive) || !passive.length || passive.length > 8) invalidSuggestion()
+    const taken = new Set(identity.candidates.map((c) => c.title.normalize('NFC')))
+    let total = outputs.length
+    for (const item of passive) {
+      const { title, count } = item ?? {}
+      if (
+        !isDeepStrictEqual(item, { title, count }) ||
+        typeof title !== 'string' ||
+        !title.trim() ||
+        title.length > 864 ||
+        /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(title) ||
+        taken.has(title.normalize('NFC')) ||
+        !Number.isInteger(count) ||
+        count < 2
+      )
+        invalidSuggestion()
+      total += count
+      if (total > 16) invalidSuggestion()
+      taken.add(title.normalize('NFC'))
+    }
+    for (const { title, count } of passive)
+      console.log(
+        '允许同步变化的同名文本框',
+        pretty(title),
+        count,
+        '个，仅观察，不会写入或用作结果。',
+      )
+  }
   console.log('将在临时实例中反复写入以下字段。每行列出三个试写值。')
   for (const { title, samples } of inputs) console.log('试写', pretty(title), pretty(samples))
   console.log('可能读取的结果字段', pretty(outputs.map((o) => o.title)))

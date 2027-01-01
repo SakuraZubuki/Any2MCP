@@ -476,6 +476,69 @@ test('an invalid numeric continuation never reaches the app, and a second displa
   }
 })
 
+test('spoken keys require exact presses and read a single result field independently of status', async (t) => {
+  const labels = 'Zero One Two Three Four Five Six Seven Eight Nine Add Equals'.split(' ')
+  const pad = labels.map((label) => ({
+    kind: 'press',
+    label,
+    tool: 'desktop_press_' + label.toLowerCase(),
+  }))
+  const entry = 'desktop_set_field'
+  const tools = [
+    reader(),
+    setter(entry),
+    ...pad.map(({ tool: name }) => ({
+      name,
+      annotations: { readOnlyHint: false },
+      inputSchema: { type: 'object', properties: {} },
+    })),
+  ]
+  for (const scenario of ['match', 'changed', 'renamed', 'collision']) {
+    let value = ''
+    const fixturePad = scenario === 'collision' ? [...pad, { kind: 'press', label: '1' }] : pad
+    const f = await fixture(
+      t,
+      tools,
+      (name) => {
+        const reading = name === 'desktop_read'
+        const final = reading && value === '3'
+        if (!reading) value = name.endsWith('_equals') ? '3' : '1+2'
+        const result = {
+          kind: 'text',
+          label: final && scenario === 'renamed' ? 'Other' : 'Display',
+          value: final && scenario === 'changed' ? '8' : value,
+          tool: entry,
+        }
+        return {
+          title: 'Calculator',
+          text: 'MODE',
+          controls: [...fixturePad, result],
+          applied: !reading,
+        }
+      },
+      [
+        { tool: entry, input: { value: '1+2' } },
+        ...[1, 10, 2, 11].map((i) => ({ tool: pad[i].tool, input: {} })),
+        answer,
+      ],
+    )
+    const run = f.run('计算 1 + 2。', 6)
+    if (scenario === 'match')
+      assert.deepEqual((await run).checkedDisplay, { reader: 'desktop_read', text: '3' })
+    else
+      await assert.rejects(
+        run,
+        scenario === 'collision' ? /LIVE_AGENT_KEYPAD/ : /LIVE_AGENT_RESULT/,
+      )
+    assert.deepEqual(
+      f.calls.map((c) => c.name),
+      scenario === 'collision'
+        ? ['desktop_read']
+        : ['desktop_read', ...[1, 10, 2, 11].map((i) => pad[i].tool), 'desktop_read'],
+    )
+  }
+})
+
 test('only observed numeric directions can exclude an opposite action before dispatch', async (t) => {
   const command = (n, direction) => ({
     ...setter('desktop_effect_press_' + n),

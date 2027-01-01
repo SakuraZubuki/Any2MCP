@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simulateDesktopGoals } from './live-model-peer.mjs'
 import test from 'node:test'
 import { call } from '../dist/client.js'
 import { createLive, reviewDesktop, withLive } from '../dist/live/index.js'
+import { manifest, seal } from '../dist/live/manifest.js'
+import { VERSION } from '../dist/version.js'
 
 const linuxImage = process.env.ANY2MCP_ATSPI_IMAGE
 const linux = {
@@ -23,6 +25,48 @@ async function snapshot(dir) {
   const files = (await readdir(dir)).sort()
   return Promise.all(files.map(async (name) => [name, await readFile(join(dir, name))]))
 }
+
+test('an image-backed review requires an explicit image before examining any application', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'any2mcp-review-grant-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const digest = 'a'.repeat(64)
+  const file = '/usr/bin/example'
+  // Deliberately omit the window evidence. Even an explicitly granted
+  // replacement must stop at proof validation, before process inspection.
+  const old = manifest.parse({
+    version: 1,
+    engine: VERSION,
+    edit: true,
+    visible: false,
+    source: {
+      type: 'desktop',
+      file,
+      digest,
+      controls: [],
+      image: 'sha256:' + digest,
+      linux: {
+        name: 'Example',
+        launcher: '/usr/share/applications/example.desktop',
+        launcherDigest: digest,
+        executableDigest: digest,
+      },
+      selected: ['desktop_set_document', 'desktop_menu_edit_duplicate'],
+      trials: true,
+      approval: digest,
+      menus: ['Edit'],
+      learnText: true,
+    },
+    identity: {},
+    actions: [{ name: 'desktop_read', mutates: false, description: 'Read', inputSchema: {} }],
+  })
+  await writeFile(join(root, 'live.json'), JSON.stringify(old))
+  const options = { confirmOpen: true, pin: seal(old) }
+  await assert.rejects(reviewDesktop(root, file, options), /DESKTOP_IMAGE_GRANT/)
+  await assert.rejects(
+    reviewDesktop(root, file, { ...options, linuxImage: 'sha256:' + 'b'.repeat(64) }),
+    /DESKTOP_REVIEW_PROOF/,
+  )
+})
 
 test(
   'review narrows a Mousepad service and cannot restore skipped operations',
@@ -214,6 +258,11 @@ test(
     const review = (options) =>
       reviewDesktop(original, target, { ...upgrade, pin: old.pin, ...options })
     await assert.rejects(review({ pin: '0'.repeat(64) }), /LIVE_PIN/)
+    // Even on Linux a failed assertion must not launch the host's editor.
+    await assert.rejects(
+      reviewDesktop(original, root, { confirmOpen: true, pin: old.pin }),
+      /DESKTOP_IMAGE_GRANT/,
+    )
     const all = await review({})
     assert.equal(all.phase, 'preview')
     assert.equal(all.service, null)

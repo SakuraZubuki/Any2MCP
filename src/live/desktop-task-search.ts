@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { ensureDesktop as check } from './desktop-host.js'
+import { digitForLabel } from './desktop-keypad.js'
 import type { Relation } from './desktop-relation.js'
 import type { Plan } from './desktop-trace.js'
 
@@ -56,7 +57,7 @@ function* candidates(
     check(
       !fields.length &&
         relation &&
-        presses.some((c) => c.name === finish && c.kind === 'press' && !/^[0-9]$/.test(c.label)),
+        presses.some((c) => c.name === finish && c.kind === 'press' && !digitForLabel(c.label)),
       'TASK_SCOPE',
     )
   if (fields.length) {
@@ -67,8 +68,14 @@ function* candidates(
           yield { steps: [...values, ...commands], digits: {} }
     return
   }
-  const keys = presses.filter((c) => c.kind === 'press' && /^[0-9]$/.test(c.label))
-  const commands = presses.filter((c) => !keys.includes(c) && c.name !== finish)
+  const keys = new Map<string, string>()
+  const commands = presses.filter((c) => {
+    const digit = c.kind === 'press' && digitForLabel(c.label)
+    if (!digit) return c.name !== finish
+    check(!keys.has(digit), 'TASK_DIGIT')
+    keys.set(digit, c.name)
+    return false
+  })
   const order = relation ? operands(relation) : names
   const digits: Record<string, string> = {}
   check(order.length === 1 || relation, 'TASK_ORDER')
@@ -77,9 +84,9 @@ function* candidates(
       const value = row.input[name]!
       check(/^[0-9]{1,6}$/.test(value), 'TASK_INPUT')
       for (const digit of value) {
-        const matches = keys.filter((k) => k.label === digit)
-        check(matches.length === 1, 'TASK_DIGIT')
-        digits[digit] = matches[0]!.name
+        const tool = keys.get(digit)
+        check(tool, 'TASK_DIGIT')
+        digits[digit] = tool
       }
     }
   if (finish !== undefined) {

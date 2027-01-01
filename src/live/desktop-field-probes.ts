@@ -2,6 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { effectSamples } from './desktop-effect-samples.js'
 import { ensureDesktop as check, type DesktopView } from './desktop-host.js'
 import type { TaskBinding } from './desktop-task.js'
+import { suitableForTrial } from './desktop-task-suggest.js'
 import { inspect, locate } from './desktop.js'
 import { hash } from './local.js'
 
@@ -15,8 +16,43 @@ export type FieldTrial = {
   echoes: string[]
 }
 export type FieldEvidence = { trials: FieldTrial[]; repeats: 2 }
+export type PassiveGroup = { title: string; count: number }
 
 const stamp = (view: DesktopView) => hash(JSON.stringify(view))
+const title = (c: DesktopView['controls'][number]) => [...(c.groups ?? []), c.label].join(' › ')
+
+// Match inspect's display identity, but require every member of a collision
+// to have the same literal caption and ancestry. Never promote it to a tool.
+export function passiveGroups(view: DesktopView): PassiveGroup[] {
+  const visible = new Set(inspect(view).map((c) => c.title.normalize('NFC')))
+  const groups = new Map<string, DesktopView['controls']>()
+  for (const c of view.controls) {
+    const key = title(c).normalize('NFC')
+    if (visible.has(key)) continue
+    const members = groups.get(key) ?? []
+    members.push(c)
+    groups.set(key, members)
+  }
+  const result: PassiveGroup[] = []
+  for (const members of groups.values()) {
+    const first = members[0]!
+    if (
+      members.length >= 2 &&
+      suitableForTrial(title(first), 'read') &&
+      members.every(
+        (c) =>
+          c.kind === 'text' &&
+          c.label === first.label &&
+          same(c.groups, first.groups) &&
+          c.selected === undefined &&
+          typeof c.value === 'string' &&
+          c.value.trim(),
+      )
+    )
+      result.push({ title: title(first), count: members.length })
+  }
+  return result
+}
 
 // A number can be mirrored by a text field with extra decimal places.
 function echo(value: number | string, requested: number | string) {
@@ -33,13 +69,16 @@ export async function probeFields(
   b: TaskBinding,
   inputs: (Field & { samples: string[] })[],
   outputs: Field[],
+  passive?: PassiveGroup[],
 ): Promise<FieldEvidence> {
   const { start } = b
+  if (passive !== undefined) check(same(passive, passiveGroups(start)), 'FIELD_SCOPE')
+  const observedTitles = new Set(passive?.map((group) => group.title))
   check(
     inputs.length >= 1 &&
       inputs.length <= 8 &&
       outputs.length >= 1 &&
-      outputs.length <= 16 &&
+      outputs.length + (passive ?? []).reduce((n, group) => n + group.count, 0) <= 16 &&
       same(
         b.actions,
         inputs.map((f) => f.name),
@@ -69,9 +108,8 @@ export async function probeFields(
     return { ...field, samples: [...samples], i }
   })
 
-  // A range may have its own unnamed text display. Only identical text
-  // captions omitted by inspect qualify, and only as exact integer mirrors.
-  // These slots never enter fields or setters.
+  // Unapproved duplicate displays must still be exact integer mirrors.
+  // Neither group contributes inputs, outputs or dependency observations.
   const shadows = start.controls.flatMap((c, i) =>
     c.kind === 'text' &&
     start.controls.some(
@@ -85,6 +123,7 @@ export async function probeFields(
       ? [i]
       : [],
   )
+  const mirrors = shadows.filter((i) => !observedTitles.has(title(start.controls[i]!)))
   const allowed = new Set([...fields.map((f) => f.slot), ...shadows])
   const layout = (v: DesktopView) => ({
     ...v,
@@ -131,12 +170,12 @@ export async function probeFields(
         check(input, 'FIELD_VALUE')
         const requested = numeric ? Number(input) : input
         const before = stamp(view)
-        const previous = shadows.map((j) => view.controls[j]!.value)
+        const previous = mirrors.map((j) => view.controls[j]!.value)
         const { after, applied } = await b.perform(view, c, requested)
         check(applied, 'FIELD_VALUE')
         const now = observe(after)
         check(now[index] === requested, 'FIELD_VALUE')
-        for (const [k, j] of shadows.entries()) {
+        for (const [k, j] of mirrors.entries()) {
           const text = after.controls[j]!.value
           if (text !== previous[k])
             check(

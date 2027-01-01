@@ -1005,10 +1005,10 @@ export async function runAgent(
       }
     if (keypad?.observe(tool, output)) {
       const display = await invoke(client, keypad.reader, {})
-      keypad.verify(display)
-      checkedDisplay = { reader: keypad.reader, text: display.text as string }
+      const text = keypad.verify(display)
+      checkedDisplay = { reader: keypad.reader, text }
       update(keypad.reader.slice(0, -4), display)
-      onEvent?.({ type: 'checked-display', tool: keypad.reader, text: display.text })
+      onEvent?.({ type: 'checked-display', tool: keypad.reader, text })
     }
     replacement?.observe(tool, output, recordNames)
     if (search) hint += '\n' + (search.observe(tool, output, rows) ?? '')

@@ -90,27 +90,62 @@ def enabled(states):
     return states.contains(S.ENABLED) and states.contains(S.SENSITIVE)
 
 
+def contents_of(node):
+    # Length and content arrive via separate calls. A display can update
+    # between them. Retry the read only if its length actually moved.
+    for _ in range(3):
+        count = Atspi.Text.get_character_count(node)
+        require(0 <= count <= 4096, "LIMIT")
+        text = Atspi.Text.get_text(node, 0, count) if count else ""
+        if count == Atspi.Text.get_character_count(node):
+            break
+    else:
+        raise Failure("READ")
+    require(text is not None and "\0" not in text, "READ")
+    units = size(text)
+    # GTK indexes Unicode code points, whereas Qt can use UTF-16 units.
+    # Only trust an offset convention that accounts for the entire readback.
+    require(units <= 4096, "LIMIT")
+    require(count in (len(text), units), "READ")
+    return text, count
+
+
 def text_of(node):
-    count = Atspi.Text.get_character_count(node)
-    require(0 <= count <= 4096, "LIMIT")
-    text = Atspi.Text.get_text(node, 0, count) if count else ""
-    require(text is not None and len(text) == count and "\0" not in text, "READ")
-    require(size(text) <= 4096, "LIMIT")
-    return text
+    return contents_of(node)[0]
+
+
+def selection(node, text, count):
+    region = Atspi.Text.get_selection(node, 0)
+    if not region or not 0 <= region.start_offset < region.end_offset <= count:
+        return None
+    start, end = region.start_offset, region.end_offset
+    if count == len(text):
+        selected = text[start:end]
+    else:
+        try:
+            selected = text.encode("utf-16-le")[2 * start:2 * end].decode("utf-16-le")
+        except UnicodeDecodeError:
+            # The application reported a boundary inside a surrogate pair.
+            return None
+    return selected if Atspi.Text.get_text(node, start, end) == selected else None
 
 
 def click(node):
     # Select a single semantic action, never an arbitrary action index.
     count = Atspi.Action.get_n_actions(node)
     require(0 <= count <= 12, "LIMIT")
-    actions = [i for i in range(count) if Atspi.Action.get_action_name(node, i) in
-               ("click", "press", "toggle", "activate")]
+    names = ("click", "press", "toggle", "activate")
+    # Qt publishes Press and SetFocus as distinct actions. Never use focus
+    # as an alternative to a missing or ambiguous press.
+    if role_of(node) in ("BUTTON", "PUSH_BUTTON", "MENU_ITEM"):
+        names += ("Press",)
+    actions = [i for i in range(count) if Atspi.Action.get_action_name(node, i) in names]
     return actions[0] if len(actions) == 1 else None
 
 
 # A toggle button may be momentary. Offer one press without promising a
 # persistent boolean value. Only CHECK_BOX is a boolean setter.
-BUTTONS = {"PUSH_BUTTON": "press", "TOGGLE_BUTTON": "press",
+BUTTONS = {"PUSH_BUTTON": "press", "TOGGLE_BUTTON": "press", "BUTTON": "press",
            "CHECK_BOX": "check", "RADIO_BUTTON": "radio"}
 SKIP = {"MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM",
         "TOOL_BAR", "SCROLL_BAR", "LINK", "SEPARATOR", "HEADER", "TITLE_BAR"}
@@ -128,6 +163,11 @@ EXCLUDED = re.compile(
 )
 
 
+def sole_action(node, name):
+    return ("Action" in node.get_interfaces() and Atspi.Action.get_n_actions(node) == 1
+            and Atspi.Action.get_action_name(node, 0) == name)
+
+
 class Snapshot:
     def __init__(self, session):
         self.session = session
@@ -136,6 +176,7 @@ class Snapshot:
         self.lines = []
         self.menus = []
         self.bar = None
+        self.popups = {}
         self.window = session.window()
         self.caption = self.window.get_name() or ""
         require(size(self.caption) <= 240, "LIMIT")
@@ -153,6 +194,30 @@ class Snapshot:
             require(len(self.lines) < 180, "LIMIT")
             self.lines.append(text)
 
+    def inline(self, node, path):
+        # Qt may expose a child widget inside an existing layout as a
+        # Dialog or Frame. Never accept top-level or independently operable
+        # windows, or an element outside the parent's screen bounds.
+        if (len(path) < 2 or self.session.app.get_toolkit_name() != "Qt" or node.get_name()
+                or "Window" in node.get_interfaces() or "Component" not in node.get_interfaces()
+                or "Action" not in node.get_interfaces() or Atspi.Action.get_n_actions(node) != 0):
+            return False
+        states = available(node)
+        if any(states.contains(s) for s in (S.MODAL, S.ACTIVE, S.FOCUSABLE, S.RESIZABLE, S.TRANSIENT)):
+            return False
+        parent = node.get_parent()
+        self.session.owner(parent)
+        if parent == self.window or role_of(parent) not in ("FILLER", "PANEL", "DIALOG"):
+            return False
+        bounds = Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN)
+        for ancestor in (parent, self.window):
+            rect = Atspi.Component.get_extents(ancestor, Atspi.CoordType.SCREEN)
+            if not (0 < bounds.width <= rect.width and 0 < bounds.height <= rect.height
+                    and rect.x <= bounds.x <= rect.x + rect.width - bounds.width
+                    and rect.y <= bounds.y <= rect.y + rect.height - bounds.height):
+                return False
+        return True
+
     def visit(self, node, path, groups):
         self.count += 1
         require(self.count <= 480 and len(path) <= 18, "LIMIT")
@@ -169,10 +234,10 @@ class Snapshot:
         if not visible(states):
             return
         require(role != "PASSWORD_TEXT", "PROTECTED")
-        require(role not in POPUPS and not states.contains(S.MODAL), "WINDOW")
-        require(role != "FRAME" or not path, "WINDOW")
-        # GTK can embed a chooser inside the sole application frame. Never
-        # treat a separate window, dialog or modal as an inline control.
+        require(not states.contains(S.MODAL), "WINDOW")
+        if role in POPUPS or (role == "FRAME" and path):
+            require(role in ("FRAME", "DIALOG") and self.inline(node, path), "WINDOW")
+        # GTK can embed a chooser inside the sole application frame.
         if role == "COLOR_CHOOSER":
             require(path and "Window" not in node.get_interfaces(), "WINDOW")
 
@@ -202,9 +267,10 @@ class Snapshot:
         for index in range(count):
             self.visit(node.get_child_at_index(index), path + [index], groups)
 
-    def menu_items(self, parent, path, groups):
-        # GTK exposes a collapsed branch as VISIBLE but not SHOWING. Never
-        # click an ancestor to discover children or change keyboard focus.
+    def menu_items(self, parent, path, groups, popup=False):
+        # GTK marks collapsed items VISIBLE. Qt's direct popup children
+        # carry neither visibility flag until opened. Read descriptions
+        # only here; no menu action is needed to obtain the candidate list.
         count = parent.get_child_count()
         require(0 <= count <= (128 if groups else 32) and count + self.count <= 480
                 and len(path) < 18, "LIMIT")
@@ -217,7 +283,7 @@ class Snapshot:
             if role not in ("MENU", "MENU_ITEM", "CHECK_MENU_ITEM", "RADIO_MENU_ITEM"):
                 continue
             states = available(node)
-            if not states.contains(S.VISIBLE) or (not groups and not visible(states)):
+            if not popup and (not states.contains(S.VISIBLE) or (not groups and not visible(states))):
                 continue
             name = label(node.get_name())
             if not name or PRIVATE.search(name):
@@ -229,15 +295,26 @@ class Snapshot:
             if sum(item[0] == normalized for item in items) != 1:
                 continue
             if not groups:
-                if role != "MENU":
+                if role != "MENU" and not (
+                        role == "MENU_ITEM" and enabled(states) and not states.contains(S.MODAL)
+                        and node.get_child_count() == 1 and sole_action(node, "ShowMenu")):
                     continue
                 self.menus.append(name)
                 if name not in self.session.menus:
                     continue
             if EXCLUDED.search(name):
                 continue
+            if not groups and role == "MENU_ITEM":
+                child = node.get_child_at_index(0)
+                self.session.owner(child)
+                require(role_of(child) == "POPUP_MENU" and not available(child).contains(S.MODAL),
+                        "WINDOW")
+                self.count += 1
+                self.popups[name] = (node, child)
+                self.menu_items(child, child_path + [0], [name], popup=True)
+                continue
             if role == "MENU":
-                if len(groups) < 6 and enabled(states):
+                if not popup and len(groups) < 6 and enabled(states):
                     self.menu_items(node, child_path, groups + [name])
                 continue
             if (role != "MENU_ITEM" or node.get_child_count() != 0
@@ -245,7 +322,11 @@ class Snapshot:
                 continue
             # Disabled commands can acquire their sole action later, e.g.
             # Undo after the first edit. Recheck the action before dispatch.
-            if enabled(states) and click(node) is None:
+            if popup:
+                require(not states.contains(S.MODAL), "WINDOW")
+                if not sole_action(node, "Press"):
+                    continue
+            elif enabled(states) and click(node) is None:
                 continue
             require(len(self.targets) < 64, "LIMIT")
             self.targets.append((dict(
@@ -297,8 +378,9 @@ class Snapshot:
         if role in ("TEXT", "ENTRY"):
             if "Text" not in interfaces:
                 return
-            text = text_of(node)
-            if not states.contains(S.EDITABLE) or "EditableText" not in interfaces:
+            text, count = contents_of(node)
+            if (states.contains(S.READ_ONLY) or not states.contains(S.EDITABLE)
+                    or "EditableText" not in interfaces):
                 self.add_text(text, True)
                 return
             multiline = states.contains(S.MULTI_LINE)
@@ -308,12 +390,9 @@ class Snapshot:
             control["value"] = text
             self.add_text(text)
             if multiline and text and Atspi.Text.get_n_selections(node) == 1:
-                region = Atspi.Text.get_selection(node, 0)
-                if region and 0 <= region.start_offset < region.end_offset <= len(text):
-                    start, end = region.start_offset, region.end_offset
-                    selected = text[start:end]
-                    if Atspi.Text.get_text(node, start, end) == selected:
-                        control["selected"] = selected
+                selected = selection(node, text, count)
+                if selected:
+                    control["selected"] = selected
         elif role in ("SLIDER", "SPIN_BUTTON"):
             if "Value" not in interfaces:
                 return
@@ -322,6 +401,9 @@ class Snapshot:
             value = Atspi.Value.get_current_value(node)
             require(all(map(math.isfinite, (low, high, value))) and low < high
                     and low <= value <= high, "READ")
+            if states.contains(S.READ_ONLY):
+                self.add_text(str(value), True)
+                return
             control.update(kind="range", min=low, max=high, value=str(value))
         else:
             if "Action" not in interfaces or click(node) is None:
@@ -397,6 +479,61 @@ class Session:
                 and not states.contains(S.ICONIFIED) and not states.contains(S.MODAL), "WINDOW")
         return window
 
+    def act_popup(self, fresh, target, node):
+        # Only the unique, reviewed heading may be toggled. Check both
+        # objects again after expansion; never dispatch to a hidden leaf.
+        name, = target["groups"]
+        heading, popup = fresh.popups[name]
+
+        def check_branch(snapshot):
+            require(snapshot.window == fresh.window and snapshot.bar == fresh.bar
+                    and snapshot.popups.get(name) == (heading, popup)
+                    and name in self.menus and snapshot.menus.count(name) == 1, "CONTROL")
+            for item in (heading, popup):
+                self.owner(item)
+                item.clear_cache()
+            states = available(heading)
+            require(visible(states) and enabled(states) and not states.contains(S.MODAL)
+                    and role_of(heading) == "MENU_ITEM" and label(heading.get_name()) == name
+                    and sole_action(heading, "ShowMenu") and heading.get_child_count() == 1
+                    and heading.get_child_at_index(0) == popup and role_of(popup) == "POPUP_MENU"
+                    and self.window() == fresh.window, "CONTROL")
+            states = available(popup)
+            require(enabled(states) and not states.contains(S.MODAL)
+                    and states.contains(S.VISIBLE) == states.contains(S.SHOWING), "WINDOW")
+            return visible(states)
+
+        require(not check_branch(fresh), "CONTROL")
+        require(Atspi.Action.do_action(heading, 0), "ACTION")
+        settle(0.09)
+        opened = Snapshot(self)
+
+        # Opening a popup can refresh the enabled flags of its other
+        # commands. Keep every other attribute and the complete target.
+        def stable(view):
+            def sibling(c):
+                return (c["kind"] == "menu" and c["groups"] == target["groups"]
+                        and c["path"] != target["path"])
+            return {**view, "controls": [
+                {**c, "disabled": False} if sibling(c) else c for c in view["controls"]
+            ]}
+        require(check_branch(opened) and stable(opened.view) == stable(fresh.view)
+                and opened.find(target) == node, "CONTROL")
+        self.owner(node)
+        node.clear_cache()
+        states = available(node)
+        require(visible(states) and enabled(states) and not states.contains(S.MODAL)
+                and role_of(node) == "MENU_ITEM" and node.get_child_count() == 0
+                and popup.get_child_at_index(target["path"][-1]) == node
+                and label(node.get_name()) == target["label"] and sole_action(node, "Press")
+                and self.window() == fresh.window, "CONTROL")
+        require(Atspi.Action.do_action(node, 0), "ACTION")
+        settle(0.09)
+        if check_branch(Snapshot(self)):
+            require(Atspi.Action.do_action(heading, 0), "ACTION")
+            settle(0.09)
+            require(not check_branch(Snapshot(self)), "CONTROL")
+
     def act(self, previous, request):
         target = request["target"]
         require(isinstance(target, dict) and request.keys() <= {"target", "value"}, "INPUT")
@@ -410,10 +547,15 @@ class Session:
         require(enabled(states), "CONTROL")
         if kind == "menu":
             require(self.menus and target["groups"][0] in self.menus
-                    and fresh.view == previous.view and states.contains(S.VISIBLE)
+                    and fresh.view == previous.view and "value" not in request
                     and role_of(node) == "MENU_ITEM" and node.get_child_count() == 0
                     and label(node.get_name()) == target["label"]
                     and self.window() == previous.window, "CONTROL")
+            name = target["groups"][0]
+            require(previous.popups.get(name) == fresh.popups.get(name), "CONTROL")
+            if name in fresh.popups:
+                return self.act_popup(fresh, target, node)
+            require(states.contains(S.VISIBLE), "CONTROL")
         else:
             require(visible(states), "CONTROL")
         value = request.get("value")
@@ -423,9 +565,10 @@ class Session:
             require(not any(unicodedata.category(ch) == "Cc" and ch not in allowed
                             for ch in value) and not re.search("[\u202a-\u202e\u2066-\u2069]", value),
                     "INPUT")
-            require(states.contains(S.EDITABLE), "CONTROL")
+            require(states.contains(S.EDITABLE) and not states.contains(S.READ_ONLY), "CONTROL")
             success = Atspi.EditableText.set_text_contents(node, value)
         elif kind == "range":
+            require(not states.contains(S.READ_ONLY), "CONTROL")
             require(type(value) in (int, float) and target["min"] <= value <= target["max"],
                     "INPUT")
             success = Atspi.Value.set_current_value(node, value)
@@ -461,6 +604,28 @@ class Session:
             reply(view=current.view)
 
 
+def advertise_bus(root):
+    # Some Qt bridges query the X root before their asynchronous D-Bus
+    # lookup completes. Advertise only this disposable session's own local
+    # socket on its private display, never an address from the caller.
+    if not os.path.isfile("/usr/bin/xprop"):
+        return
+    from gi.repository import Gio
+    conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    bus = Gio.DBusProxy.new_sync(conn, Gio.DBusProxyFlags.NONE, None, "org.a11y.Bus",
+                                 "/org/a11y/bus", "org.a11y.Bus", None)
+    bus.set_default_timeout(1500)
+    address = bus.GetAddress()
+    display = os.environ["DISPLAY"].split(".")[0][1:]
+    socket = "unix:path=" + root + "/at-spi/bus_" + display
+    if not re.fullmatch(re.escape(socket) + r"(?:,guid=[0-9a-f]{32})?", address):
+        return
+    result = subprocess.run(["/usr/bin/xprop", "-root", "-f", "AT_SPI_BUS", "8s",
+                             "-set", "AT_SPI_BUS", address], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+    require(result.returncode == 0, "SESSION")
+
+
 def run():
     require(sys.platform == "linux" and len(sys.argv) in (3, 4) and os.geteuid() != 0, "INPUT")
     executable, root = sys.argv[1:3]
@@ -485,7 +650,10 @@ def run():
     require(Atspi.init() == 0, "SESSION")
     desktop = Atspi.get_desktop(0)
     require(desktop is not None and desktop.get_child_count() == 0, "SESSION")
-    env = dict(os.environ, NO_AT_BRIDGE="0", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory")
+    advertise_bus(root)
+    # A private bus has no desktop session manager to enable Qt's bridge.
+    env = dict(os.environ, NO_AT_BRIDGE="0", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
+               QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1")
     process = subprocess.Popen([executable], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
