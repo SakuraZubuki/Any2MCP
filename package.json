@@ -1,6 +1,6 @@
 {
   "name": "any2mcp",
-  "version": "0.65.0",
+  "version": "0.66.0",
   "private": true,
   "description": "Turn authorized software demonstrations and documented interfaces into verifiable MCP tools.",
   "type": "module",
@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "verify": "npm run check && npm run build && node --test --test-concurrency=2 test/contract.test.mjs test/rea.test.mjs test/live-linux*.test.mjs test/live-sdef.test.mjs test/live-application.test.mjs test/live-native-*.test.mjs test/live-desktop*.test.mjs && node --test --test-name-pattern=\"^connect desktop\" test/live-connect.test.mjs",
+    "verify": "npm run check && npm run build && node --test --test-concurrency=2 test/contract.test.mjs test/rea.test.mjs test/app-kit*.test.mjs test/live-linux*.test.mjs test/live-sdef.test.mjs test/live-application.test.mjs test/live-native-*.test.mjs test/live-desktop*.test.mjs && node --test --test-name-pattern=\"^connect desktop\" test/live-connect.test.mjs",
     "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
     "demo": "npm run build && node examples/demo.mjs",
     "start": "node dist/cli.js",

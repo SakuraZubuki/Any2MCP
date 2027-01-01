@@ -2,6 +2,10 @@
 
 给出桌面软件或本地网页，生成一个 MCP Server，让 AI 自己选工具、执行任务、检查结果。当前是私有原型，**还不能为任意软件自动生成可用的服务**。
 
+## 用自己的 Agent 开发业务工具
+
+[App Kit](docs/installation.md#用自己的-agent-开发业务工具) 提供开发用 MCP 和独立的业务服务。先按下方步骤构建，再运行 `node dist/cli.js app-kit init --demo --out .any2mcp/first-app`，将生成的 `author.json` 接入 Agent。可以让它“只生成一个把歌曲加入指定歌单的工具，用 song 和 mix 作参数，先给我看绑定关系”。四个示例都使用本地合成数据。接入自己的软件需要提供可信适配器和可核对的示范。源码包含[腾讯会议预约示例](examples/app-kit/tmeet.mjs)和[网易云歌单模板](examples/app-kit/ncm.mjs)，均默认关闭，尚未用真实账号验证。
+
 ## 从桌面软件开始
 
 使用 Node.js 20.19+ 和 npm 在仓库根目录构建。

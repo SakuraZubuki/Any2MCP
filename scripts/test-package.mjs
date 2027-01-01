@@ -78,6 +78,26 @@ try {
   assert.match(connect('\n', ...previewArgs, 'sha256:' + '0'.repeat(64)), /OPEN/)
   assert.deepEqual(await readdir(work), [])
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
+  const demoKit = request('app-kit', 'init', '--demo', '--out', 'app-example')
+  assert.deepEqual(demoKit.verified, [])
+  const kitService = request('app-kit', 'build', demoKit.root)
+  assert.equal(kitService.plans.length, 4)
+  const kitClient = new Client({ name: 'kit-install', version: '1' })
+  try {
+    const { app } = JSON.parse(await readFile(kitService.config, 'utf8')).mcpServers
+    await kitClient.connect(new StdioClientTransport({ ...app, cwd: work }))
+    assert.deepEqual(
+      (await kitClient.listTools()).tools.map((t) => t.name),
+      kitService.plans.map((p) => p.name),
+    )
+    const result = await kitClient.callTool({
+      name: 'like_track',
+      arguments: { trackId: 'item5', requestId: 'demo_install_001' },
+    })
+    assert.equal(result.structuredContent.status, 'approval_required')
+  } finally {
+    await kitClient.close()
+  }
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
   const image = process.env.ANY2MCP_ATSPI_IMAGE

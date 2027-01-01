@@ -387,6 +387,23 @@ export async function inspectBundle(file: string): Promise<BundleDefinition> {
   }
 }
 
+// URL registrations are hints for an adapter author, never permission to
+// launch a URL or evidence that a business operation exists.
+export async function inspectRegistration(file: string) {
+  const { keys, infoDigest } = await metadata(file)
+  const schemes = array(keys.get('CFBundleURLTypes')).flatMap((record) =>
+    strings(dictionaryKeys(record).get('CFBundleURLSchemes')).filter(
+      (s) => /^[a-z][a-z0-9+.\-]{0,62}$/i.test(s) && !/auth|login|callback/i.test(s),
+    ),
+  )
+  return {
+    ...identity(keys),
+    infoDigest,
+    scripting: keys.has('OSAScriptingDefinition'),
+    schemes: [...new Set(schemes)],
+  }
+}
+
 export async function inspectSdef(file: string): Promise<SdefDefinition | undefined> {
   try {
     const { keys, contents, infoDigest } = await metadata(file)

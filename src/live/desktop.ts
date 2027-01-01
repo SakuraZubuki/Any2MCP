@@ -8,6 +8,9 @@ import {
 import {
   guardedEditor,
   documentSample,
+  draftTarget,
+  draftValue,
+  isDraft,
   learnGuardedDocument,
   type DocumentGuard,
 } from './desktop-document.js'
@@ -52,6 +55,7 @@ const names: Record<string, string> = {
   '−': 'minus',
   '×': 'multiply',
   '÷': 'divide',
+  '∕': 'divide',
   '=': 'equals',
   '.': 'point',
   '±': 'sign',
@@ -159,7 +163,8 @@ function choose(source: DesktopSource, view: DesktopView, candidates: Candidate[
   check(chosen.length === source.controls.length, 'SCOPE')
   return chosen
 }
-export function desktopInputSchema(c: Spec): Record<string, z.ZodType> {
+export function desktopInputSchema(c: Spec, guard?: DocumentGuard): Record<string, z.ZodType> {
+  if (isDraft(guard) && c.kind === 'multiline') return { value: draftValue }
   switch (c.kind) {
     case 'check':
       return { value: z.boolean() }
@@ -208,6 +213,7 @@ async function perform(
   target: DesktopControl,
   value?: Value,
   strictView?: true,
+  draft?: (view: DesktopView) => DesktopControl | undefined,
 ) {
   const observed = (after: DesktopView) => {
     if (target.kind === 'menu') {
@@ -220,7 +226,7 @@ async function perform(
       return !same(content(before), content(after))
     }
     if (target.kind === 'press') return !same(before, after)
-    const current = locate(after, spec(target))
+    const current = draft ? draft(after) : locate(after, spec(target))
     return current !== undefined && matches(current, value)
   }
   const first = await host.act(target, value, strictView)
@@ -1030,13 +1036,21 @@ export async function openDesktop(
       ...(source.operationApproval ? { operationProposal: group } : {}),
     }
 
+    // Only an approved draft mirrors its body in a changing group label.
+    // Do not generalize this exception to normal control lookup.
+    const draft =
+      editor && isDraft(editor.guard)
+        ? (view: DesktopView) => draftTarget(view, editor.doc.control, editor.guard)
+        : undefined
+    const find = (view: DesktopView, c: Candidate) =>
+      draft && c.name === editor?.doc.name ? draft(view) : locate(view, c.control)
     const bindingFor = (controls: Candidate[]): TaskBinding => ({
       start,
       finish: group?.finish ?? proposal?.finish,
       actions: controls.map((c) => c.name),
       next,
       close,
-      locate: (view, i) => locate(view, controls[i]!.control),
+      locate: (view, i) => find(view, controls[i]!),
       // For adjustments, check the entire last observation inside the bridge
       // immediately before dispatch, including unrelated controls.
       perform: (view, target, value) =>
@@ -1046,6 +1060,7 @@ export async function openDesktop(
           target,
           value,
           settingsGrant || stepperGrant || choiceGrant || editor ? true : undefined,
+          draft,
         ),
       read: () => settle(host),
       readings: (view) =>
@@ -1156,10 +1171,10 @@ export async function openDesktop(
         controls: view.controls
           .filter((c) => !guarded || c.kind === 'multiline')
           .map((c) => {
-            const entry = enabled.find((candidate) => locate(view, candidate.control) === c)
+            const entry = enabled.find((candidate) => find(view, candidate) === c)
             return {
               kind: c.kind,
-              label: title(c),
+              label: title(entry?.control ?? c),
               ...(c.value === undefined ? {} : { value: c.value }),
               ...(c.selected === undefined ? {} : { selected: c.selected }),
               ...(c.disabled ? { disabled: true } : entry ? { tool: entry.name } : {}),
@@ -1180,7 +1195,7 @@ export async function openDesktop(
         // Also require a matching fresh observation inside the native bridge.
         if (blankDocument !== undefined)
           check(candidate.name === blankDocument && same(before, start), 'CHAIN_READBACK')
-        const target = locate(before, candidate.control)
+        const target = find(before, candidate)
         if (!target || target.disabled)
           return { applied: false, reason: 'Control unavailable or changed.', ...read(before) }
         if (matches(target, value))
@@ -1191,6 +1206,7 @@ export async function openDesktop(
           target,
           value,
           guarded || blankDocument !== undefined ? true : undefined,
+          draft,
         )
         if (guarded) {
           check(applied, 'DOCUMENT_READBACK')
@@ -1219,7 +1235,7 @@ export async function openDesktop(
       }
     }
     const action = ({ name, control }: Candidate): LiveTool => {
-      const inputSchema = desktopInputSchema(control)
+      const inputSchema = desktopInputSchema(control, editor?.guard)
       const verb =
         control.kind === 'menu'
           ? 'Choose menu item'

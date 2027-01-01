@@ -11,6 +11,10 @@ import time
 import unicodedata
 
 
+MAX_PATH = 32
+MAX_CONTROLS = 128
+
+
 class Failure(Exception):
     pass
 
@@ -88,6 +92,13 @@ def visible(states):
 
 def enabled(states):
     return states.contains(S.ENABLED) and states.contains(S.SENSITIVE)
+
+
+def gtk4_interactive(states):
+    return (visible(states) and states.contains(S.SENSITIVE) and not states.contains(S.ENABLED)
+            and not any(states.contains(s) for s in (
+                S.MODAL, S.TRANSIENT, S.STALE, S.READ_ONLY, S.INDETERMINATE,
+                S.HAS_POPUP, S.EXPANDABLE)))
 
 
 def contents_of(node):
@@ -182,8 +193,9 @@ def inside(bounds, rect):
 class Snapshot:
     def __init__(self, session):
         self.session = session
-        self.count = self.length = 0
+        self.count = self.length = self.fields = 0
         self.targets = []
+        self.calculation = None
         self.key_labels = []
         self.lines = []
         self.menus = []
@@ -211,7 +223,14 @@ class Snapshot:
         self.keypad = self.gtk4_keypad()
         self.steppers = [] if self.keypad else self.gtk4_steppers()
         self.choices = () if self.keypad else self.gtk4_choices()
+        self.document = self.gtk4_document()
+        if session.draft is not None:
+            require(self.document == session.draft[0], "CONTROL")
+        if self.document:
+            self.targets[0][0]["disabled"] = False
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
+        if self.calculation is not None:
+            self.view["calculation"] = self.calculation
         if session.menus is not None:
             self.view["menus"] = self.menus
 
@@ -248,7 +267,7 @@ class Snapshot:
         # A standalone Qt dialog is a field surface only. Do not offer
         # actions on the parent, palettes, menu items or confirmation buttons.
         count = parent.get_child_count()
-        require(0 < count <= 479 - self.count and len(path) < 18, "LIMIT")
+        require(0 < count <= 479 - self.count and len(path) < MAX_PATH, "LIMIT")
         self.count += count
         bounds = Atspi.Component.get_extents(parent, Atspi.CoordType.SCREEN)
         for i in range(count):
@@ -280,7 +299,7 @@ class Snapshot:
 
     def visit(self, node, path, groups):
         self.count += 1
-        require(self.count <= 480 and len(path) <= 18, "LIMIT")
+        require(self.count <= 480 and len(path) <= MAX_PATH, "LIMIT")
         self.session.owner(node)
         role = role_of(node)
         if role == "MENU_BAR":
@@ -300,6 +319,17 @@ class Snapshot:
         # GTK can embed a chooser inside the sole application frame.
         if role == "COLOR_CHOOSER":
             require(path and "Window" not in node.get_interfaces(), "WINDOW")
+
+        # A drawn result may expose its value as an accessible description.
+        # Only accept a unique passive leaf with a bounded integer answer.
+        if role == "DRAWING_AREA" and node.get_name() == "Calculation result":
+            require(self.calculation is None and path and not node.get_child_count()
+                    and not states.contains(S.EDITABLE)
+                    and not {"Action", "EditableText"}.intersection(node.get_interfaces()), "READ")
+            value = node.get_description() or ""
+            require(re.fullmatch(r"(?:= (?:0|−?[1-9][0-9]{0,11}))?", value), "READ")
+            self.calculation = dict(path=path, value=value)
+            return
 
         # An edit bar may represent expressions or commands. Observe its
         # displayed text only, even if the toolkit also offers EditableText.
@@ -333,7 +363,7 @@ class Snapshot:
         # only here; no menu action is needed to obtain the candidate list.
         count = parent.get_child_count()
         require(0 <= count <= (128 if groups else 32) and count + self.count <= 480
-                and len(path) < 18, "LIMIT")
+                and len(path) < MAX_PATH, "LIMIT")
         self.count += count
         items = []
         for index in range(count):
@@ -388,7 +418,7 @@ class Snapshot:
                     continue
             elif enabled(states) and click(node) is None:
                 continue
-            require(len(self.targets) < 64, "LIMIT")
+            require(len(self.targets) < MAX_CONTROLS, "LIMIT")
             self.targets.append((dict(
                 kind="menu", role=role, label=name, groups=groups, path=child_path,
                 identifier=identifier_of(node.get_accessible_id() or ""), disabled=not enabled(states),
@@ -409,7 +439,7 @@ class Snapshot:
         if role_of(target) not in ("LABEL", "STATIC"):
             return None
         current = target
-        for _ in range(18):
+        for _ in range(MAX_PATH):
             states = available(current)
             if not visible(states) or states.contains(S.MODAL):
                 return None
@@ -489,13 +519,6 @@ class Snapshot:
         return (parent, *(n for _, n, _ in row))
 
     def gtk4_click(self, node, target, reviewed_parent=None):
-        def interactive(item):
-            states = available(item)
-            return (visible(states) and states.contains(S.SENSITIVE) and not states.contains(S.ENABLED)
-                    and not any(states.contains(s) for s in (
-                        S.MODAL, S.TRANSIENT, S.STALE, S.READ_ONLY, S.INDETERMINATE,
-                        S.HAS_POPUP, S.EXPANDABLE)))
-
         path = target["path"]
         caption = target["label"]
         if (not path or role_of(node) != target["role"] or node.get_name() != caption
@@ -503,7 +526,7 @@ class Snapshot:
             return False
         current = node
         for index in reversed(path):
-            if not interactive(current):
+            if not gtk4_interactive(available(current)):
                 return False
             if current == node and target["role"] == "TOGGLE_BUTTON":
                 states = available(current)
@@ -520,9 +543,45 @@ class Snapshot:
             if reviewed_parent is not None:
                 return parent == reviewed_parent
             current = parent
-        return (current == self.window and role_of(current) == "FRAME" and interactive(current)
+        return (current == self.window and role_of(current) == "FRAME" and gtk4_interactive(available(current))
                 and current.get_parent() == self.session.app
                 and role_of(self.session.app) == "APPLICATION")
+
+    def gtk4_document(self):
+        # Only an initially empty, focused editor with a mirrored tab caption.
+        # Subsequent snapshots must observe the last write on the same objects.
+        if (not self.gtk4 or self.session.menus or self.fields != 1 or self.calculation is not None
+                or not self.targets
+                or any(c["kind"] != "press" or not c["disabled"] for c, _ in self.targets[1:])):
+            return None
+        c, node = self.targets[0]
+        groups = c.get("groups", [])
+        draft = self.session.draft
+        if (c["kind"] != "multiline" or c["label"] != "Document" or role_of(node) != "TEXT"
+                or c.get("selected") or node.get_name() or node.get_accessible_id()
+                or c["value"] != (draft[1] if draft else "") or len(groups) != 1
+                or not self.caption.startswith(groups[0] + " ")
+                or groups[0] not in self.lines or (not c["value"] and self.lines != groups)
+                or not {"Text", "EditableText"} <= set(node.get_interfaces())):
+            return None
+        states = available(node)
+        if (not gtk4_interactive(states) or states.contains(S.SINGLE_LINE)
+                or not all(states.contains(s) for s in (S.EDITABLE, S.MULTI_LINE, S.FOCUSED, S.FOCUSABLE))):
+            return None
+        chain = [node]
+        for index in reversed(c["path"]):
+            parent = chain[-1].get_parent()
+            self.session.owner(parent)
+            containers = ("SCROLL_PANE",) if len(chain) == 1 else ("PANEL", "GROUPING")
+            if (parent.get_child_at_index(index) != chain[-1] or not gtk4_interactive(available(parent))
+                    or (parent != self.window and role_of(parent) not in containers)):
+                return None
+            chain.append(parent)
+        if (chain[-1] != self.window or role_of(self.window) != "FRAME"
+                or not available(self.window).contains(S.ACTIVE)
+                or self.window.get_parent() != self.session.app or role_of(self.session.app) != "APPLICATION"):
+            return None
+        return self.gtk4, chain, c["path"], self.targets[1:]
 
     def control(self, node, role, states, path, groups):
         raw = node.get_accessible_id() or ""
@@ -534,6 +593,7 @@ class Snapshot:
         if groups:
             control["groups"] = groups
         if role in ("TEXT", "ENTRY", "SLIDER", "SPIN_BUTTON"):
+            self.fields += 1
             associated = self.field_label(node)
             if self.dialog:
                 require(associated, "CONTROL")
@@ -587,7 +647,7 @@ class Snapshot:
                 elif role != "TOGGLE_BUTTON":
                     return
         if name:
-            require(len(self.targets) < 64, "LIMIT")
+            require(len(self.targets) < MAX_CONTROLS, "LIMIT")
             control["label"] = name
             self.targets.append((control, node))
 
@@ -611,6 +671,7 @@ class Session:
         self.menus = menus
         self.app = self.frame = None
         self.dialog_title = None
+        self.draft = None
 
     def verify(self):
         require(self.process.poll() is None, "SESSION")
@@ -633,7 +694,12 @@ class Session:
                         self.app = app
                         break
             if self.app is not None and self.app.get_child_count():
-                settle(0.18)
+                # GTK 4 can still be removing transient layout children
+                # after first paint. Wait before inspecting, never skip a
+                # missing node or retry a failed ownership check.
+                gtk4 = self.app.get_toolkit_name() == "GTK" and (
+                    self.app.get_toolkit_version() or "").startswith("4.")
+                settle(0.85 if gtk4 else 0.18)
                 result = Snapshot(self)
                 if result.targets or result.lines or result.menus:
                     self.frame = result.window
@@ -741,6 +807,9 @@ class Session:
         if key or target["label"] in previous.keypad:
             require(self.menus is None and previous.keypad == fresh.keypad, "CONTROL")
         gtk_button = key or choice or node in fresh.steppers
+        if previous.document or fresh.document:
+            require(self.menus is None and request.get("strictView") is True
+                    and previous.document == fresh.document and node == fresh.targets[0][1], "CONTROL")
         if gtk_button or old in previous.steppers:
             require(previous.gtk4 == fresh.gtk4 and previous.steppers == fresh.steppers, "CONTROL")
         if previous.dialog or fresh.dialog:
@@ -750,7 +819,7 @@ class Session:
         self.owner(node)
         states = available(node)
         kind = target["kind"]
-        require(gtk_button or enabled(states), "CONTROL")
+        require(gtk_button or fresh.document or enabled(states), "CONTROL")
         if kind == "menu":
             require(self.menus and target["groups"][0] in self.menus
                     and fresh.view == previous.view and "value" not in request
@@ -772,6 +841,9 @@ class Session:
                             for ch in value) and not re.search("[\u202a-\u202e\u2066-\u2069]", value),
                     "INPUT")
             require(states.contains(S.EDITABLE) and not states.contains(S.READ_ONLY), "CONTROL")
+            if fresh.document:
+                require(self.window() == fresh.window and fresh.gtk4_document() == fresh.document
+                        and text_of(node) == target["value"], "CONTROL")
             success = Atspi.EditableText.set_text_contents(node, value)
         elif kind == "range":
             require(not states.contains(S.READ_ONLY), "CONTROL")
@@ -791,6 +863,10 @@ class Session:
                 require(action is not None, "CONTROL")
             success = Atspi.Action.do_action(node, action)
         require(success, "ACTION")
+        if fresh.document:
+            self.draft = (fresh.document, value)
+            settle(0.42)
+            return Snapshot(self)
         # GTK 4 can complete a toggle activation after the click returns.
         settle(0.35 if choice else 0.09)
         if key:
@@ -813,6 +889,8 @@ class Session:
 
     def serve(self):
         current = self.begin()
+        if current.document:
+            self.draft = (current.document, "")
         bundle = "linux." + re.sub("[^A-Za-z0-9.-]", "-", os.path.basename(self.executable))
         require(len(bundle) <= 255, "BUNDLE")
         reply(bundle=bundle, view=current.view)

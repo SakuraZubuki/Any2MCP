@@ -12,6 +12,7 @@ const enabled = process.env.ANY2MCP_ATSPI_TEST === '1'
 const linuxImage = process.env.ANY2MCP_ATSPI_IMAGE
 const qtImage = process.env.ANY2MCP_ATSPI_QT_IMAGE
 const formsImage = process.env.ANY2MCP_ATSPI_FORMS_IMAGE
+const panelsImage = process.env.ANY2MCP_ATSPI_PANELS_IMAGE
 const uri = 'live://session/export/txt'
 
 async function temporary(t) {
@@ -85,6 +86,15 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
     ...arithmetic,
   },
   {
+    image: panelsImage,
+    skip: !enabled || !panelsImage,
+    app: 'qalculate-gtk',
+    kind: 'keypad',
+    labels: [...'0123456789+−×∕='],
+    invalid: arithmetic.invalid,
+    cases: [...arithmetic.cases, ['desktop_subtract', pair('12', '34'), '−22']],
+  },
+  {
     image: qtImage,
     skip: !enabled || !qtImage,
     app: 'kcalc',
@@ -139,9 +149,11 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
       const preview = await createLive('desktop', target, {
         ...open,
         menu,
-        discoverOperations: true,
+        ...(app === 'qalculate-gtk' ? { auto: true } : { discoverOperations: true }),
         out: join(root, 'preview'),
       })
+      if (app === 'qalculate-gtk')
+        assert.deepEqual(preview.discovery, { mode: 'operations', menus: [] })
       assert.deepEqual(preview.actions, ['desktop_read'])
       assert.equal(preview.edit, false)
       assert.equal(preview.identity.backend, 'atspi')
@@ -179,7 +191,7 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
       )
       await assert.rejects(readdir(out), { code: 'ENOENT' })
       const report = await createLive('desktop', target, options)
-      if (app === 'gnome-calculator')
+      if (app === 'gnome-calculator' || app === 'qalculate-gtk')
         assert.deepEqual(
           report.identity.operations.map((op) => op.channel),
           Array(4).fill('equation'),

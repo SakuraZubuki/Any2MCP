@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDesktop, documentPreview, inspect } from '../dist/live/desktop.js'
-import { learnGuardedDocument, documentProof, headerGuard } from '../dist/live/desktop-document.js'
+import { z } from 'zod'
+import { VERSION } from '../dist/version.js'
+import { hash } from '../dist/live/local.js'
+import {
+  createDesktop,
+  documentPreview,
+  desktopApproval,
+  desktopInputSchema,
+  inspect,
+  locate,
+} from '../dist/live/desktop.js'
+import {
+  learnGuardedDocument,
+  documentProof,
+  headerGuard,
+  draftTarget,
+} from '../dist/live/desktop-document.js'
+import { approvedDocument } from '../dist/live/desktop-state-discovery.js'
+import { verifyDocumentSource, verifyStateSources } from '../dist/live/desktop-state-plan.js'
+import { settingsProposal } from '../dist/live/desktop-settings.js'
 
 const aux = {
   label: 'Find',
@@ -80,18 +98,22 @@ function written(value) {
     controls: [aux, { ...body, value }],
   }
 }
-function session(mutate = () => {}, blank = start, render = written) {
+function session(mutate = () => {}, blank = start, render = written, grouped) {
   let current = blank
   let calls = 0
+  const doc = inspect(blank).find((c) => c.control.kind === 'multiline')
   const binding = {
     start: blank,
-    actions: [name],
-    locate: (view) => view.controls.at(-1),
+    actions: [doc.name],
+    locate: (view) => (grouped ? draftTarget(view, doc.control, grouped) : view.controls.at(-1)),
     read: async () => structuredClone(current),
     next: async () => (current = blank),
     perform: async (view, target, value) => {
       assert.deepEqual(view, current)
-      assert.deepEqual(target, current.controls.at(-1))
+      assert.deepEqual(
+        target,
+        current.controls.find((c) => c.kind === 'multiline'),
+      )
       current = structuredClone(render(value))
       mutate(current, ++calls)
       return { applied: true, after: structuredClone(current) }
@@ -310,5 +332,195 @@ test('header proofs reproduce every stamp, reject downgrades and reopen without 
       learnGuardedDocument(session(change, blank, draft).binding, approved),
       /DOCUMENT_READBACK/,
     )
+  }
+})
+
+function groupedDraft(value = '') {
+  const caption = value ? value.replace(/^#/, '').replaceAll('\n', ' ') : 'New Document'
+  const field = {
+    label: 'Document',
+    path: [2, 0, 1, 0],
+    role: 'TEXT',
+    kind: 'multiline',
+    groups: [caption],
+    identifier: '',
+    disabled: false,
+    value,
+  }
+  const controls = ['New Tab', 'Document Properties', 'Minimize', 'Maximize', 'Close'].map(
+    (label, i) => ({
+      label,
+      path: i < 2 ? [2, 1, i] : [2, 1, 2, i - 2],
+      role: i === 1 ? 'TOGGLE_BUTTON' : 'BUTTON',
+      kind: 'press',
+      identifier: '',
+      disabled: true,
+      ...(i === 1 && { value: false }),
+    }),
+  )
+  return {
+    title: caption + ' (Draft) - Note Studio',
+    lines: value ? ['•', caption, 'Draft'] : [caption],
+    controls: [field, ...controls],
+  }
+}
+
+test('a grouped draft can only change its title and group with the exact body projection', async () => {
+  const blank = groupedDraft()
+  const proposal = documentPreview(blank).documentProposal
+  const { guard } = proposal
+  const { control } = inspect(blank)[0]
+  assert.equal(proposal.name, 'desktop_set_new_document_document')
+  const trial = session(undefined, blank, groupedDraft, guard)
+  const { trials, documentEvidence } = await learnGuardedDocument(trial.binding, guard)
+  assert.equal(trial.calls(), 4)
+  const identity = {
+    initial: trials[0].before,
+    candidates: inspect(blank),
+    trials,
+    documentEvidence,
+  }
+  assert.deepEqual(headerGuard(identity.candidates, guard.header, identity.initial), guard)
+  const reconnected = session(undefined, blank, groupedDraft, guard)
+  const runtime = await learnGuardedDocument(reconnected.binding, guard, identity)
+  assert.equal(reconnected.calls(), 0)
+  const schema = desktopInputSchema(control, guard).value
+  for (const value of ['清晨 Café 8\nRiver 5\n三四', '391', '0', '#097dca', 'A'.repeat(100)]) {
+    assert.equal(schema.parse(value), value)
+    const v = groupedDraft(value)
+    assert.equal(locate(v, control), undefined)
+    assert.equal(draftTarget(v, control, guard), v.controls[0])
+    await runtime.commit(reconnected.replace(v), value)
+    runtime.verify(v)
+  }
+  for (const invalid of [
+    '',
+    'A\n\nB',
+    '\t',
+    ' leading',
+    '123!',
+    '🔑',
+    'A'.repeat(101),
+    'Password',
+    '##abcdef',
+  ])
+    assert.equal(schema.safeParse(invalid).success, false)
+  for (const change of [
+    (v) => v.controls.reverse(),
+    (v) => v.controls[0].groups.push('Extra'),
+    (v) => (v.controls[0].path = [2, 1, 1]),
+    (v) => (v.controls[0].role = 'ENTRY'),
+    (v) => (v.controls[1].disabled = false),
+    (v) => (v.controls[2].value = true),
+    (v) => (v.controls[3].path = [2, 1, 2, 2]),
+    (v) => v.controls.pop(),
+    (v) => (v.title += ' copy'),
+    (v) => (v.lines[0] = 'Wrong'),
+  ]) {
+    const original = groupedDraft()
+    change(original)
+    assert.equal(documentPreview(original).discovery.mode, 'read')
+    const edited = groupedDraft('391')
+    change(edited)
+    assert.equal(draftTarget(edited, control, guard), undefined)
+    await assert.rejects(runtime.commit(reconnected.replace(edited), '391'), /DOCUMENT_READBACK/)
+  }
+})
+
+test('only static mirrored headers can reuse a 0.65 recording', async () => {
+  const stamp = (v) => hash(JSON.stringify(v))
+  const tool = 'desktop_set_level'
+  const reader = { name: 'desktop_read', mutates: false }
+  function left(engine) {
+    const approval = hash('source')
+    const settings = settingsProposal(
+      approval,
+      [
+        {
+          name: tool,
+          tool,
+          title: 'Level',
+          kind: 'integer',
+          min: 0,
+          max: 10,
+          initial: 2,
+          samples: [3, 8],
+        },
+      ],
+      engine,
+    )
+    const inputSchema = {
+      type: 'object',
+      required: ['value'],
+      properties: { value: { type: 'integer' } },
+      additionalProperties: false,
+    }
+    return {
+      engine,
+      source: { type: 'desktop', trials: true, approval, settingsApproval: settings.approval },
+      identity: { approval, settingsProposal: settings },
+      actions: [reader, { name: tool, mutates: true, inputSchema }],
+    }
+  }
+  for (const render of [draft, groupedDraft]) {
+    const blank = render()
+    const { name, guard } = documentPreview(blank).documentProposal
+    const { binding } = session(
+      undefined,
+      blank,
+      render,
+      render === groupedDraft ? guard : undefined,
+    )
+    const { trials, documentEvidence } = await learnGuardedDocument(binding, guard)
+    const candidates = inspect(blank)
+    const source = {
+      type: 'desktop',
+      file: '/synthetic/editor',
+      digest: hash('target'),
+      controls: [],
+      selected: [name],
+      guardDocument: true,
+      trials: true,
+    }
+    const identity = {
+      initial: trials[0].before,
+      bridgeDigest: hash('bridge'),
+      candidates,
+      trials,
+      documentEvidence,
+    }
+    source.approval = identity.approval = desktopApproval(source, identity)
+    const spec = candidates.find((c) => c.name === name).control
+    const inputSchema = z.toJSONSchema(z.strictObject(desktopInputSchema(spec, guard)), {
+      io: 'input',
+    })
+    const right = {
+      engine: VERSION,
+      edit: true,
+      source,
+      identity,
+      actions: [reader, { name, mutates: true, inputSchema }],
+    }
+    assert.equal(approvedDocument(right), name)
+    assert.deepEqual(verifyDocumentSource(right, name), guard)
+    for (const engine of ['0.64.0', '0.65.0']) {
+      const prior = { engine, pin: stamp(left(engine)), withPin: stamp({ ...right, engine }) }
+      const check = () =>
+        verifyStateSources(
+          { fields: [{ tool, parameter: 'level' }], read: tool, prior },
+          left(VERSION),
+          right,
+          name,
+        )
+      if (render === draft && engine === '0.65.0')
+        assert.deepEqual(check(), { level: { type: 'integer' } })
+      else assert.throws(check, /DESKTOP_COMPOSE_SOURCE/)
+    }
+    if (render === groupedDraft) {
+      right.actions[1].inputSchema = z.toJSONSchema(z.strictObject(desktopInputSchema(spec)), {
+        io: 'input',
+      })
+      assert.throws(() => approvedDocument(right), /DESKTOP_COMPOSE_SOURCE/)
+    }
   }
 })

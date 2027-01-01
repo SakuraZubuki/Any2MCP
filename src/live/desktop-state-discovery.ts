@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { VERSION } from '../version.js'
 import { digest } from '../generate/project.js'
 import { desktopApproval, desktopInputSchema, inspect } from './desktop.js'
-import { documentTrial } from './desktop-document.js'
+import { documentProof, documentTrial } from './desktop-document.js'
 import { isBlankEditor } from './desktop-editor-suggest.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { windowCandidate } from './desktop-suggestions.js'
@@ -57,14 +57,17 @@ export function approvedDocument(m: Manifest) {
   const controls = candidates.map((c) => ({ ...c.control, disabled: false, value: '' }))
   const field = controls[candidates.indexOf(candidate)]!
   const view = { title: '', controls, lines: [] }
+  const guard = source.guardDocument
+    ? documentProof(identity, candidate.name).documentEvidence.guard
+    : undefined
   check(
-    isBlankEditor(field) &&
+    (guard || isBlankEditor(field)) &&
       same(inspect(view), parsed.data.candidates) &&
       actions[0]?.name === 'desktop_read' &&
       actions[1]?.name === candidate.name &&
       same(
         actions[1].inputSchema,
-        z.toJSONSchema(z.strictObject(desktopInputSchema(field)), { io: 'input' }),
+        z.toJSONSchema(z.strictObject(desktopInputSchema(field, guard)), { io: 'input' }),
       ),
     'COMPOSE_SOURCE',
   )

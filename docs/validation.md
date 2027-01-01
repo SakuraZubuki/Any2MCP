@@ -11,6 +11,8 @@ npm run verify
 
 ## 桌面软件
 
+`node --test test/app-kit*.test.mjs` 通过真实 stdio 客户端验证开发与业务两个服务，另用工单分配检查未知动作、歧义、留出验证和版本变化。音乐和会议演示在本地运行。第三方适配器使用模拟客户端，不代表真实账号已接通。
+
 | 路径 | 怎样复验 | 能说明什么 |
 | --- | --- | --- |
 | [应用声明](desktop/desktop.md) | `node --test test/live-sdef.test.mjs` | 解析公开声明，拒绝无效结构。只读到应用声明不能证明能操作该应用。 |
@@ -29,16 +31,16 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
   node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-suggest.test.mjs test/live-linux-goals.test.mjs test/live-linux-compose.test.mjs
 ```
 
-按 [GNOME 示例](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT`，按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT`，按[拍号和速度示例](desktop/desktop-live.md#互斥选项与增减按钮)准备 `STEP`。另用 `dialogs` 验证 KColorChooser 的两个颜色模型，用 `earlier` 与 `forms` 跨版本复验 [Gucharmap 设置](desktop/desktop-live.md#独立设置)。
+按 [GNOME 示例](desktop/desktop-live.md#gnome-计算器和编辑器)准备 `EDIT` 和 `PANELS`，按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT`，按[拍号和速度示例](desktop/desktop-live.md#互斥选项与增减按钮)准备 `STEP`。另用 `dialogs` 验证 KColorChooser 的两个颜色模型，用 `earlier` 与 `forms` 跨版本复验 [Gucharmap 设置](desktop/desktop-live.md#独立设置)。
 
 ```sh
 docker build --target dialogs -t any2mcp-qt:dialogs - < examples/desktop-live/Dockerfile
 docker build --target earlier -t any2mcp-gtk:earlier - < examples/desktop-live/Dockerfile
 DIALOGS=$(docker image inspect --format '{{.Id}}' any2mcp-qt:dialogs)
 EARLY=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:earlier)
-ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_EDIT_IMAGE="$EDIT" ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_STEPPER_IMAGE="$STEP" \
+ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_EDIT_IMAGE="$EDIT" ANY2MCP_ATSPI_PANELS_IMAGE="$PANELS" ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_STEPPER_IMAGE="$STEP" \
   ANY2MCP_ATSPI_FORMS_IMAGE="$FORMS" ANY2MCP_ATSPI_DIALOGS_IMAGE="$DIALOGS" ANY2MCP_ATSPI_EARLY_IMAGE="$EARLY" \
-  node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|AT-SPI2 discovers a result transfer|AT-SPI2 discovers a Gucharmap|AT-SPI2 explicit stepper|FeatherPad|operation group for (kcalc|gnome-calculator)|discovers both|Gucharmap review' \
+  node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|AT-SPI2 discovers a result transfer|AT-SPI2 discovers a Gucharmap|AT-SPI2 explicit stepper|FeatherPad|operation group for (kcalc|gnome-calculator|qalculate-gtk)|discovers both|Gucharmap review' \
   test/live-linux-auto.test.mjs test/live-linux-state.test.mjs test/live-linux-result.test.mjs test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs test/live-linux-review.test.mjs
 ```
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { appKitCommands } from './app-kit/index.js'
 import { liveCommands } from './live/cli.js'
 import { previewAdapt, adapt } from './adapt/index.js'
 import { discover } from './discover/index.js'
@@ -93,6 +94,7 @@ program.command(
   { executableFile: fileURLToPath(new URL('../examples/live/connect.mjs', import.meta.url)) },
 )
 liveCommands(program)
+appKitCommands(program)
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')
 const add = (item: string, prior: string[]) => [...prior, item]

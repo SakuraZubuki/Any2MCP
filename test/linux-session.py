@@ -239,6 +239,136 @@ class SessionTests(unittest.TestCase):
         self.session.app, self.session.frame = app, frame
         return frame
 
+    def test_observation_bounds_do_not_truncate_deep_or_wide_views(self):
+        def observe(depth, width):
+            panel = node("PANEL", "", *(node("BUTTON", str(i), actions=("click",))
+                                         for i in range(width)))
+            for _ in range(depth - 2):
+                panel = node("PANEL", "", panel)
+            self.gtk_window(panel)
+            return bridge.Snapshot(self.session)
+        controls = observe(32, 128).view["controls"]
+        self.assertEqual(len(controls), 128)
+        self.assertEqual(len(controls[-1]["path"]), 32)
+        for depth, width in [(33, 1), (2, 129)]:
+            with self.assertRaisesRegex(bridge.Failure, "LIMIT"):
+                observe(depth, width)
+        self.gtk_window(node("PANEL", "", *(node("PANEL") for _ in range(479))))
+        with self.assertRaisesRegex(bridge.Failure, "LIMIT"):
+            bridge.Snapshot(self.session)
+
+    def test_drawn_calculation_requires_one_visible_inert_integer_display(self):
+        def display(value):
+            item = node("DRAWING_AREA", "Calculation result")
+            item.get_interfaces = lambda: {"Component"}
+            item.get_description = lambda: value
+            return item
+
+        def observe(*items):
+            self.gtk_window(node("PANEL", "", *items))
+            return bridge.Snapshot(self.session).view
+
+        for value in ("", "= 0", "= 132", "= −22"):
+            view = observe(display(value))
+            self.assertEqual(view["calculation"], {"path": [0, 0], "value": value})
+            self.assertEqual(view["controls"], [])
+        self.assertNotIn("calculation", observe(node("DRAWING_AREA", "Unrelated")))
+        inactive = display("= 42")
+        inactive.flags.discard(S.SHOWING)
+        self.assertNotIn("calculation", observe(inactive))
+        active = display("")
+        active.get_interfaces = lambda: {"Action"}
+        editable = display("")
+        editable.flags.add(S.EDITABLE)
+        nested = display("")
+        nested.get_child_count = lambda: 1
+        for items in [(active,), (editable,), (nested,), (display(""), display("= 1")),
+                      (display("= 1.5"),), (display("= 01"),), (display("= 1234567890123"),)]:
+            with self.assertRaisesRegex(bridge.Failure, "READ"):
+                observe(*items)
+
+    def draft(self, *extra, **kwargs):
+        doc = node("TEXT")
+        doc.flags.discard(S.ENABLED)
+        doc.flags.update((S.FOCUSED, S.FOCUSABLE, S.MULTI_LINE, S.EDITABLE))
+        doc.get_interfaces = lambda: {"Text", "EditableText"}
+        doc.get_relation_set = lambda: []
+        doc.value = ""
+        bridge.Atspi.Text.get_character_count.side_effect = lambda n: len(n.value)
+        bridge.Atspi.Text.get_text.side_effect = lambda n, a, b: n.value[a:b]
+        bridge.Atspi.Text.get_n_selections.return_value = 0
+        pane = node("SCROLL_PANE", "", doc)
+        doc.get_parent = lambda: pane
+        tab = node("PANEL", "", pane)
+        caption = node("LABEL")
+        caption.get_name = tab.get_name = lambda: doc.value or "Blank"
+        button = node("BUTTON", "Close", actions=("click",))
+        frame = self.gtk_window(tab, caption, button, *extra, **kwargs)
+        frame.get_name = lambda: caption.get_name() + " (Draft)"
+        frame.flags.add(S.ACTIVE)
+        return doc, pane, button, frame
+
+    def test_gtk4_only_the_reviewed_draft_can_change_and_be_read_back(self):
+        doc, _, _, _ = self.draft()
+        current = bridge.Snapshot(self.session)
+        self.assertEqual([c["disabled"] for c, _ in current.targets], [False, True])
+        setter = bridge.Atspi.EditableText.set_text_contents
+        setter.side_effect = lambda n, v: setattr(n, "value", v) or True
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(current, {"target": current.targets[0][0], "value": "x"})
+        setter.assert_not_called()
+        for value in ("River", "清晨"):
+            current = self.session.act(current, {"target": current.targets[0][0], "value": value,
+                                                "strictView": True})
+            self.assertEqual(current.view, bridge.Snapshot(self.session).view)
+            self.assertEqual(current.targets[0][0]["value"], value)
+            self.assertEqual(current.targets[0][0]["groups"], [value])
+        doc.value = "unexpected"
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            bridge.Snapshot(self.session)
+
+    def test_gtk4_draft_never_bypasses_focus_editability_or_peer_checks(self):
+        def replace_button(_doc, _pane, _button, frame):
+            original = frame.get_child_at_index
+            replacement = node("BUTTON", "Close", actions=("click",))
+            replacement.flags.discard(S.ENABLED)
+            frame.get_child_at_index = lambda i: replacement if i == 2 else original(i)
+
+        for change in [
+            lambda d, p, b, w: d.flags.discard(S.FOCUSED),
+            lambda d, p, b, w: d.flags.discard(S.EDITABLE),
+            lambda d, p, b, w: d.flags.add(S.READ_ONLY),
+            lambda d, p, b, w: d.flags.discard(S.SENSITIVE),
+            lambda d, p, b, w: p.flags.discard(S.SENSITIVE),
+            lambda d, p, b, w: p.flags.discard(S.VISIBLE),
+            lambda d, p, b, w: w.flags.discard(S.ACTIVE),
+            lambda d, p, b, w: setattr(d, "get_interfaces", lambda: {"Text"}),
+            lambda d, p, b, w: setattr(d, "value", "already present"),
+            replace_button,
+        ]:
+            nodes = self.draft()
+            before = bridge.Snapshot(self.session)
+            change(*nodes)
+            with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+                self.session.act(before, {"target": before.targets[0][0], "value": "x",
+                                          "strictView": True})
+        self.draft(version="3.24.1")
+        self.assertIsNone(bridge.Snapshot(self.session).document)
+        other = node("ENTRY")
+        other.get_relation_set = lambda: []
+        self.draft(other)
+        self.assertIsNone(bridge.Snapshot(self.session).document)
+        self.draft()
+        self.session.menus = set()
+        preview = bridge.Snapshot(self.session)
+        self.assertTrue(preview.document)
+        with self.assertRaisesRegex(bridge.Failure, "CONTROL"):
+            self.session.act(preview, {"target": preview.targets[0][0], "value": "x",
+                                       "strictView": True})
+        self.session.menus = {"Edit"}
+        self.assertIsNone(bridge.Snapshot(self.session).document)
+        bridge.Atspi.EditableText.set_text_contents.assert_not_called()
+
     def stepper(self, *extra, split=False, **kwargs):
         up = node("BUTTON", "Increase Font Size", actions=("click",))
         down = node("PUSH_BUTTON", "Decrease Font Size", actions=("click",))

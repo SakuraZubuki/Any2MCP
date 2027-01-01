@@ -3,7 +3,12 @@ import { z } from 'zod'
 import { digest } from '../generate/project.js'
 import { inspect, type Candidate } from './desktop.js'
 import { isBlankEditor } from './desktop-editor-suggest.js'
-import { control, ensureDesktop as check, type DesktopView } from './desktop-host.js'
+import {
+  control,
+  ensureDesktop as check,
+  type DesktopControl,
+  type DesktopView,
+} from './desktop-host.js'
 import {
   learnDocumentStatus,
   statusProof,
@@ -17,6 +22,15 @@ import { hash } from './local.js'
 export const documentSample = 'A2m Sample'
 const twoLines = documentSample + '\nLine 2'
 const stamp = (v: DesktopView) => hash(JSON.stringify(v))
+const draft = 'New Document'
+// The draft title strips punctuation and shortens long text. Admit only
+// values whose complete projection was verified, with no truncation.
+export const draftValue = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^(?:[\p{L}\p{Nd}]+(?:[ \n][\p{L}\p{Nd}]+)*|#[0-9a-fA-F]{6})$/u)
+  .refine((value) => suitableForTrial(value.replaceAll('\n', ' '), 'read'))
 const auxiliary = z.strictObject({
   fields: z
     .array(z.strictObject({ name: z.string(), title: z.string() }))
@@ -27,7 +41,10 @@ const auxiliary = z.strictObject({
 })
 const header = z.strictObject({
   title: z.string().max(96),
-  caption: z.string().regex(/^Untitled(?: Document)?(?: [1-9][0-9]{0,2})?$/),
+  caption: z.union([
+    z.literal(draft),
+    z.string().regex(/^Untitled(?: Document)?(?: [1-9][0-9]{0,2})?$/),
+  ]),
   buttons: z.array(control).min(2).max(12),
 })
 const guardedHeader = z.strictObject({
@@ -43,6 +60,78 @@ const candidatesSchema = z.array(windowCandidate).min(2).max(13)
 const windowButton = /^(?:Minimize|Maximize|Restore|Close)$/
 const documentButton = /^(?:New|New Document|Open|Save|Save As|Undo|Redo|Find)$/
 
+export function isDraft(guard?: DocumentGuard) {
+  return guard?.header?.caption === draft
+}
+
+// A blank draft and the passive strip occupy separate siblings of the
+// same container. Require the complete button sequence and a single group.
+function draftLayout(body: DesktopControl, buttons: DesktopControl[]) {
+  const labels = ['New Tab', 'Document Properties', 'Minimize', 'Maximize', 'Close']
+  if (buttons.length !== labels.length) return false
+  const split = body.path.findIndex((n, i) => buttons[0]!.path[i] !== n)
+  const parent = body.path.slice(0, split)
+  const chrome = buttons[2]!.path.slice(0, -1)
+  function follows(path: number[], previous: number[]) {
+    const i = path.findIndex((n, j) => n !== previous[j])
+    return i >= 0 && i < previous.length && path[i]! > previous[i]!
+  }
+  return (
+    body.role === 'TEXT' &&
+    body.label === 'Document' &&
+    same(body.groups, [draft]) &&
+    split >= 0 &&
+    body.path[split] === 0 &&
+    buttons.every(
+      (c, i) =>
+        c.kind === 'press' &&
+        c.disabled &&
+        !c.groups &&
+        !c.identifier &&
+        c.label === labels[i] &&
+        (i === 1 ? c.role === 'TOGGLE_BUTTON' && c.value === false : c.role === 'BUTTON') &&
+        same(c.path.slice(0, split + 1), [...parent, 1]) &&
+        c.path.length > split + 1 &&
+        (i < 2 || (same(c.path.slice(0, -1), chrome) && c.path.at(-1) === i - 2)) &&
+        (!i || follows(c.path, buttons[i - 1]!.path)),
+    )
+  )
+}
+
+function draftView(h: z.infer<typeof header>, body: DesktopControl, value = ''): DesktopView {
+  const caption = value ? value.replace(/^#/, '').replaceAll('\n', ' ') : draft
+  return {
+    title: caption + h.title.slice(draft.length),
+    lines: value ? ['•', caption, 'Draft'] : [draft],
+    controls: [{ ...body, groups: [caption], value }, ...h.buttons],
+  }
+}
+
+// Never resolve a general control by position. Only this one approved
+// editor can change its group, and only with an exact whole-window match.
+export function draftTarget(
+  view: DesktopView,
+  original: Candidate['control'],
+  guard: DocumentGuard,
+) {
+  const body = view.controls[0]
+  if (
+    !guard.header ||
+    !isDraft(guard) ||
+    !body ||
+    typeof body.value !== 'string' ||
+    (body.value !== '' && !draftValue.safeParse(body.value).success)
+  )
+    return
+  const blank = { ...original, disabled: false, value: '' }
+  if (
+    original.kind === 'multiline' &&
+    draftLayout(blank, guard.header.buttons) &&
+    same(view, draftView(guard.header, blank, body.value))
+  )
+    return body
+}
+
 // Duplicate menu buttons are deliberately absent from inspect(). Keep the
 // full passive strip in the guard so every window stamp can be reconstructed.
 function rebuildHeader(candidates: Candidate[], raw: unknown) {
@@ -50,19 +139,32 @@ function rebuildHeader(candidates: Candidate[], raw: unknown) {
   const parsed = candidatesSchema.safeParse(candidates)
   if (!h.success || !parsed.success) return
   const { title, caption, buttons } = h.data
-  const prefix = caption + ' - '
-  const doc = parsed.data.at(-1)!
+  const grouped = caption === draft
+  const prefix = caption + (grouped ? ' (Draft)' : '') + ' - '
+  const doc = parsed.data.at(grouped ? 0 : -1)!
   const body = control.safeParse({ ...doc.control, disabled: false, value: '' })
   if (
     !title.startsWith(prefix) ||
     !/^[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*){0,2}$/.test(title.slice(prefix.length)) ||
     !suitableForTrial(title) ||
     !body.success ||
-    !isBlankEditor(body.data) ||
+    body.data.kind !== 'multiline' ||
     !['TEXT', 'ENTRY'].includes(body.data.role) ||
-    body.data.groups ||
     body.data.identifier ||
-    !body.data.path.length ||
+    !body.data.path.length
+  )
+    return
+  const blank = body.data
+  const guard: DocumentGuard = { fields: [], statusLines: 1, sample: twoLines, header: h.data }
+  if (grouped) {
+    if (!draftLayout(blank, buttons)) return
+    const view = (value = '') => draftView(h.data, blank, value)
+    if (!same(inspect(view()), candidates)) return
+    return { doc, guard, view }
+  }
+  if (
+    blank.groups ||
+    !isBlankEditor(blank) ||
     !buttons.some((c) => windowButton.test(c.label)) ||
     !buttons.some((c) => documentButton.test(c.label))
   )
@@ -92,14 +194,12 @@ function rebuildHeader(candidates: Candidate[], raw: unknown) {
       seen.add(c.label)
     }
   }
-  const blank = body.data
   const view = (value = '') => ({
     title: (value ? '*' : '') + title,
     lines: [(value ? '*' : '') + caption],
     controls: [...buttons, { ...blank, value }],
   })
   if (!same(inspect(view()), candidates)) return
-  const guard: DocumentGuard = { fields: [], statusLines: 1, sample: twoLines, header: h.data }
   return { doc, guard, view }
 }
 
@@ -119,11 +219,11 @@ export function guardedEditor(
   view: DesktopView,
 ): { doc: Candidate; guard: DocumentGuard } | undefined {
   const { controls, lines } = view
-  if (controls[0]?.kind === 'press') {
+  if (controls.some((c) => c.kind === 'press')) {
     const restored = rebuildHeader(inspect(view), {
       title: view.title,
       caption: lines[0],
-      buttons: controls.slice(0, -1),
+      buttons: controls[0]?.kind === 'multiline' ? controls.slice(1) : controls.slice(0, -1),
     })
     if (restored && same(view, restored.view())) return { doc: restored.doc, guard: restored.guard }
     return
@@ -229,7 +329,11 @@ export async function learnGuardedDocument(
   const { start } = b
   const name = b.actions[0]!
   const doc = b.locate(start, 0)
-  check(doc && b.actions.length === 1 && isBlankEditor(doc), 'DOCUMENT_SCOPE')
+  const grouped = isDraft(guard)
+  check(
+    doc && b.actions.length === 1 && (grouped ? doc === start.controls[0] : isBlankEditor(doc)),
+    'DOCUMENT_SCOPE',
+  )
   if (guard.header || start.controls.some((c) => c.kind === 'press')) {
     const editor = guardedEditor(start)
     check(editor?.doc.name === name && same(editor.guard, guard), 'DOCUMENT_SCOPE')
@@ -244,6 +348,15 @@ export async function learnGuardedDocument(
   const body = doc
   let current = start
   async function observe(after: DesktopView, value: string) {
+    if (grouped && guard.header) {
+      check(
+        draftValue.safeParse(value).success &&
+          same(after, draftView(guard.header, body, value)) &&
+          same(await b.read(), after),
+        'DOCUMENT_READBACK',
+      )
+      return
+    }
     const controls = start.controls.slice()
     controls[index] = { ...body, value }
     check(

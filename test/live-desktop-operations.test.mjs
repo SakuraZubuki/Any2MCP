@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { inspect } from '../dist/live/desktop.js'
 import { editorMenu } from '../dist/live/desktop-editor-suggest.js'
+import { equationDisplay, equationResult } from '../dist/live/desktop-keypad.js'
 import { learnOperations } from '../dist/live/desktop-task.js'
 import { keypadPlans, operationTests, proposeOperations } from '../dist/live/desktop-operations.js'
 import { proposeTask } from '../dist/live/desktop-task-proposal.js'
@@ -255,10 +256,10 @@ test('spoken keypad captions stay visible while calibration binds actual digit p
   assert.deepEqual(ambiguous.logs, [[]])
 })
 
-test('older review engines cannot authorize digit names by rehashing a new plan', () => {
-  const check = (items, engine) => {
+test('older review engines cannot authorize newer key aliases by rehashing a plan', () => {
+  const check = (items, engine, keypad = items) => {
     const candidates = inspect({ controls: items })
-    const { name, tools } = keypadPlans(candidates)[0]
+    const { name, tools } = keypadPlans(inspect({ controls: keypad }))[0]
     const plans = [{ kind: 'keypad', name, tools }]
     const approval = hash(JSON.stringify([engine, window, candidates, [], plans]))
     verifyPriorSuggestions(
@@ -268,6 +269,14 @@ test('older review engines cannot authorize digit names by rehashing a new plan'
     )
   }
   check(spoken(), '0.55.0')
+  const divide = controls([...'0123456789∕='])
+  check(divide, '0.66.0')
+  for (const engine of ['0.52.0', '0.55.0', '0.65.0']) {
+    assert.throws(() => check(divide, engine), /REVIEW_PROOF/)
+    // In the old inventory only the ASCII slash could be a division key.
+    const previous = controls([...'0123456789/='])
+    check([...previous, { ...divide[10], path: [12] }], engine, previous)
+  }
   for (const engine of ['0.52.0', '0.53.0', '0.54.0']) {
     check(keypad(), engine)
     assert.throws(() => check(spoken('PUSH_BUTTON'), engine), /REVIEW_PROOF/)
@@ -451,4 +460,76 @@ test('a single display and its equation history must agree with every actual key
     assert.equal(other.closed, true)
     assert.throws(() => reopened.exports[0].read(), /TASK_MISSING/)
   }
+})
+
+test('a passive calculation result must agree with the selected expression, keys and exact arithmetic', async () => {
+  const keys = controls([...'0123456789+−×∕=', 'x =', 'a ∕ b']).map((c) => ({
+    ...c,
+    role: 'BUTTON',
+  }))
+  const b = device([...keys, { ...document, path: [keys.length] }])
+  b.start.lines = ['RAD']
+  b.start.calculation = { path: [55, 1], value: '' }
+  assert.deepEqual(
+    proposal(b.start.controls).controls.map((c) => c.title),
+    [...'0123456789+−×∕='],
+  )
+  assert.equal(proposal([...keys, { ...keys[0], label: '/' }]), null)
+  b.display = (seq, view) => {
+    const input = view.controls.at(-1)
+    input.value = seq.replace('∕', '/').replace(/=$/, '')
+    const m = /^(\d+)([+−×∕])(\d+)=$/.exec(seq)
+    if (!m) return ['RAD']
+    input.selected = input.value
+    const a = Number(m[1]),
+      n = Number(m[3])
+    const answer = { '+': a + n, '−': a - n, '×': a * n, '∕': a / n }[m[2]]
+    view.calculation.value = '= ' + String(answer).replace('-', '−')
+    return [m.slice(1).join(' '), 'RAD']
+  }
+  const app = await learnOperations(b, b.tests)
+  assert.deepEqual(
+    app.identity.operations.map((o) => o.channel),
+    Array(4).fill('equation'),
+  )
+  const run = (op, left, right) =>
+    app.tools.find((t) => t.name === 'desktop_' + op).run({ left, right })
+  for (const [op, left, right, answer] of [
+    ['add', '0', '0', '0'],
+    ['subtract', '12', '34', '−22'],
+    ['multiply', '29', '13', '377'],
+    ['divide', '24', '3', '8'],
+  ]) {
+    assert.equal((await run(op, left, right)).text, answer)
+    assert.equal((await app.tools[0].run({})).text, answer)
+    assert.equal(app.exports[0].read().toString(), answer)
+  }
+  const count = b.logs.length
+  await assert.rejects(run('divide', '13', '2'), /TASK_INPUT/)
+  assert.equal(b.logs.length, count)
+  assert.deepEqual(b.logs.at(-1), [...'24∕3='])
+  const view = await b.read()
+  for (const keys of ['24/3=', '24∕3', '48∕6='])
+    assert.throws(() => equationResult(b.start, view, keys), /TASK_EQUATION/)
+  for (const change of [
+    (v) => v.calculation.path.push(2),
+    (v) => (v.calculation.value = '≈ 8'),
+    (v) => (v.calculation.value = '= 7'),
+    (v) => (v.calculation.value = '= 8.0'),
+    (v) => (v.controls.at(-1).selected = '24'),
+    (v) => (v.controls.at(-1).value = '24∕3'),
+    (v) => (v.controls[0].disabled = true),
+    (v) => (v.lines[0] = '24 / 3'),
+    (v) => (v.lines[1] = 'DEG'),
+    (v) => v.lines.push('8'),
+  ]) {
+    const altered = structuredClone(view)
+    change(altered)
+    assert.throws(() => equationResult(b.start, altered), /TASK_EQUATION/)
+  }
+  assert.equal(equationDisplay({ ...b.start, calculation: undefined }), false)
+  view.calculation.value = '= 7'
+  await assert.rejects(app.tools[0].run({}), /TASK_CHANGED/)
+  assert.equal(b.closed, true)
+  assert.throws(() => app.exports[0].read(), /TASK_MISSING/)
 })

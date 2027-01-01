@@ -1,5 +1,5 @@
 import { isDeepStrictEqual as same } from 'node:util'
-import { documentProof } from './desktop-document.js'
+import { documentProof, isDraft } from './desktop-document.js'
 import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
 import { hash, priorGuardedEngines, priorStateEngines } from './local.js'
@@ -167,8 +167,10 @@ export function verifyDocumentSource(second: Manifest, document: string) {
     after: string
     revealed: string[]
   }[]
-  if (to.guardDocument) documentProof(second.identity, document)
-  else
+  const guard = to.guardDocument
+    ? documentProof(second.identity, document).documentEvidence.guard
+    : undefined
+  if (!guard)
     check(
       second.identity.documentEvidence === undefined &&
         Array.isArray(candidates) &&
@@ -189,6 +191,7 @@ export function verifyDocumentSource(second: Manifest, document: string) {
       same(trials[0].revealed, []),
     'COMPOSE_SOURCE',
   )
+  return guard
 }
 
 export function verifyStateSources(
@@ -225,13 +228,9 @@ export function verifyStateSources(
       ),
     'COMPOSE_SOURCE',
   )
-  verifyDocumentSource(second, document)
+  const guard = verifyDocumentSource(second, document)
   if (state.prior) {
-    if (to.guardDocument)
-      check(
-        !documentProof(second.identity, document).documentEvidence.guard.header,
-        'COMPOSE_SOURCE',
-      )
+    if (guard?.header) check(state.prior.engine === '0.65.0' && !isDraft(guard), 'COMPOSE_SOURCE')
     const { engine, pin, withPin } = state.prior
     check(
       earlierPin(first, engine) === pin && earlierPin(second, engine) === withPin,

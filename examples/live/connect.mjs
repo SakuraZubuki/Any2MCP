@@ -541,7 +541,7 @@ const keypadOperators = new Map([
   ['desktop_add', /^(?:\+|add|plus|加)$/i],
   ['desktop_subtract', /^(?:−|-|subtract|minus|减)$/i],
   ['desktop_multiply', /^(?:×|\*|multiply|乘以?)$/i],
-  ['desktop_divide', /^(?:÷|\/|divide|除以)$/i],
+  ['desktop_divide', /^(?:÷|∕|\/|divide|除以)$/i],
 ])
 // Check the complete preview independently, including keys outside a
 // proposed plan. Display the original captions even for spoken digits.
@@ -725,7 +725,7 @@ function adjustmentButton(item, candidates) {
     c.selected !== undefined ||
     !Array.isArray(c.path) ||
     !c.path.length ||
-    c.path.length > 18 ||
+    c.path.length > (c.role === 'AXButton' ? 18 : 32) ||
     !c.path.every((i) => Number.isSafeInteger(i) && i >= 0) ||
     candidates.some(({ control }) => control !== c && isDeepStrictEqual(control.path, c.path))
   )

@@ -17,6 +17,35 @@ CLI=./node_modules/.bin/any2mcp
 
 **升级时**，保留旧项目、服务目录及其源文件。在新目录安装新版包，核对版本并用下面的样例复验，再切换客户端配置。配置含绝对路径，安装不会改动客户端。下文沿用 `CLI` 变量，每次生成请用新目录。文中的 `docs/` 和 `examples/` 路径均相对于同版本源码仓库，安装包只附本指南。
 
+## 用自己的 Agent 开发业务工具
+
+```sh
+"$CLI" app-kit init --demo --out .any2mcp/app-demo
+```
+
+把输出的 `author.json` 接到自己的 MCP 客户端。可以把下面这项任务交给 Agent。
+
+> 用 a2m_catalog 检查操作和样例。只选“加入歌单”，生成 save_to_mix，歌曲参数叫 song，歌单参数叫 mix。用所有样例调用 a2m_plan，先让我核对字段对应关系，确认后用同一组输入调用 a2m_publish。
+
+将返回的 `mcp.json` 用作业务服务。开发服务只能看示范、推断、发布。业务服务只提供选中的操作。无需模型时，`"$CLI" app-kit build .any2mcp/app-demo` 按 `lesson.json` 生成收藏歌曲、加入歌单、创建快速会议记录、预约会议记录四项工具。示例只写本地文件，不访问外部账号。
+
+**写入与核对**　首次调用必须带独立的 `requestId`（16 至 96 位字母、数字、下划线或连字符）。例如用 `save_to_mix` 将 `song589` 加入 `cloudy` 时，先拿到 `approval_required` 和 `request` 摘要。检查适配器代码，替换下方摘要，在客户端之外核对动作、参数和适配器摘要，决定是否执行第二行。
+
+```sh
+"$CLI" app-kit review .any2mcp/app-demo "$REQUEST"
+"$CLI" app-kit review .any2mcp/app-demo "$REQUEST" --confirm-write
+```
+
+再用相同请求调用。已存在则跳过，否则执行一次并独立读取记录。`prior_confirmation` 是上一次的凭据。遇到 `APP_KIT_OUTCOME_UNKNOWN` 时先在应用里查证，不要换 ID 重试。请求内容写入工作区，示范会交给模型，只使用非敏感数据。能直接操作终端的 Agent 也可运行审批命令，需将审批留给操作者。
+
+**换成自己的软件**　用 `"$CLI" app-kit init --out .any2mcp/my-app`。macOS 可附加 `--app /path/to/MyApp.app` 读取声明，版本变化后要重新核对。链接注册信息只供参考。参照示例目录填写以下文件，然后重启开发服务。
+
+- `catalog.json` 填应用、版本、动作、字段和每个动作 3 至 12 组按序的 `args` 与独立回读 `observed`。字段为字符串，支持 `id`、`text`、`utc`（UTC 到秒，以 Z 结尾）、`minutes`（1 至 1440）。每个输入列都要有变化。最后一组只做验证，其余样本须能唯一确定一一对应的参数。当前只学习同值映射，单位转换和界面操作由适配器负责。
+- `adapter.mjs` 是操作者审阅的本地单文件 ESM 模块，拥有当前用户的系统权限。只使用可信代码和内置模块。`read({root,action,args,requestId})` 从目标读取并返回 `{id,fields}` 或明确不存在时的 `null`，无法确认时抛错。`write` 接受相同参数，只执行一次已授权动作。不要把账号凭据写进样本、代码或 MCP 参数。
+- `lesson.json` 供 CLI 构建，也可由 Agent 直接提交 `tools` 数组。每项含工具名 `name`、可选动作 `action` 和按示范顺序给出的 `inputs`。发布目录的 `report.json` 列出输入绑定与证据摘要。发布不执行适配器，运行结果单独记录。
+
+源码仓库中 `examples/app-kit/tmeet.mjs` 演示用[腾讯会议官方 CLI](https://cloud.tencent.com/document/product/1095/133827)预约未来的普通会议并按 ID 查询。只保留 `schedule_meeting`，参考演示中的 `subject`、`start_time`、`duration`，改用自己的非敏感示范和真实动作说明。手动核对程序路径、摘要和登录账号。`examples/app-kit/ncm.mjs` 是关闭的[网易云歌单](https://github.com/NetEase/skills)模板，仍需依据已授权客户端的帮助和脱敏输出实现账号、歌单成员和添加操作的映射。均只做了离线模拟测试。
+
 ## 从三组示范生成第一个查表工具
 
 将工单表保存为 `lanes.csv`，第四行留给客户端试用。

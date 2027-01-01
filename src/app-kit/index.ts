@@ -1,0 +1,173 @@
+import { Command } from 'commander'
+import { join } from 'node:path'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import {
+  ListToolsRequestSchema,
+  CallToolRequestSchema,
+  type Tool,
+} from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
+import { VERSION } from '../version.js'
+import { check, inputSchema, lessonSchema } from './contract.js'
+import { execute, review } from './execute.js'
+import { init, load, openService, plan, publish, snapshot } from './workspace.js'
+
+async function serve(dir: string, pin?: string) {
+  const tools = new Map<string, { tool: Tool; run: (args: unknown) => Promise<object> }>()
+  function add(
+    name: string,
+    description: string,
+    schema: z.ZodObject,
+    readOnlyHint: boolean,
+    run: (args: unknown) => Promise<object>,
+  ) {
+    const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, {
+      io: 'input',
+      target: 'draft-7',
+    })
+    tools.set(name, {
+      tool: {
+        name,
+        description,
+        inputSchema: inputSchema as Tool['inputSchema'],
+        annotations: { readOnlyHint },
+      },
+      run,
+    })
+  }
+  if (pin === undefined) {
+    const s = await snapshot(dir)
+    let created = 0
+    add(
+      'a2m_catalog',
+      'Read the local adapter declarations and non-sensitive demonstrations. Registration hints are not verified actions.',
+      z.strictObject({}),
+      true,
+      async (raw) => {
+        z.strictObject({}).parse(raw)
+        check((await snapshot(dir)).source === s.source, 'CHANGED')
+        const first = s.catalog.actions[0]
+        const example = first
+          ? {
+              tools: [{ name: first.id, action: first.id, inputs: first.demos.map((d) => d.args) }],
+            }
+          : undefined
+        return {
+          catalog: s.catalog,
+          target: s.target,
+          source: s.source,
+          adapter: s.adapter,
+          guidance: first
+            ? 'For a2m_plan, choose a catalog action id. Give your tool a clear name. In inputs rename keys consistently, preserving the exact values and order of every demo. Send the same arguments to a2m_publish after review.'
+            : 'No reviewed actions. Prepare catalog.json and a trusted adapter.mjs implementing read and write. Use an isolated app-kit init --demo workspace for examples. Restart the author after edits. No operation is inferred from URL schemes.',
+          example,
+        }
+      },
+    )
+    add(
+      'a2m_plan',
+      'Follow the example returned by a2m_catalog. Infer a unique mapping from ordered input objects. The last row only verifies the mapping. No application calls.',
+      lessonSchema,
+      true,
+      async (raw) => {
+        check((await snapshot(dir)).source === s.source, 'CHANGED')
+        return plan(s, raw)
+      },
+    )
+    add(
+      'a2m_publish',
+      'Verify the same lesson and write a new pinned MCP configuration. This does not run the adapter or authorize writes.',
+      lessonSchema,
+      false,
+      async (raw) => {
+        check(created < 16, 'LIMIT')
+        const result = await publish(s, raw)
+        created++
+        return result
+      },
+    )
+  } else {
+    const s = await openService(dir, pin)
+    for (const p of s.plans)
+      add(
+        p.name,
+        p.description +
+          ' First call previews the exact request. After local approval repeat with the same requestId. Never retry an unknown outcome.',
+        inputSchema(p),
+        false,
+        async (raw) => execute(s, p.name, raw),
+      )
+  }
+  const server = new Server(
+    { name: pin === undefined ? 'any2mcp-app-author' : 'any2mcp-app', version: VERSION },
+    { capabilities: { tools: {} } },
+  )
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: Array.from(tools.values(), (v) => v.tool),
+  }))
+  let busy = false
+  const error = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] })
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    if (busy) return error('APP_KIT_BUSY')
+    busy = true
+    try {
+      const entry = tools.get(params.name)
+      check(entry, 'TOOL')
+      const data = await entry.run(params.arguments ?? {})
+      return {
+        structuredContent: { ...data },
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      }
+    } catch (e) {
+      const code = e instanceof Error ? e.message : ''
+      return error(
+        e instanceof z.ZodError
+          ? 'APP_KIT_INPUT'
+          : /^APP_KIT_[A-Z_]+$/.test(code)
+            ? code
+            : 'APP_KIT_UNAVAILABLE',
+      )
+    } finally {
+      busy = false
+    }
+  })
+  await server.connect(new StdioServerTransport())
+}
+const print = (v: object) => console.log(JSON.stringify(v, null, 2))
+export function appKitCommands(program: Command) {
+  const kit = program
+    .command('app-kit')
+    .description(
+      'Teach an agent business tools from a reviewed application adapter and demonstrations.',
+    )
+  kit
+    .command('init')
+    .requiredOption('--out <dir>')
+    .option('--app <bundle>', 'Inspect a macOS application declaration without launching it')
+    .option('--demo', 'Create a local music and meeting example')
+    .action(async (options) => print(await init(options.out, options)))
+  kit
+    .command('author <dir>')
+    .description('Start an MCP for authoring with your own agent')
+    .action(async (dir) => serve(dir))
+  kit
+    .command('build <dir>')
+    .description('Publish the local lesson.json without running any application')
+    .action(async (dir) => {
+      const s = await snapshot(dir)
+      print(await publish(s, await load(join(s.root, 'lesson.json'))))
+    })
+  kit
+    .command('review <dir> <request>')
+    .description('Inspect an exact business request and adapter digest before approval')
+    .option('--confirm-write', 'Authorize only this request and adapter revision')
+    .action(async (dir, request, options) =>
+      print(await review(dir, request, !!options.confirmWrite)),
+    )
+  kit
+    .command('serve <dir>')
+    .requiredOption('--pin <digest>')
+    .description('Serve only the pinned application tools on stdio')
+    .action(async (dir, options) => serve(dir, options.pin))
+}

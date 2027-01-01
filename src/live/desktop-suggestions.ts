@@ -220,14 +220,16 @@ export function verifyPriorSuggestions(
   engine: string,
 ): void {
   const prior = inventory(candidates, candidates)
-  // These engines could only bind literal digits. Never reinterpret a spoken
-  // label as a previously approved key, even with a self-consistent digest.
-  if (['0.52.0', '0.53.0', '0.54.0'].includes(engine)) {
-    check(!candidates.some((c) => c.control.role === 'BUTTON'), 'REVIEW_PROOF')
+  // Keep later aliases out of the prior keypad, without removing those
+  // captions from the original inventory used to verify its approval.
+  if (/^0\.(?:5[2-9]|6[0-5])\.0$/.test(engine)) {
+    const literalDigits = ['0.52.0', '0.53.0', '0.54.0'].includes(engine)
+    if (literalDigits) check(!candidates.some((c) => c.control.role === 'BUTTON'), 'REVIEW_PROOF')
     prior.keypad = keypadPlans(
       candidates.filter(({ control: { label } }) => {
+        if (label.trim() === '∕') return false
         const digit = digitForLabel(label)
-        return !digit || digit === label
+        return !literalDigits || !digit || digit === label
       }),
     )
   }

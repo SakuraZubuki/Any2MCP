@@ -240,7 +240,7 @@ const atspi: Record<keyof typeof roles, string[]> = {
 export const control = z
   .strictObject({
     label: desktopLabel,
-    path: z.array(z.int().nonnegative()).max(18),
+    path: z.array(z.int().nonnegative()).max(32),
     role: z.string().min(1).max(64),
     kind: z.enum(['text', 'multiline', 'press', 'check', 'radio', 'range', 'menu']),
     groups: z.array(desktopLabel).min(1).max(6).optional(),
@@ -283,7 +283,16 @@ const response = z.strictObject({
   view: z.strictObject({
     title: z.string().max(240),
     lines: z.array(z.string().max(16384)).max(180),
-    controls: z.array(control).max(64),
+    controls: z.array(control).max(128),
+    calculation: z
+      .strictObject({
+        path: control.shape.path.min(1),
+        value: z
+          .string()
+          .max(16)
+          .regex(/^(?:= (?:0|−?[1-9][0-9]{0,11}))?$/),
+      })
+      .optional(),
     menus: z.array(desktopLabel).max(64).optional(),
   }),
 })
@@ -400,6 +409,31 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         ensureDesktop(parsed.success, 'RESPONSE')
         const { view } = parsed.data
         ensureDesktop((source.menus !== undefined) === (view.menus !== undefined), 'RESPONSE')
+        ensureDesktop(
+          linux || (!view.calculation && view.controls.every((c) => c.path.length <= 18)),
+          'RESPONSE',
+        )
+        // Keep every observed control in the fingerprint. Identically labeled
+        // menu triggers cannot become candidates or expand the grant budget.
+        if (view.controls.length > 64) {
+          const repeated = view.controls.filter(
+            (c) =>
+              c.role === 'TOGGLE_BUTTON' &&
+              c.label === 'Menu' &&
+              !c.groups &&
+              !c.identifier &&
+              c.value === false,
+          )
+          ensureDesktop(
+            linux &&
+              view.calculation &&
+              repeated.length >= 2 &&
+              view.controls.length - repeated.length <= 64 &&
+              new Set(view.controls.map((c) => JSON.stringify(c.path))).size ===
+                view.controls.length,
+            'RESPONSE',
+          )
+        }
         if (source.menus) {
           const roots = view.menus!
           ensureDesktop(
