@@ -11,8 +11,8 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-- **用 Docker 试一个真实软件**　按 [Qt 示例](docs/desktop/desktop-live.md#qt-应用)构建镜像并运行 KCalc 那一行。输入 `OPEN` 核对按键，输入 `TRIAL` 同意用合成数据试算。通过后把输出的 `mcp.json` 加入支持 stdio 的客户端，让 AI 用计算器算出 `28 + 47`，再用 `desktop_read` 核对 `75`。
-- **检查本机 macOS 应用**　`node dist/cli.js analyze /System/Applications/TextEdit.app` 只读应用声明。用 `npm run connect -- /path/to/MyApp.app` 选择候选接口或窗口。候选动作要通过试验才会开放给 AI。
+- **用 Docker 试一个真实软件**　按 [Qt 示例](docs/desktop/desktop-live.md#qt-应用)准备镜像 `QT`，运行 `npm run connect -- /usr/bin/kcalc --auto --linux-image "$QT"`。输入 `OPEN` 核对按键，输入 `TRIAL` 同意用合成数据试算。通过后把输出的 `mcp.json` 加入支持 stdio 的客户端，让 AI 用计算器算出 `28 + 47`，再用 `desktop_read` 核对 `75`。
+- **检查本机 macOS 应用**　`node dist/cli.js analyze /System/Applications/TextEdit.app` 只读应用声明。用 `npm run connect -- /path/to/MyApp.app` 选择接口或窗口，加 `--auto` 可直接从窗口推荐操作。
 
 ### 生成并连接一个服务
 

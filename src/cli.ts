@@ -45,6 +45,7 @@ import { discoverOffice } from './office/index.js'
 import { repairTools } from './repair/index.js'
 import { VERSION } from './version.js'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -86,6 +87,11 @@ const program = new Command()
   .name('any2mcp')
   .version(VERSION)
   .description('Learn, inspect and operate local software capabilities over MCP.')
+program.command(
+  'connect <app-or-entry>',
+  'Generate and review an MCP service interactively. Use --auto for desktop discovery.',
+  { executableFile: fileURLToPath(new URL('../examples/live/connect.mjs', import.meta.url)) },
+)
 liveCommands(program)
 const cmd = (name: string) =>
   program.command(name).option('--tools <directory>', 'manifest directory', '.any2mcp')

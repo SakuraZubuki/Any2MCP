@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, cp, mkdir, mkdtemp, writeFile, rm, symlink, readFile } from 'node:fs/promises'
+import {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  writeFile,
+  rm,
+  symlink,
+  readFile,
+  readdir,
+} from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +19,149 @@ import test from 'node:test'
 import { createLive, liveRuntime, withLive, loadLive } from '../dist/live/index.js'
 import { control, getDesktopSource, startApp, script } from '../dist/live/desktop-host.js'
 import { call } from '../dist/client.js'
+import { automaticPreview, inspect } from '../dist/live/desktop.js'
+
+test('automatic previews reject all grants and competing discovery modes before opening a window', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'any2mcp-auto-scope-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const out = join(root, 'view')
+  const options = { auto: true, out, confirmOpen: true }
+  const approval = 'e'.repeat(64)
+  const app = '/does-not-exist'
+  await assert.rejects(createLive('desktop', app, { auto: true, out }), /LIVE_CONFIRM_OPEN/)
+  for (const family of ['native', 'web', 'code', 'explore'])
+    await assert.rejects(createLive(family, app, options), /DESKTOP_AUTO_SCOPE/)
+  for (const flags of [
+    { confirmEdit: true },
+    { confirmTrials: true },
+    { confirmTrials: true, confirmEdit: true },
+    { approveVisible: approval },
+    { allowTool: ['desktop_set_document'] },
+    { allowControl: ['Document'] },
+    { menu: ['Edit'] },
+    { menus: true },
+    { only: ['desktop_read'] },
+    { discoverOperations: true },
+    { approveOperations: approval },
+    { discoverFields: true },
+    { approveFields: approval },
+    { discoverEffects: true },
+    { discoverForm: 'x' },
+    { learnText: true },
+    { discoverText: true },
+    { learnTask: 'x' },
+    { discoverTask: 'x' },
+    { approveTask: approval },
+    { applySuggestions: 'x' },
+    { approveSuggestions: approval },
+    { suggest: ['convert'] },
+    { suggestForm: 'calculate' },
+    { suggestEffects: 'grow' },
+    { model: 'local' },
+    { endpoint: 'http://127.0.0.1:1' },
+  ])
+    await assert.rejects(
+      createLive('desktop', app, { ...options, ...flags }),
+      /DESKTOP_AUTO_SCOPE/,
+      JSON.stringify(flags),
+    )
+  assert.deepEqual(await readdir(root), [])
+})
+
+test('automatic discovery distinguishes reviewed form probes from raw buttons and conflicting operations', () => {
+  const target = { file: '/usr/bin/arbitrary', digest: 'f'.repeat(64) }
+  const approval = '7'.repeat(64)
+  const field = (label, i) => ({
+    kind: 'range',
+    role: 'SPIN_BUTTON',
+    label,
+    path: [i],
+    identifier: '',
+    disabled: false,
+    value: '0',
+    min: 0,
+    max: 255,
+  })
+  const channels = ['Blue', 'Green', 'Red'].map(field)
+  const route = (controls, window = approval) =>
+    automaticPreview({ title: 'New application', controls, lines: [] }, window, target)
+  const { discovery, fieldProposal, operationProposal } = route(channels)
+  assert.deepEqual(discovery, { mode: 'fields', menus: [] })
+  assert.deepEqual(
+    fieldProposal.inputs.map((i) => i.title),
+    ['Blue', 'Green', 'Red'],
+  )
+  assert.equal(operationProposal, undefined)
+  assert.notEqual(route(channels, 'a'.repeat(64)).fieldProposal.approval, fieldProposal.approval)
+  const generic = ['Amount', 'Ratio', 'Result'].map(field)
+  assert.equal(route(generic).discovery.mode, 'fields')
+  const button = (label, i) => ({
+    kind: 'press',
+    role: 'BUTTON',
+    label,
+    path: [10 + i],
+    identifier: '',
+    disabled: false,
+  })
+  const keys = [...'0123456789+='].map(button)
+  assert.equal(route(keys).operationProposal.kind, 'keypad')
+  const read = { discovery: { mode: 'read', menus: [] } }
+  for (const c of [
+    [],
+    [button('Publish', 0)],
+    [field('Password', 0), field('Total', 1)],
+    [...keys, ...channels],
+    [...keys, button('One', 13)],
+  ])
+    assert.deepEqual(route(c), read)
+})
+
+test('simple document discovery requires a unique blank editor and never offers its menu commands', () => {
+  const target = { file: '/usr/bin/blank', digest: 'a'.repeat(64), menus: ['编辑(&E)'] }
+  const doc = {
+    kind: 'multiline',
+    role: 'TEXT',
+    label: '文档',
+    value: '',
+    path: [0],
+    identifier: '',
+    disabled: false,
+  }
+  const remove = {
+    kind: 'menu',
+    role: 'MENU_ITEM',
+    label: '删除',
+    groups: target.menus,
+    path: [1, 0],
+    identifier: '',
+    disabled: false,
+  }
+  const preview = (controls, menus = target.menus) =>
+    automaticPreview({ title: '', lines: [], controls, menus }, '3'.repeat(64), target)
+  const p = preview([doc, remove])
+  assert.deepEqual(p.discovery, { mode: 'document', menus: target.menus })
+  assert.deepEqual(p.documentProposal, {
+    name: inspect({ controls: [doc] })[0].name,
+    title: '文档',
+    sample: 'A2m Sample',
+  })
+  const read = { discovery: { mode: 'read', menus: target.menus } }
+  for (const change of [
+    { value: 'existing' },
+    { disabled: true },
+    { role: 'BUTTON' },
+    { label: 'Shell' },
+    { selected: 'x' },
+  ])
+    assert.deepEqual(preview([{ ...doc, ...change }, remove]), read)
+  assert.deepEqual(preview([doc, { ...doc, path: [2] }, remove]), read)
+  assert.deepEqual(
+    preview([doc, { ...doc, kind: 'text', label: 'Other', path: [2] }, remove]),
+    read,
+  )
+  assert.deepEqual(preview([doc, remove], ['Edit', ...target.menus]), read)
+  assert.deepEqual(preview([doc, remove], ['Edit']), read)
+})
 
 const grant = { confirmOpen: true, confirmEdit: true }
 test('desktop bridge accepts only the declared role, value type and scope for each action', () => {
@@ -232,6 +385,27 @@ for (const [mode, flag] of [
           confirmOpen: true,
           ...opts,
         })
+      // Both groups contain existing drafts. A pair of labelled edit
+      // fields must not be taken as a blank form or expose either Apply.
+      const automatic = await generate('auto', { auto: true })
+      assert.deepEqual(automatic.discovery, { mode: 'read', menus: [] })
+      assert.deepEqual(automatic.actions, ['desktop_read'])
+      assert.equal(automatic.edit, false)
+      assert.equal(automatic.identity.menus, undefined)
+      assert.deepEqual(automatic.identity.trials, [])
+      await api.withLive(
+        join(root, 'auto'),
+        automatic.pin,
+        { confirmOpen: true },
+        async (client) => {
+          const { controls } = await call(client, 'desktop_read', {})
+          assert.deepEqual(
+            controls.filter((c) => c.kind === 'text').map((c) => c.value),
+            ['Aurora', 'Lagoon'],
+          )
+          assert.ok(controls.every((c) => !c.tool))
+        },
+      )
       const headings = await generate('headings', { menus: true })
       assert.ok(headings.identity.menus.includes('Review'))
       assert.ok(!headings.identity.candidates.some((c) => c.control.kind === 'menu'))

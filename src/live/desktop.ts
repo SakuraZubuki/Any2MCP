@@ -5,7 +5,8 @@ import {
   approvedSuggestions,
   verifySuggestions,
 } from './desktop-suggestions.js'
-import { discoverFields, type FieldPreview } from './desktop-fields.js'
+import { editorMenu } from './desktop-editor-suggest.js'
+import { discoverFields, proposeFields, type FieldPreview } from './desktop-fields.js'
 import { learnDesktopBatch } from './desktop-batch.js'
 import type { WindowSuggestions } from './local.js'
 import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
@@ -215,8 +216,9 @@ async function perform(
   const after = await settle(host, first, observed)
   return { after, applied: observed(after) }
 }
+const documentSample = 'A2m Sample'
 function sample(c: DesktopControl, index: number): Value | undefined {
-  if (c.kind === 'multiline') return c.value === 'A2m Sample' ? 'B7m Trial' : 'A2m Sample'
+  if (c.kind === 'multiline') return c.value === documentSample ? 'B7m Trial' : documentSample
   if (c.kind === 'text') return String(index + 2) === c.value ? '1' : String(index + 2)
   if (c.kind === 'check') return !c.value
   if (c.kind === 'range') {
@@ -280,7 +282,19 @@ type EffectProposal = { menu: string | null; controls: PreviewControl[] }
 type FormProposal = { inputs: PreviewControl[]; output: PreviewControl; button?: PreviewControl }
 const previewControl = ({ name, title }: Candidate): PreviewControl => ({ name, title })
 const isField = (c: Candidate) => ['text', 'multiline', 'range'].includes(c.control.kind)
+type AutomaticPreview =
+  | {
+      discovery: { mode: 'document'; menus: string[] }
+      documentProposal: PreviewControl & { sample: typeof documentSample }
+    }
+  | { discovery: { mode: 'operations'; menus: string[] }; operationProposal: OperationProposal }
+  | {
+      discovery: { mode: 'fields'; menus: [] }
+      fieldProposal: NonNullable<FieldPreview['fieldProposal']>
+    }
+  | { discovery: { mode: 'read'; menus: string[] } }
 type SuggestionPreview =
+  | AutomaticPreview
   | { effectProposal: EffectProposal | null }
   | { formProposal: FormProposal | null }
   | { suggestions: WindowSuggestions | null }
@@ -339,7 +353,11 @@ async function previewForm(source: DesktopSource, planner: ReturnType<typeof for
 async function previewWithMenus(
   source: DesktopSource,
   headings: (view: DesktopView) => Promise<string[]>,
-  suggest: (view: DesktopView, approval: string) => Promise<SuggestionPreview>,
+  suggest: (
+    view: DesktopView,
+    approval: string,
+    source: DesktopSource,
+  ) => Promise<SuggestionPreview> | SuggestionPreview,
 ) {
   // Read only the headings first. Close the app before asking which
   // branches to inspect in a fresh instance of the same verified source.
@@ -369,7 +387,7 @@ async function previewWithMenus(
           same(baseline, { ...view, controls: controls.filter((c) => c.kind !== 'menu') }),
         'CHANGED',
       )
-      return suggest(current, approval)
+      return suggest(current, approval, scoped)
     },
   })
 }
@@ -392,6 +410,46 @@ async function previewEffects(source: DesktopSource, planner: ReturnType<typeof 
 
 function windowInventory(view: DesktopView, candidates = inspect(view)) {
   return inventory(candidates, effectCandidates(view, candidates))
+}
+
+// The router can only produce existing, independently verifiable proposals.
+// It has no host, write binding, model endpoint or authority to try a control.
+export function automaticPreview(
+  view: DesktopView,
+  approval: string,
+  source: DesktopSource,
+): AutomaticPreview {
+  const menus = source.menus ?? []
+  const candidates = inspect(view)
+  const operation = proposeOperations(source, approval, candidates, view)
+  const read: AutomaticPreview = { discovery: { mode: 'read', menus } }
+  if (menus.length) {
+    if (menus.length !== 1 || editorMenu(view) !== menus[0]) return read
+    if (operation?.kind === 'editor')
+      return { discovery: { mode: 'operations', menus }, operationProposal: operation }
+    // A basic editor may have no transformations. Propose just its one
+    // empty document. No command (even Select All) is part of this trial.
+    const doc = candidates.find((c) => c.control.kind === 'multiline')
+    if (!doc || view.controls.filter((c) => c.kind !== 'menu').length !== 1) return read
+    return {
+      discovery: { mode: 'document', menus },
+      documentProposal: { ...previewControl(doc), sample: documentSample },
+    }
+  }
+  if (view.controls.some((c) => c.kind === 'menu') || operation?.kind === 'editor') return read
+  const pool = windowInventory(view, candidates)
+  // Several coupled numeric groups may share a result. Prefer observing
+  // them over assuming RGB when a broader bounded probe is available.
+  if (!pool.keypad.length) {
+    const fieldProposal = proposeFields(
+      { start: view, locate: (v, i) => locate(v, pool.inputs[i]!.control) },
+      approval,
+      pool,
+    )
+    if (fieldProposal) return { discovery: { mode: 'fields', menus: [] }, fieldProposal }
+  }
+  if (operation) return { discovery: { mode: 'operations', menus }, operationProposal: operation }
+  return read
 }
 
 function previewGoals(
@@ -437,6 +495,7 @@ export type DesktopPreview =
 export async function createDesktop(
   target: string,
   o: DesktopOptions & {
+    auto?: boolean
     suggest?: string[]
     applySuggestions?: string
     approveSuggestions?: string
@@ -457,14 +516,17 @@ export async function createDesktop(
   const goals = applying || o.suggest !== undefined
   const fields = !!o.discoverFields || o.approveFields !== undefined
   const writing = applying || o.approveFields !== undefined
-  const scopeError = fields
-    ? 'FIELDS_SCOPE'
-    : goals
-      ? 'SUGGEST_SCOPE'
-      : form
-        ? 'FORM_SCOPE'
-        : 'EFFECT_SCOPE'
+  const scopeError = o.auto
+    ? 'AUTO_SCOPE'
+    : fields
+      ? 'FIELDS_SCOPE'
+      : goals
+        ? 'SUGGEST_SCOPE'
+        : form
+          ? 'FORM_SCOPE'
+          : 'EFFECT_SCOPE'
   if (
+    o.auto ||
     fields ||
     goals ||
     o.suggestForm !== undefined ||
@@ -474,6 +536,7 @@ export async function createDesktop(
   ) {
     check(
       [
+        o.auto,
         o.suggestEffects !== undefined,
         o.suggestForm !== undefined,
         o.suggest !== undefined,
@@ -499,6 +562,17 @@ export async function createDesktop(
         !!o.confirmTrials === writing,
       scopeError,
     )
+    if (o.auto) {
+      check(o.auto === true && o.model === undefined && o.endpoint === undefined, 'AUTO_SCOPE')
+      return previewWithMenus(
+        await getDesktopSource(target, { ...o, menus: true }),
+        async (view) => {
+          const root = editorMenu(view)
+          return root ? [root] : []
+        },
+        automaticPreview,
+      )
+    }
     if (fields) {
       check(
         o.discoverFields === true &&
@@ -584,13 +658,14 @@ export async function createDesktop(
       approval: o.approveOperations,
     })
   }
-  const auto = o.approveTask !== undefined
+  const approvedTask = o.approveTask !== undefined
   const preview =
     o.discoverTask !== undefined &&
     o.approveVisible === undefined &&
     !o.confirmEdit &&
     !o.confirmTrials
-  if (!auto && !preview) return openDesktop(await getDesktopSource(target, o), undefined, o.only)
+  if (!approvedTask && !preview)
+    return openDesktop(await getDesktopSource(target, o), undefined, o.only)
   check(
     o.discoverTask !== undefined &&
       o.learnTask === undefined &&
@@ -600,10 +675,10 @@ export async function createDesktop(
       !o.allowTool?.length &&
       !o.only?.length &&
       o.approveVisible === undefined &&
-      (!auto || (o.confirmEdit && o.confirmTrials && !o.readOnly)),
+      (!approvedTask || (o.confirmEdit && o.confirmTrials && !o.readOnly)),
     'TASK_SCOPE',
   )
-  if (auto) check(/^[a-f0-9]{64}$/.test(o.approveTask!), 'TASK_APPROVAL')
+  if (approvedTask) check(/^[a-f0-9]{64}$/.test(o.approveTask!), 'TASK_APPROVAL')
   const task = { ...taskExamples.parse(await jsonFile(o.discoverTask)), discover: true as const }
   const source = await getDesktopSource(target, {
     ...o,

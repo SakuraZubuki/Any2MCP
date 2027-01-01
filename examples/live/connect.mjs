@@ -5,6 +5,7 @@ import {
   accessSync,
   closeSync,
   constants,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -18,11 +19,14 @@ import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { Command } from 'commander'
 const collect = (value, values) => [...values, value]
+// The optional model launcher belongs to the checkout. The packaged CLI
+// resolves its generator next to itself, never from the caller's directory.
+const demo = existsSync(new URL('./local.mjs', import.meta.url))
 const command = new Command()
-  .name('npm run connect --')
+  .name('any2mcp connect')
   .argument('<app-or-entry>', 'macOS .app、Linux /usr/bin 下的 ELF 程序或本机 HTML 入口')
-  .option('--installed', '使用当前目录安装的 Any2MCP')
   .option('--window', '使用窗口接入，macOS 跳过静态接口检查，Linux 默认启用')
+  .option('--auto', '只读查看桌面窗口，自动推荐操作或字段试验，确认后才试写')
   .option('--linux-image <id>', '在本机可信镜像中启动 /usr/bin 下的应用，需完整 sha256 镜像 ID')
   .option('--menus', '列出桌面应用的顶层菜单名称，不展开菜单')
   .option('--menu <名称>', '读取指定顶层菜单的项目，可重复，最多 6 个', collect, [])
@@ -47,13 +51,15 @@ const command = new Command()
   .option('--page <path>', '允许使用的附页，相对于 HTML 入口目录，可重复', collect, [])
   .option('--asset <path>', '允许使用的本地脚本或样式，可重复', collect, [])
   .allowExcessArguments(false)
-  .parse()
+if (demo) command.option('--installed', '使用当前目录安装的 Any2MCP')
+command.parse()
 const {
   installed,
   headless,
   page,
   asset,
   window,
+  auto: automatic,
   menus,
   menu,
   linuxImage,
@@ -80,7 +86,7 @@ const suggestionGoals = batch ? goals : [suggestForm ?? suggestEffects]
 const suggestionFlag = batch ? '--suggest' : form ? '--suggest-form' : '--suggest-effects'
 const suggesting = batch || form || suggestEffects !== undefined
 const effects = discoverEffects || suggestEffects !== undefined
-const usesPlans = batch || discoverFields
+const usesPlans = batch || discoverFields || automatic
 const discovery = discoverOperations || effects || form || usesPlans
 const windowOnly = window || menus || menu.length > 0 || task || discovery
 const heading = (s) =>
@@ -195,7 +201,7 @@ function checkProposal(proposal, { approval, candidates }) {
   const { controls, finish } = proposal
   const operation = operationKinds.get(proposal.kind)
   if (
-    (discoverOperations && !operation) ||
+    ((discoverOperations || automatic) && !operation) ||
     !digest(approval) ||
     !digest(proposal.approval) ||
     proposal.approval === approval ||
@@ -211,7 +217,7 @@ function checkProposal(proposal, { approval, candidates }) {
     if (
       !/^desktop_[a-z0-9_]{1,55}$/.test(item.name) ||
       item.name === 'desktop_read' ||
-      !(discoverOperations ? operation.kinds : taskKinds).includes(kind) ||
+      !(discoverOperations || automatic ? operation.kinds : taskKinds).includes(kind) ||
       !Array.isArray(groups) ||
       ![...groups, label].every((s) => typeof s === 'string' && s.trim()) ||
       typeof item.title !== 'string' ||
@@ -222,9 +228,51 @@ function checkProposal(proposal, { approval, candidates }) {
       item.reason.length > 256
     )
       invalid()
+    if (
+      automatic &&
+      (!isDeepStrictEqual(item, {
+        name: candidate.name,
+        title: candidate.title,
+        reason: item.reason,
+      }) ||
+        ![...groups, label].every(suggestionLabel))
+    )
+      invalid()
     return candidate
   })
   if (!unique(chosen.map((c) => c.name))) invalid()
+  if (automatic) {
+    const { kind, approval } = proposal
+    if (
+      !isDeepStrictEqual(proposal, {
+        kind,
+        approval,
+        controls,
+        ...(kind === 'keypad' && { finish }),
+      })
+    )
+      invalid()
+    if (
+      kind === 'editor' &&
+      (chosen.length < 2 ||
+        chosen.length > 7 ||
+        !chosen.every((c, i) => c.control.kind === (i ? 'menu' : 'multiline')))
+    )
+      invalid()
+    if (
+      kind === 'rgb' &&
+      (chosen.length !== 3 ||
+        !chosen.every(
+          ({ control: c }, i) =>
+            !c.groups?.length &&
+            c.min === 0 &&
+            c.max === 255 &&
+            c.label.normalize('NFKC').toLowerCase().replace(/:$/, '') ===
+              ['red', 'green', 'blue'][i],
+        ))
+    )
+      invalid()
+  }
   const last = chosen.find((c) => c.name === finish)
   if (finish !== undefined && last?.control.kind !== 'press') invalid()
   if (proposal.kind === 'keypad') {
@@ -278,8 +326,23 @@ async function chooseOperations(proposal) {
   }
 }
 
-function matchesOperations(proposal, { identity, actions, edit }) {
+function matchesOperations(
+  { operationProposal: proposal, identity: preview },
+  { identity, actions, edit },
+) {
   if (!edit || !isDeepStrictEqual(proposal, identity?.operationProposal)) return false
+  if (automatic) {
+    const { trials, ...window } = preview
+    const { operationProposal, operations, textOperations, discovery, ...published } = identity
+    if (
+      edit !== true ||
+      !isDeepStrictEqual(window, published) ||
+      (proposal.kind === 'editor'
+        ? operations !== undefined
+        : textOperations !== undefined || discovery !== undefined)
+    )
+      return false
+  }
   const verified = proposal.kind === 'editor' ? identity.textOperations : identity.operations
   if (!Array.isArray(verified) || !verified.length || !Array.isArray(actions)) return false
   const names = ['desktop_read', ...verified.map((o) => o?.name)]
@@ -306,7 +369,7 @@ function matchesEffects(limit, { identity, actions, edit }) {
 }
 
 function matchesBatch({ suggestions, identity: observed }, { identity, actions, edit }) {
-  if (discoverFields) {
+  if (!batch) {
     const { trials, ...window } = observed
     const { batch, suggestions, ...published } = identity ?? {}
     if (!isDeepStrictEqual(window, published)) return false
@@ -321,7 +384,7 @@ function matchesBatch({ suggestions, identity: observed }, { identity, actions, 
     identity.batch.length === names.length &&
     identity.batch.every((proof, i) => {
       const { kind, name, tools, result } = suggestions.plans[i]
-      if (discoverFields)
+      if (!batch)
         return (
           proof?.form?.name === name &&
           matchesFormProof(
@@ -533,6 +596,103 @@ function readOnly(report) {
   return report.edit === false && isDeepStrictEqual(report.actions, ['desktop_read'])
 }
 
+function automaticReport(
+  { pin, version, application, actions, edit, identity, ...extra },
+  allowed = [],
+) {
+  return (
+    digest(pin) &&
+    (version === undefined || version === 1) &&
+    (application === undefined || application === 'desktop') &&
+    Object.keys(extra).every((key) => allowed.includes(key))
+  )
+}
+
+// The router may nominate one existing approval flow. A route alone never
+// authorizes trials, an additional menu or manual selection.
+function automaticRoute(preview) {
+  const { discovery, identity, operationProposal } = preview
+  const { mode, menus } = discovery ?? {}
+  const editor = mode === 'document' || operationProposal?.kind === 'editor'
+  const proposal = new Map([
+    ['operations', 'operationProposal'],
+    ['fields', 'fieldProposal'],
+    ['document', 'documentProposal'],
+  ]).get(mode)
+  if (
+    !readOnly(preview) ||
+    !automaticReport(preview, ['discovery', proposal]) ||
+    !digest(identity?.approval) ||
+    identity.image !== linuxImage ||
+    !Array.isArray(identity.candidates) ||
+    (identity.trials !== undefined && !isDeepStrictEqual(identity.trials, [])) ||
+    Object.keys(identity).some(
+      (key) =>
+        key.endsWith('Proposal') ||
+        ['operations', 'textOperations', 'batch', 'suggestions', 'discovery'].includes(key),
+    ) ||
+    !isDeepStrictEqual(discovery, { mode, menus }) ||
+    (mode !== 'read' && (!proposal || !preview[proposal])) ||
+    !Array.isArray(menus) ||
+    menus.length > 1 ||
+    (mode !== 'read' && menus.length !== Number(editor)) ||
+    (menus.length
+      ? !suggestionLabel(menus[0]) ||
+        /[\u2028\u2029]/u.test(menus[0]) ||
+        !Array.isArray(identity.menus) ||
+        !identity.menus.every(heading)
+      : identity.menus !== undefined)
+  )
+    invalidSuggestion()
+  return discovery
+}
+
+async function approveDocument({ identity, documentProposal }) {
+  const fields = identity.candidates.filter((c) => c.control.kind !== 'menu')
+  const { name, title, control } = formField(documentProposal.name, fields, true)
+  const sample = 'A2m Sample'
+  if (
+    fields.length !== 1 ||
+    control.kind !== 'multiline' ||
+    !digest(identity.initial) ||
+    !isDeepStrictEqual(documentProposal, { name, title, sample })
+  )
+    invalidSuggestion()
+  console.log('仅试写空白文档', pretty(title), pretty(name), '样本', pretty(sample))
+  console.log('将用新实例重复试写，不点菜单，不保存。仅在可安全试写时继续。')
+  if (!(await confirmTrials())) return { scope: [] }
+  return {
+    scope: [
+      '--approve-visible',
+      identity.approval,
+      '--allow-tool',
+      name,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  }
+}
+
+function matchesDocument(
+  { identity: preview, documentProposal: { name, sample } },
+  { identity, edit, actions },
+) {
+  const { trials: ignored, ...window } = preview
+  const { trials, ...published } = identity
+  const { before, after, revealed } = trials?.[0] ?? {}
+  return (
+    edit === true &&
+    isDeepStrictEqual(actions, ['desktop_read', name]) &&
+    isDeepStrictEqual(window, published) &&
+    before === window.initial &&
+    digest(after) &&
+    after !== before &&
+    Array.isArray(revealed) &&
+    revealed.every((s) => typeof s === 'string') &&
+    isDeepStrictEqual(trials, [{ name, sample, before, after, changed: true, revealed }])
+  )
+}
+
 async function approveFields({ fieldProposal, identity, suggestions, fieldEvidence }) {
   if (
     !digest(identity.approval) ||
@@ -673,7 +833,7 @@ async function approveBatch({ suggestions, identity, fieldProposal }, file) {
   const reviewed = plans.map((plan) => reviewPlan(plan, identity.candidates))
   const used = [...new Set(reviewed.map((r) => r.root).filter(Boolean))]
   if (
-    discoverFields &&
+    !batch &&
     (approval === fieldProposal.approval ||
       !plans.every(
         (p) =>
@@ -690,7 +850,7 @@ async function approveBatch({ suggestions, identity, fieldProposal }, file) {
   )
     invalidSuggestion()
   reviewed.forEach(({ chosen, channel, root }, i) => {
-    if (discoverFields) console.log('候选表单', i + 1, pretty(plans[i].name))
+    if (!batch) console.log('候选表单', i + 1, pretty(plans[i].name))
     else console.log('目标', i + 1, pretty(goals[i]), '拟生成', pretty(plans[i].name))
     if (channel) showForm(chosen, channel)
     else if (plans[i].kind === 'effect') showEffect(chosen, root)
@@ -717,7 +877,7 @@ async function approveBatch({ suggestions, identity, fieldProposal }, file) {
   }
 }
 
-async function chooseControls(preview, linux, file) {
+async function chooseControls(preview, linux, file, route) {
   const { identity, taskProposal, operationProposal, effectProposal, formProposal } = preview
   const { approval, candidates, menus: roots } = identity
   if ((suggesting || discoverFields) && !readOnly(preview)) throw Error('需要只读预览，已停止。')
@@ -749,7 +909,7 @@ async function chooseControls(preview, linux, file) {
     ? preview.suggestions?.menus
     : suggesting && effectProposal?.menu
       ? [effectProposal.menu]
-      : menu
+      : (route?.menus ?? menu)
   if (
     batch &&
     (!Array.isArray(requested) || !requested.every(suggestionLabel) || !unique(requested))
@@ -772,10 +932,22 @@ async function chooseControls(preview, linux, file) {
   for (const { title, control } of candidates) {
     if (control.kind !== 'menu') continue
     const groups = control.groups ?? []
-    if (!requested.includes(groups[0]) || title !== [...groups, control.label].join(' › '))
+    if (
+      (route && (!Array.isArray(groups) || ![...groups, control.label].every(suggestionLabel))) ||
+      !requested.includes(groups[0]) ||
+      title !== [...groups, control.label].join(' › ')
+    )
       throw Error('菜单项目与授权路径不符。')
   }
-  if (discoverFields) return approveFields(preview)
+  if (route?.menus.length) console.log('本次只读预览已查看菜单', pretty(route.menus[0]))
+  if (route?.mode === 'read') {
+    console.log(
+      '没有可自动推荐的试验，已保留只读服务。如需自行选择控件，可改用 --window 重新预览。',
+    )
+    return { scope: [] }
+  }
+  if (route?.mode === 'document') return approveDocument(preview)
+  if (discoverFields || route?.mode === 'fields') return approveFields(preview)
   if (batch) return approveBatch(preview, file)
   if (form) {
     const { chosen, channel } = suggestedForm(formProposal, candidates)
@@ -785,7 +957,8 @@ async function chooseControls(preview, linux, file) {
     const chosen = suggestedControls(effectProposal, candidates)
     return approveControls(approval, chosen, linux, { suggestedMenu: effectProposal.menu })
   }
-  if (discoverOperations) return chooseOperations(checkProposal(operationProposal, identity))
+  if (discoverOperations || route?.mode === 'operations')
+    return chooseOperations(checkProposal(operationProposal, identity))
   const proposal = discoverTask ? checkProposal(taskProposal, identity) : undefined
   if (roots) {
     console.log('可用顶层菜单', pretty(roots))
@@ -984,6 +1157,21 @@ async function approveControls(approval, chosen, linux, { auto, suggestedMenu, c
 async function run() {
   const input = command.args[0]
   if (
+    automatic &&
+    (window ||
+      menus ||
+      menu.length ||
+      task ||
+      textFlag ||
+      discoverFields ||
+      discoverOperations ||
+      discoverEffects ||
+      suggesting ||
+      endpoint !== undefined ||
+      model !== undefined)
+  )
+    throw Error('--auto 仅用于桌面，不能同时指定窗口、菜单、模型选项或其他学习和探索模式。')
+  if (
     discoverFields &&
     (suggesting ||
       endpoint !== undefined ||
@@ -1067,6 +1255,10 @@ async function run() {
     if (asset.length) console.log('允许载入的资源', pretty(asset))
     if (menu.length) console.log('允许读取项目的菜单', pretty(menu))
     else if (menus) console.log('只列出顶层菜单名称，不展开菜单。')
+    if (automatic)
+      console.log(
+        '自动只读预览会重启应用，读取窗口和顶层菜单名称，至多查看一个编辑菜单的项目。无需模型或示范，另行确认后才会试写。',
+      )
     if (discoverTask) {
       console.log('只读预览将在本机读取示范文件', pretty(discoverTask))
       console.log('预览期间不会将示范发送给应用，也不会写入只读服务。')
@@ -1121,6 +1313,7 @@ async function run() {
     )
   let dir = join(out, native ? 'service' : 'view')
   const previewFlags = []
+  if (automatic) previewFlags.push('--auto')
   if (discoverFields) previewFlags.push('--discover-fields')
   if (discoverOperations) previewFlags.push('--discover-operations')
   if (discoverTask) previewFlags.push('--discover-task', discoverTask)
@@ -1133,16 +1326,22 @@ async function run() {
       model,
     )
   const preview = create(dir, native ? mode : previewFlags)
+  const route = automatic ? automaticRoute(preview) : undefined
+  const fields = discoverFields || route?.mode === 'fields'
+  const operations = discoverOperations || route?.mode === 'operations'
   let report = preview
   if (!native) {
     console.log('预览报告', join(dir, 'report.json'))
     let permission = desktop
-      ? await chooseControls(preview, linux, join(dir, 'report.json'))
+      ? await chooseControls(preview, linux, join(dir, 'report.json'), route)
       : { scope: [] }
     if (permission?.probe) {
       dir = join(out, 'probe')
       report = create(dir, permission.probe)
-      if (!matchesProbe(preview, report)) {
+      if (
+        (route && !automaticReport(report, ['fieldProposal', 'fieldEvidence', 'suggestions'])) ||
+        !matchesProbe(preview, report)
+      ) {
         rmSync(dir, { recursive: true, force: true })
         throw Error('探测报告与获准字段或窗口不一致，已停止。')
       }
@@ -1170,16 +1369,18 @@ async function run() {
     if (scope.length) {
       dir = join(out, 'service')
       const approved = report
-      report = create(dir, scope)
+      report = create(dir, route?.menus.length ? ['--menu=' + route.menus[0], ...scope] : scope)
       const key = desktop ? 'approval' : 'resourceDigest'
       if (
+        (route && !automaticReport(report)) ||
         !preview.identity[key] ||
         preview.identity[key] !== report.identity?.[key] ||
         (taskApproval && report.identity?.taskProposal?.approval !== taskApproval) ||
-        (usesPlans && !matchesBatch(approved, report)) ||
+        (route?.mode === 'document' && !matchesDocument(preview, report)) ||
+        ((batch || fields) && !matchesBatch(approved, report)) ||
         (form && !matchesForm(preview.formProposal, report)) ||
         (effects && !matchesEffects(effectLimit, report)) ||
-        (discoverOperations && !matchesOperations(preview.operationProposal, report))
+        (operations && !matchesOperations(preview, report))
       ) {
         rmSync(dir, { recursive: true, force: true })
         throw Error('目标已变化，已撤下本次生成的可写服务，请重新预览。')
@@ -1210,7 +1411,7 @@ async function run() {
   }
   if (effects && report.edit)
     console.log('调用时用字符串参数 value 传入初值，结果为同一字段回读的新值。')
-  if (discoverFields && report.edit)
+  if (fields && report.edit)
     for (const { form } of report.identity.batch)
       console.log(
         '表单工具',
@@ -1225,7 +1426,7 @@ async function run() {
     )
     console.log('结果来自', pretty(preview.formProposal.output.title))
   }
-  if (discovery && report.edit)
+  if (discovery && report.edit && route?.mode !== 'document')
     console.log(
       '已验证',
       report.actions.length - 1,
@@ -1243,7 +1444,7 @@ async function run() {
     console.log('核对并保留服务摘要', report.pin)
   }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
-  if (discovery && !report.edit) return
+  if ((discovery && !report.edit) || (!demo && !suggesting)) return
   if (suggesting) {
     console.log('如输入新任务，将继续使用本机模型', pretty(model), pretty(endpoint))
     console.log(

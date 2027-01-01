@@ -29,12 +29,12 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
   node --test test/live-linux-task.test.mjs test/live-linux-operations.test.mjs test/live-linux-effects.test.mjs test/live-linux-suggest.test.mjs test/live-linux-goals.test.mjs test/live-linux-compose.test.mjs
 ```
 
-按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT` 后，可单独验证计算、编辑和颜色转换。
+按 [Qt 示例](desktop/desktop-live.md#qt-应用)准备 `QT` 后，可验证自动分流、计算、编辑和颜色转换。
 
 ```sh
-ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" \
-  node --test --test-concurrency=1 --test-name-pattern='FeatherPad|operation group for kcalc|discovers both color-picker' \
-  test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs
+ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_QT_IMAGE="$QT" ANY2MCP_ATSPI_IMAGE="$IMG" \
+  node --test --test-concurrency=1 --test-name-pattern='AT-SPI2 auto|FeatherPad|operation group for kcalc|discovers both color-picker' \
+  test/live-linux-auto.test.mjs test/live-linux-menu.test.mjs test/live-linux-operations.test.mjs test/live-linux-goals.test.mjs
 ```
 
 | 回归入口 | 重点核对 |

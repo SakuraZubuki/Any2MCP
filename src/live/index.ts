@@ -37,6 +37,7 @@ import type { LiveApp } from './types.js'
 import { openChain, prepareComposition, type ComposeOptions } from './desktop-compose.js'
 
 type Create = Grant & {
+  auto?: boolean
   allowControl?: string[]
   allowTool?: string[]
   menus?: boolean
@@ -142,6 +143,7 @@ export async function createLive(
   o: Create,
 ) {
   authorize(o, false)
+  if (o.auto && family !== 'desktop') throw Error('DESKTOP_AUTO_SCOPE')
   if (
     family !== 'desktop' &&
     (o.suggest !== undefined ||

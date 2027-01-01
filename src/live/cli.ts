@@ -311,6 +311,10 @@ export function liveCommands(program: Command) {
       cmd
         .option('--linux-image <id>', imageHelp)
         .option(
+          '--auto',
+          'preview desktop operations or field probes without a model. Reads menu headings and at most one editing branch. Never grants edits',
+        )
+        .option(
           '--allow-control <label>',
           'approve one visible control for editing with --confirm-edit (repeatable)',
           repeat,

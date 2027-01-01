@@ -60,8 +60,8 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       control: { label: 'Reset', groups: ['窗口 工具', 'South'], kind: 'menu', role: 'MENU_ITEM' }
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
-    const image = 'sha256:' + 'b'.repeat(64)
-    const { proposal, published = proposal, windowApproval = '${approval}', extra, evidence, fieldProposal, fieldEvidence, probe = {}, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
+    const image = args.includes('--linux-image') ? args[args.indexOf('--linux-image')+1] : undefined
+    const { proposal, published = proposal, windowApproval = '${approval}', extra, evidence, fieldProposal, fieldEvidence, probe = {}, effectNames = ['desktop_effect_press_next'], preview = {}, service = {} } = ${JSON.stringify(proposalOptions)}
     const operationMode = args.includes('--discover-operations')
     const approved = operationMode && args.includes('--approve-operations')
     const operations = approved && proposal.kind !== 'editor'
@@ -106,7 +106,8 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         ...(applying ? {batch:evidence, suggestions:published} : {}),
         taskProposal: auto ? published : undefined,
         ...${JSON.stringify(override)}},
-      ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {})}))`,
+      ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
+      ...(args.includes('--auto') ? preview : editing ? service : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -1834,6 +1835,297 @@ const autoScope = [
   '--confirm-trials',
 ]
 
+const channels = ['red', 'green', 'blue'].map((label) => ({
+  name: 'desktop_set_' + label,
+  title: label,
+  control: { kind: 'range', label, min: 0, max: 255 },
+}))
+const automatic = ['--auto']
+const autoPad = { discovery: { mode: 'operations', menus: [] }, operationProposal: keypad }
+const autoFields = { discovery: { mode: 'fields', menus: [] }, fieldProposal }
+const rootMenu = '编辑 选项'
+const localized = {
+  menus: ['文件', rootMenu],
+  candidates: [
+    textCandidates[0],
+    ...textCandidates.slice(1, 4).map(({ name, control }) => ({
+      name,
+      title: rootMenu + ' › ' + control.label,
+      control: { ...control, groups: [rootMenu] },
+    })),
+  ],
+}
+const autoEditor = {
+  discovery: { mode: 'operations', menus: [rootMenu] },
+  operationProposal: operationProposal('editor', localized.candidates, '试验文本变换'),
+}
+
+test('connect desktop --auto accepts only an exclusive desktop preview and never upgrades a read route', async (t) => {
+  const run = await desktopPreview(t, {}, { preview: { discovery: { mode: 'read', menus: [] } } })
+  for (const flags of [
+    ['--window'],
+    ['--menu', 'Edit'],
+    ['--menus'],
+    [discoverOps],
+    [fields],
+    [effectFlag],
+    ['--learn-text'],
+    ['--discover-text'],
+    ...taskModes.map((mode) => [mode, 'task.json']),
+    ['--model', 'local'],
+    suggestionFlags,
+    formFlags,
+    batchFlags('目标'),
+    [],
+  ]) {
+    const refused = await run(
+      'OPEN\nTRIAL\n',
+      [...automatic, ...flags],
+      flags.length ? 'Board.app' : 'index.html',
+    )
+    assert.notEqual(refused.status, 0)
+    assert.deepEqual(refused.grants, [])
+    assert.doesNotMatch(refused.stdout, /输入 OPEN/)
+  }
+  const cancelled = await run('\n', automatic)
+  assert.deepEqual(cancelled.grants, [])
+  assert.match(cancelled.stdout, /只读预览.*一个编辑菜单.*另行确认[\s\S]*输入 OPEN/)
+  const branch = await desktopPreview(t, localized, {
+    preview: { discovery: { mode: 'read', menus: [rootMenu] } },
+  })
+  for (const command of [run, branch]) {
+    const result = await command('OPEN\n1\nPROBE\nTRIAL\n任务\n', automatic)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [automatic])
+    assert.match(result.stdout, /只读服务.*--window[\s\S]*可用工具 desktop_read/)
+    assert.doesNotMatch(result.stdout, /输入 PROBE|输入 TRIAL|控件编号|输入任务/)
+    if (command === branch) assert.ok(result.stdout.includes(rootMenu))
+    assert.deepEqual(result.agent, [])
+  }
+})
+
+test('connect desktop --auto reviews operations and reuses exactly one localized branch only after TRIAL', async (t) => {
+  for (const [identity, preview, menus] of [
+    [{ candidates: keys }, autoPad, []],
+    [localized, autoEditor, ['--menu=' + rootMenu]],
+    [
+      { candidates: channels },
+      { ...autoPad, operationProposal: operationProposal('rgb', channels, '试算颜色') },
+      [],
+    ],
+  ]) {
+    const run = await desktopPreview(t, identity, { preview, proposal: preview.operationProposal })
+    const denied = await run('OPEN\nPROBE\nTRIAL\n', automatic)
+    assert.deepEqual(denied.grants, [automatic])
+    assert.deepEqual(denied.agent, [])
+    const result = await run('OPEN\nTRIAL\n任务\n', [...image, ...automatic], '/usr/bin/Board')
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, [
+      [...image, ...automatic],
+      [...image, ...menus, ...autoScope],
+    ])
+    assert.match(result.stdout, /输入 TRIAL[\s\S]*已验证 [12] 项/)
+    if (identity.candidates === channels) assert.match(result.stdout, /desktop_rgb_to_hex/)
+    if (menus.length) assert.ok(result.stdout.split('输入 TRIAL')[0].includes(rootMenu))
+    assert.ok(!result.agent.includes('--auto') && result.agent.includes('--confirm-edit'))
+  }
+})
+
+test('connect desktop --auto requires PROBE before field discovery and a separate approval tied to that report', async (t) => {
+  const run = await desktopPreview(t, fieldIdentity, { ...discovered, preview: autoFields })
+  const denied = await run('OPEN\nTRIAL\n', automatic)
+  assert.deepEqual(denied.grants, [automatic])
+  const read = await run('OPEN\nPROBE\n\n', automatic)
+  assert.deepEqual(read.grants, [automatic, exploreFields])
+  assert.equal(read.published, false)
+  const result = await run('OPEN\nPROBE\nTRIAL\n\n', automatic)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.grants, [
+    automatic,
+    exploreFields,
+    [
+      '--apply-suggestions',
+      resolve(result.service, '../probe/report.json'),
+      '--approve-suggestions',
+      discovered.proposal.approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  ])
+  assert.match(result.stdout, /输入 PROBE[\s\S]*候选表单[\s\S]*输入 TRIAL[\s\S]*表单工具/)
+})
+
+const initial = '1'.repeat(64)
+const documentView = { ...localized, initial, approval }
+const { name: documentName, title: documentTitle } = localized.candidates[0]
+const sample = 'A2m Sample'
+const autoDocument = {
+  discovery: { mode: 'document', menus: [rootMenu] },
+  documentProposal: { name: documentName, title: documentTitle, sample },
+}
+const documentTrial = {
+  name: documentName,
+  sample,
+  changed: true,
+  before: initial,
+  after: '2'.repeat(64),
+  revealed: [],
+}
+const documentService = {
+  actions: ['desktop_read', documentName],
+  identity: { ...documentView, trials: [documentTrial] },
+}
+
+test('connect desktop --auto only tries the exact blank document and publishes no menu or export', async (t) => {
+  const run = await desktopPreview(t, documentView, {
+    preview: autoDocument,
+    service: documentService,
+  })
+  const refused = await run('OPEN\n1\nTRIAL\n', automatic)
+  assert.deepEqual(refused.grants, [automatic])
+  assert.deepEqual(refused.agent, [])
+  const result = await run('OPEN\nTRIAL\n\n', automatic)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.grants, [
+    automatic,
+    [
+      '--menu=' + rootMenu,
+      '--approve-visible',
+      approval,
+      '--allow-tool',
+      documentName,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  ])
+  assert.match(
+    result.stdout,
+    /仅试写空白文档.*Editor.*A2m Sample[\s\S]*不点菜单，不保存[\s\S]*输入 TRIAL[\s\S]*可用工具 desktop_read · desktop_set_text/,
+  )
+  assert.doesNotMatch(result.stdout, /控件编号|live:\/\/session|desktop_menu_/)
+})
+
+test('connect desktop --auto refuses ambiguous documents and withdraws changed, missing or excessive trial evidence', async (t) => {
+  const { documentProposal } = autoDocument
+  const control = localized.candidates[0].control
+  for (const [identity, preview] of [
+    [
+      documentView,
+      { ...autoDocument, documentProposal: { ...documentProposal, sample: 'hidden' } },
+    ],
+    [documentView, { ...autoDocument, documentProposal: { ...documentProposal, title: 'Other' } }],
+    [documentView, { ...autoDocument, discovery: { mode: 'document', menus: [] } }],
+    [{ ...documentView, candidates: [...localized.candidates, keys[0]] }, autoDocument],
+    ...[{ kind: 'text' }, { value: 'occupied' }, { disabled: true }].map((change) => [
+      {
+        ...documentView,
+        candidates: [{ ...localized.candidates[0], control: { ...control, ...change } }],
+      },
+      autoDocument,
+    ]),
+  ]) {
+    const run = await desktopPreview(t, identity, { preview })
+    const result = await run('OPEN\nTRIAL\n', automatic)
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [automatic])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL/)
+  }
+  for (const service of [
+    { ...documentService, actions: [...documentService.actions, localized.candidates[1].name] },
+    { ...documentService, identity: { ...documentService.identity, menus: [rootMenu] } },
+    ...[
+      [],
+      [documentTrial, documentTrial],
+      ...[
+        { name: 'other' },
+        { sample: 'other' },
+        { changed: false },
+        { before: '3'.repeat(64) },
+        { after: initial },
+      ].map((patch) => [{ ...documentTrial, ...patch }]),
+    ].map((trials) => ({ ...documentService, identity: { ...documentView, trials } })),
+  ]) {
+    const run = await desktopPreview(t, documentView, { preview: autoDocument, service })
+    const result = await run('OPEN\nTRIAL\n任务\n', automatic)
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+})
+
+test('connect desktop --auto rejects contradictory routes, menu roots and read-only grants before trials', async (t) => {
+  const pad = { candidates: keys }
+  for (const [identity, preview] of [
+    [pad, {}],
+    [{ ...pad, image: image[1] }, autoPad],
+    [pad, { ...autoPad, edit: true }],
+    [pad, { ...autoPad, actions: ['desktop_read', 'desktop_add'] }],
+    [pad, { ...autoPad, discovery: { mode: 'read', menus: [] } }],
+    [pad, { ...autoPad, discovery: { mode: 'operations', menus: [], other: true } }],
+    [pad, { ...autoPad, operationProposal: null }],
+    [pad, { ...autoPad, fieldProposal }],
+    [fieldIdentity, { ...autoFields, fieldProposal: null }],
+    [fieldIdentity, { ...autoFields, suggestions: discovered.proposal }],
+    [
+      { ...pad, menus: ['Edit'] },
+      { ...autoPad, discovery: { mode: 'operations', menus: ['Edit'] } },
+    ],
+    [localized, { ...autoEditor, discovery: { mode: 'operations', menus: [] } }],
+    [localized, { ...autoEditor, discovery: { mode: 'operations', menus: [rootMenu, '文件'] } }],
+    [localized, { ...autoEditor, discovery: { mode: 'operations', menus: ['文件'] } }],
+    [{ ...localized, menus: ['文件'] }, autoEditor],
+    [{ ...localized, menus: [rootMenu, rootMenu] }, autoEditor],
+    [
+      { menus: ['Edit\u001b'], candidates: [] },
+      { discovery: { mode: 'read', menus: ['Edit\u001b'] } },
+    ],
+    [localized, { discovery: { mode: 'read', menus: [rootMenu] }, taskProposal: {} }],
+  ]) {
+    const run = await desktopPreview(t, identity, { preview })
+    const result = await run('OPEN\nTRIAL\n', automatic)
+    assert.notEqual(result.status, 0, JSON.stringify(preview))
+    assert.deepEqual(result.grants, [automatic])
+    assert.doesNotMatch(result.stdout, /输入 PROBE|输入 TRIAL|控件编号|输入任务/)
+  }
+})
+
+test('connect desktop --auto withdraws expanded services and rejects routing metadata after preview', async (t) => {
+  for (const patch of [
+    { extra: 'desktop_press_other' },
+    { published: { ...keypad, approval: 'e'.repeat(64) } },
+    { service: { store: true } },
+    {
+      service: {
+        identity: {
+          approval,
+          operationProposal: keypad,
+          operations: [{ name: 'desktop_add' }, { name: 'desktop_subtract' }],
+          candidates: [],
+        },
+      },
+    },
+  ]) {
+    const run = await desktopPreview(
+      t,
+      { candidates: keys },
+      { preview: autoPad, proposal: keypad, ...patch },
+    )
+    const result = await run('OPEN\nTRIAL\n任务\n', automatic)
+    assert.deepEqual(result.grants, [automatic, autoScope])
+    assert.match(result.stderr, /已撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+  const bad = await desktopPreview(t, fieldIdentity, {
+    ...discovered,
+    preview: autoFields,
+    probe: { discovery: autoPad.discovery },
+  })
+  const result = await bad('OPEN\nPROBE\nTRIAL\n', automatic)
+  assert.notEqual(result.status, 0)
+  assert.deepEqual(result.grants, [automatic, exploreFields])
+})
+
 test('connect desktop keeps operation discovery read-only without a suggestion or exact TRIAL', async (t) => {
   const none = await desktopPreview(t, {}, { proposal: null })
   for (const [target, extra] of [
@@ -1904,11 +2196,6 @@ test('connect desktop reviews keypad, editor and RGB suggestions without a lesso
     ['--menu=Edit', ...autoScope],
   ])
 
-  const channels = ['red', 'green', 'blue'].map((label) => ({
-    name: 'desktop_set_' + label,
-    title: label,
-    control: { kind: 'range', label, min: 0, max: 255 },
-  }))
   const rgb = await desktopPreview(
     t,
     { candidates: channels },

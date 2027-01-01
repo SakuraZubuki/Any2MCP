@@ -43,6 +43,11 @@ try {
     join(root, 'examples/desktop/MeasureDesk.swift'),
     join(staging, 'examples/desktop/MeasureDesk.swift'),
   )
+  // Only the interactive client and its stdio helper. The checkout's model
+  // launcher, weights and local demos are not part of a portable install.
+  const interactive = ['examples/live/connect.mjs', 'examples/live/ask.mjs']
+  await mkdir(join(staging, 'examples/live'), { recursive: true })
+  for (const file of interactive) await copyFile(join(root, file), join(staging, file))
   await mkdir(join(staging, 'runtime/macos'), { recursive: true })
   await copyFile(
     join(root, 'runtime/macos/Session.swift'),
@@ -60,6 +65,7 @@ try {
     ),
   )
   const required = [
+    ...interactive,
     'runtime/macos/Session.swift',
     'runtime/linux/Session.py',
     'runtime/linux/Inspect.py',

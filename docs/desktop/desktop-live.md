@@ -11,7 +11,12 @@ docker build -t any2mcp-gtk:0.40 - < examples/desktop-live/Dockerfile
 IMG=$(docker image inspect --format '{{.Id}}' any2mcp-gtk:0.40)
 ```
 
-现在可直接[发现计算器或编辑器操作](#无需示范的操作发现)。若想手选单个控件，可先试用 Mousepad。
+不知道该选哪种学习方式时，运行 `npm run connect -- /usr/bin/mousepad --auto --linux-image "$IMG"`。输入 `OPEN`，程序会在新实例中比对窗口，读取菜单标题，最多查看一个可确认的编辑菜单。无需模型或示范。也可在[安装目录](../installation.md#从-linux-窗口生成工具)用 `any2mcp connect`。
+
+- [计算器和编辑器](#无需示范的操作发现)会列出建议按键或命令。基础编辑器如 L3afpad 没有可识别的变换时，可单独试写唯一的空白文档。
+- [联动表单](#从字段变化发现工具)先展示样本，输入 `PROBE` 后才试写。核对候选工具后，输入 `TRIAL` 允许重复试验。没有建议或放弃试验时只提供读取。
+
+若想手选单个控件，可先试用 Mousepad。
 
 ```sh
 node dist/cli.js analyze /usr/bin/mousepad --linux-image "$IMG"
@@ -26,14 +31,12 @@ npm run connect -- /usr/bin/mousepad --linux-image "$IMG"
 
 ### Qt 应用
 
-按需选择下列三条 `connect` 命令之一。KCalc 和 FeatherPad 用 `TRIAL` 试算或试写。Color Picker 先用 `PROBE` [探测字段变化](#从字段变化发现工具)，核对建议后再用 `TRIAL`。
+运行下方命令，用 `TRIAL` 试算。把 `kcalc` 换成 `featherpad` 或 `color-picker`，其余参数保持不变。
 
 ```sh
 docker build --target qt -t any2mcp-qt:0.55 - < examples/desktop-live/Dockerfile
 QT=$(docker image inspect --format '{{.Id}}' any2mcp-qt:0.55)
-npm run connect -- /usr/bin/kcalc --linux-image "$QT" --discover-operations
-npm run connect -- /usr/bin/featherpad --linux-image "$QT" --menu Edit --discover-operations
-npm run connect -- /usr/bin/color-picker --linux-image "$QT" --discover-fields
+npm run connect -- /usr/bin/kcalc --auto --linux-image "$QT"
 ```
 
 镜像中的 `xprop` 在独立 Xvfb 内公布当前会话的[辅助功能总线地址](https://raw.githubusercontent.com/qt/qtbase/5.15/src/platformsupport/linuxaccessibility/dbusconnection.cpp)。预览时不展开 Qt 弹出菜单，执行时只选指定菜单下能核验的直接命令。Color Picker 的两个同名文本框列在 `passive` 中，可随试写联动，不用作输入或结果。它的 Sat 和 Val 上限为 255，输入 210、153、204 可从 HTML 字段读回 `#528fcc`。

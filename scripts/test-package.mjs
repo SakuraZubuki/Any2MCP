@@ -11,7 +11,7 @@ import { catalogue } from '../examples/spec/catalogue.mjs'
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { strict as assert } from 'node:assert'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +55,24 @@ try {
   assert.deepEqual(metadata.dependencies, pkg.dependencies)
   const cli = join(temp, 'node_modules', '.bin', 'any2mcp')
   assert.equal(run(temp, cli, '--version').trim(), pkg.version)
+  assert.match(run(temp, cli, 'connect', '--help'), /--auto\b/)
+  assert.deepEqual((await readdir(join(installed, 'examples/live'))).sort(), [
+    'ask.mjs',
+    'connect.mjs',
+  ])
+  // Cancel before OPEN. The launcher must also work from outside the
+  // install prefix and without any tools, model or Docker daemon present.
+  const work = await mkdtemp(join(temp, 'client-'))
+  const connect = (input, ...args) =>
+    execFileSync(cli, ['connect', ...args], {
+      input,
+      cwd: work,
+      encoding: 'utf8',
+      timeout: 180000,
+    })
+  const previewArgs = ['/usr/bin/mousepad', '--auto', '--linux-image']
+  assert.match(connect('\n', ...previewArgs, 'sha256:' + '0'.repeat(64)), /OPEN/)
+  assert.deepEqual(await readdir(work), [])
   const request = (...args) => JSON.parse(run(temp, cli, ...args))
   const runAsync = async (...args) =>
     JSON.parse((await promisify(execFile)(cli, args, { cwd: temp, timeout: 60000 })).stdout)
@@ -62,6 +80,18 @@ try {
   if (process.env.ANY2MCP_ATSPI_TEST === '1' && image) {
     const target = '/usr/bin/mousepad'
     const scope = ['--linux-image', image]
+    const consoleOutput = connect('OPEN\n\n', ...previewArgs, image)
+    assert.match(consoleOutput, /desktop_read/)
+    const [session] = await readdir(join(work, '.any2mcp'))
+    const previewPath = join(work, '.any2mcp', session, 'view')
+    const preview = JSON.parse(await readFile(join(previewPath, 'report.json'), 'utf8'))
+    assert.deepEqual(preview.discovery, { mode: 'operations', menus: ['Edit'] })
+    assert.deepEqual(preview.actions, ['desktop_read'])
+    assert.equal(preview.edit, false)
+    const saved = JSON.parse(await readFile(join(previewPath, 'mcp.json'), 'utf8'))
+    const [entry] = Object.values(saved.mcpServers)
+    assert.equal(entry.args[0], await realpath(join(installed, 'dist', 'cli.js')))
+    assert.ok(!entry.args.includes('--confirm-edit'))
     const metadata = request('analyze', target, ...scope)
     assert.deepEqual(metadata.verified, [])
     const view = request('live-desktop', target, ...scope, '--confirm-open', '--out', 'view')

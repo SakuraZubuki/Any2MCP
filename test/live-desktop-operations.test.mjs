@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { inspect } from '../dist/live/desktop.js'
+import { editorMenu } from '../dist/live/desktop-editor-suggest.js'
 import { learnOperations } from '../dist/live/desktop-task.js'
 import { keypadPlans, operationTests, proposeOperations } from '../dist/live/desktop-operations.js'
 import { proposeTask } from '../dist/live/desktop-task-proposal.js'
@@ -41,6 +42,102 @@ const proposal = (items, s = source, w = window) => {
   const view = { title: 'Unseen', lines: [], controls: items }
   return proposeOperations(s, w, inspect(view), view)
 }
+
+const document = { ...controls(['Document'])[0], kind: 'multiline', role: 'TEXT', value: '' }
+function editView(root, commands = [], doc = document) {
+  return {
+    title: 'Untitled',
+    lines: [],
+    menus: ['File', root, 'View'],
+    controls: [
+      doc,
+      ...commands.map(([label, group], i) => ({
+        kind: 'menu',
+        role: 'MENU_ITEM',
+        groups: group ? [root, group] : [root],
+        label,
+        path: [1, i],
+        identifier: '',
+        disabled: true,
+      })),
+    ],
+  }
+}
+const editProposal = (v) =>
+  proposeOperations({ ...source, menus: [v.menus[1]] }, window, inspect(v), v)
+
+test('menu preview keeps the exact localized root and proposes only recognized editing paths', () => {
+  for (const [root, field, all, group, upper, lower] of [
+    ['Edit (&E)', 'Document', 'Select All', 'Change Case', 'All Upper Case', 'All Lower Case'],
+    ['编辑(&E)', '文档', '全选(&A)', '转换(&C)', '转换为大写(&U)', '转换为小写(&L)'],
+    ['编辑', '文本', '全选', '大小写', '转为大写', '转为小写'],
+    ['編輯（&E）', '文字區', '全部選取', '變更大小寫', '轉換為大寫', '轉換為小寫'],
+  ]) {
+    const doc = { ...document, label: field }
+    const preview = editView(root, [], doc)
+    assert.equal(editorMenu(preview), root)
+    assert.equal(editProposal(preview), null)
+    const v = editView(
+      root,
+      [[lower, group], [all], [upper, group], ['全选并打印'], ['转换为大写', '外部命令']],
+      doc,
+    )
+    const p = editProposal(v)
+    assert.equal(p.kind, 'editor')
+    assert.deepEqual(
+      p.controls.map((c) => c.title),
+      [
+        field,
+        root + ' › ' + all,
+        root + ' › ' + group + ' › ' + upper,
+        root + ' › ' + group + ' › ' + lower,
+      ],
+    )
+    v.controls[1].groups[0] = 'Edit'
+    assert.equal(editProposal(v).controls.length, 3)
+  }
+})
+
+test('editor menu discovery rejects ambiguous roots, unsuitable fields and similar captions', () => {
+  const v = editView('编辑', [['全选'], ['转换为大写']])
+  assert.equal(editorMenu(v), '编辑')
+  for (const menus of [
+    [],
+    ['编辑', '編輯'],
+    ['编辑', 'Edit'],
+    ['Edit', 'Ｅdit'],
+    ['编辑', '编辑 (_E)'],
+    ['编辑工具'],
+    ['编辑(&E)(&X)'],
+    ['編輯…'],
+  ]) {
+    assert.equal(editorMenu({ ...v, menus }), undefined)
+  }
+  for (const patch of [
+    { disabled: true },
+    { selected: 'A' },
+    { value: 'abc' },
+    { role: 'MENU_ITEM' },
+    { label: '编辑并发送' },
+  ])
+    assert.equal(editorMenu(editView('编辑', [], { ...document, ...patch })), undefined)
+  for (const extra of [
+    document,
+    ...controls(['Run']),
+    { ...document, kind: 'text', role: 'ENTRY', value: 'query' },
+  ])
+    assert.equal(editorMenu({ ...v, controls: [...v.controls, extra] }), undefined)
+  for (const commands of [
+    [['全选'], ['Select All'], ['转换为大写']],
+    [['全选'], ['转换为大写'], ['Uppercase', 'Convert']],
+    [['全选…'], ['转换为大写']],
+    [['全选'], ['转换为大写并保存']],
+    [['全选'], ['转换为大写', '执行命令']],
+  ])
+    assert.equal(editProposal(editView('编辑', commands)), null)
+  v.controls[2].role = 'CHECK_MENU_ITEM'
+  assert.equal(editProposal(v), null)
+})
 
 test('operation proposals require a coherent keypad or a complete set of unambiguous byte fields', () => {
   const p = proposal(keypad())

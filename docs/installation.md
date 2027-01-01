@@ -1,6 +1,6 @@
 # Any2MCP 本地安装包
 
-安装包包含 CLI 及 macOS、Linux 界面桥。先用[四行 CSV](#从三组示范生成第一个查表工具)验证安装，无需浏览器、模型或额外软件。
+安装包包含交互向导、CLI 及 macOS、Linux 界面桥。先用[四行 CSV](#从三组示范生成第一个查表工具)验证安装，无需浏览器、模型或额外软件。
 
 ## 构建和安装
 
@@ -124,7 +124,9 @@ J98,north
 
 Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定和系统登记的 `/usr/bin` 应用。Mac 可按源码 `examples/desktop-live/Dockerfile` 构建可信镜像，将完整本地镜像 ID 赋给 `IMAGE`，本节各命令均加 `--linux-image "$IMAGE"`。镜像运行时断网且不挂载宿主目录。使用 KCalc、FeatherPad 或 Color Picker 时构建 `qt` 阶段，包含 `x11-utils`。
 
-`--confirm-open` 启动应用，`--confirm-edit` 允许改变状态，`--confirm-trials` 会反复执行真实操作。直接启动本机程序可能访问文件或联网。只用可信、可丢弃且无外部影响的实例和合成数据。生成后先检查 `mcp.json` 再连接。
+**快速接入**　运行 `"$CLI" connect /usr/bin/mousepad --auto`。输入 `OPEN` 后，程序会重启临时实例对比窗口，最多查看一个编辑菜单。计算器、编辑器用 `TRIAL` 试验。表单先用 `PROBE` 探测，再核对建议并用 `TRIAL` 验证。直接回车可放弃写入。把输出的 `mcp.json` 加入自己的客户端。向导不附带模型，支持从安装目录以外运行。
+
+以下是分步操作。`--confirm-open` 启动应用，`--confirm-edit` 允许改变状态，`--confirm-trials` 会反复执行真实操作。直接启动本机程序可能访问文件或联网。只用可信、可丢弃且无外部影响的实例和合成数据。生成后先检查 `mcp.json` 再连接。
 
 1. 用 `"$CLI" analyze /usr/bin/mousepad` 检查应用，再用 `"$CLI" live-desktop /usr/bin/mousepad --confirm-open --out linux-view` 只读预览。
 2. 核对 `linux-view/report.json` 的 `identity.candidates`，将 `identity.approval` 赋给 `APPROVAL`。要编辑空文档，将预览命令的输出目录改成 `linux-editor`，追加 `--confirm-edit --confirm-trials --approve-visible "$APPROVAL" --allow-tool desktop_set_document`。

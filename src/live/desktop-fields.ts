@@ -27,7 +27,11 @@ export type FieldPreview = {
 }
 
 // Keep the probe grant separate from permission to calibrate or publish a tool.
-function proposalFor(b: TaskBinding, window: string, pool: Inventory): FieldProposal | null {
+export function proposeFields(
+  b: Pick<TaskBinding, 'start' | 'locate'>,
+  window: string,
+  pool: Inventory,
+): FieldProposal | null {
   const passive = passiveGroups(b.start)
   if (
     !pool.inputs.length ||
@@ -63,7 +67,7 @@ export async function discoverFields(
   pool: Inventory,
   grant?: string,
 ): Promise<FieldPreview> {
-  const fieldProposal = proposalFor(b, window, pool)
+  const fieldProposal = proposeFields(b, window, pool)
   if (grant === undefined) return { fieldProposal }
   check(fieldProposal && grant === fieldProposal.approval, 'FIELDS_APPROVAL')
   const { inputs, outputs, passive } = fieldProposal
