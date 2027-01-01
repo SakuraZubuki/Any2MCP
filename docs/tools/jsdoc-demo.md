@@ -124,14 +124,8 @@ node "$repo/examples/jsdoc/demo.mjs" --installed --out jsdoc-installed
 
 ## 加入综合目录
 
-具备[综合工具目录](library.md)所需的本机程序后，可把相同的 32 个签名加入“JavaScript 函数”分组，按库名或中文用途搜索。运费任务最终发布的服务不保留 JavaScript 库授权。
+`--with-jsdoc` 将这 32 个签名加入“JavaScript 函数”分组，可按库名或中文用途搜索。运行要求和重开步骤见[综合工具库](library.md#按需扩充工具库)。
 
 ```sh
 npm run library -- --with-jsdoc --out .any2mcp/library-jsdoc
-```
-
-把 `PIN` 设为本次已核对的目录指纹，重新打开试用窗口时保持生成选项相同。
-
-```sh
-npm run try-library -- --library .any2mcp/library-jsdoc --with-jsdoc --pin "$PIN"
 ```

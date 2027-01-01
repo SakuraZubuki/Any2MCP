@@ -4,21 +4,13 @@
 
 ## 生成并打开目录
 
-需要项目开发依赖和受支持的本机 [LibreOffice Calc](calc.md)。从仓库根目录执行，指定一个尚不存在的目录。
+需要项目开发依赖和受支持的本机 [LibreOffice Calc](calc.md)。从仓库根目录生成新目录，`--with-sheet` 可独立使用，无需 `--with-calc`。
 
 ```sh
 npm run library -- --out .any2mcp/sheet-library --with-sheet
 ```
 
-省略 `--with-sheet` 不会生成这五个模板，也不会批准任何工作簿。此选项可以和 `--with-calc` 分别使用。加入 `--live` 可在验收后打开真实客户端。
-
-打开输出目录的 `index.html`，选择“工作簿模板”。点击工具后展开“查看实测输入与返回值”可核对单项 MCP 调用，展开“查看来源与固定摘要”可查看字段到工作簿列的映射。离线页展示实际保存的结果。要重新试算，请保留生成时输出的目录摘要，使用同一组可选参数运行以下命令。
-
-```sh
-printf '已保存的目录摘要 > '
-read -r pin
-npm run try-library -- --library .any2mcp/sheet-library --with-sheet --pin "$pin"
-```
+打开输出目录的 `index.html`，选择“工作簿模板”。展开“查看实测输入与返回值”核对已保存的调用，展开“查看来源与固定摘要”核对字段与列的映射。要重新试算，按[综合工具库](../tools/library.md#按需扩充工具库)的步骤用原目录摘要和 `--with-sheet` 打开客户端。
 
 ## 五项独立实调
 

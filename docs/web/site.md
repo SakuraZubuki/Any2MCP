@@ -1,8 +1,6 @@
 # 从本机网站发现只读查询工具
 
-`learn-site` 从一个明确授权的静态网页中找出可按键查询的可见表格。一个页面可以生成多个[表格工具](table.md)。每个工具读取一个精确匹配的可见行，发现阶段不返回数据行或示例键。
-
-页面上若有重复的 `article` 和 `dl` 记录，也会检查是否可以生成[卡片工具](cards.md)。
+`learn-site` 从明确授权的静态网页中发现可按键查询的[表格](table.md)和[成组卡片](cards.md)。一个页面可以生成多个只读工具。每个工具按精确的键读取一条可见记录。发现报告不返回数据行或示例键。
 
 入口地址只授权读取这一个页面。需要读取其他同源页面时，把每个地址单独列在命令中。发现器不会跟随页面链接、点击按钮、提交表单、运行站点 JavaScript 或尝试登录。
 
@@ -21,44 +19,61 @@
 
 ## 手动试用
 
-先在一个终端执行 `npm run build` 和 `node examples/site/app.mjs`，保持服务运行。另开终端执行以下命令，按提示粘贴服务打印的源，格式为 `http://127.0.0.1:端口`。
+在仓库根目录执行 `npm run build`，再运行 `node examples/site/app.mjs`（仓库）或 `node examples/cards/app.mjs`（画室），保持服务运行。
+
+另开终端，在仓库根目录按提示粘贴源地址，格式为 `http://127.0.0.1:端口`，不带路径或末尾斜杠。
 
 ```sh
 printf 'Origin > '
 read -r origin
 tools="$(mktemp -d)"
-node dist/cli.js learn-site "$origin" "$origin/partners" "$origin/crosswalk" \
-  --prefix depot --confirm-read --tools "$tools"
-node dist/cli.js list --tools "$tools" --allow-origin "$origin"
 ```
 
-只想发现首页时，去掉另外两个地址。将报告中 Parts 表的 `tool` 填入下一个命令，限制客户端只可调用该工具。
+只执行所选站点的一段。`--confirm-read` 允许读取列出的页面。只想发现首页时，去掉首页之外的地址。
+
+**仓库**　从报告复制 Parts 表的 `report.pages[0].tables[0].tool`。预期查到 Glaze，库存 15。
 
 ```sh
-printf 'Parts tool > '
-read -r tool
-node dist/cli.js call "$tool" '{"sku":"GL-49"}' \
-  --tools "$tools" --allow-origin "$origin" --only "$tool"
+query='{"sku":"GL-49"}'
+node dist/cli.js learn-site "$origin" "$origin/partners" "$origin/crosswalk" \
+  --prefix depot --confirm-read --tools "$tools"
 ```
 
-`--confirm-read` 确认允许读取列出的公开测试页。生成清单不会自动授予任何运行权限。工具名由前缀、标题或路径的简写，以及源、路径、表标题的摘要组成。前缀默认 `site`，最多 24 个字符，沿用项目标识符规则。名称不依赖表格顺序或当前数据行。重新发现时请选择新目录或新前缀，已有清单不会被覆盖。
+**画室**　从报告复制 Inventory 卡片的 `report.pages[0].cards[0].tool`。预期查到 Indigo ink，库存 24。
+
+```sh
+query='{"sku":"IN-03"}'
+node dist/cli.js learn-site "$origin" "$origin/events" \
+  --prefix studio --confirm-read --tools "$tools"
+```
+
+生成清单不会授予查询权限。在同一终端列出工具，按提示粘贴刚才复制的工具名。`--only` 限制本次调用只能使用该工具。
+
+```sh
+node dist/cli.js list --tools "$tools" --allow-origin "$origin"
+printf 'Tool > '
+read -r tool
+node dist/cli.js call "$tool" "$query" --tools "$tools" --allow-origin "$origin" --only "$tool"
+```
+
+工具名由前缀、标题或路径的简写和摘要组成。摘要区分来源、路径、标题和布局类别，不依赖记录内容或表格顺序。前缀默认 `site`，最多 24 个字符，沿用项目标识符规则。重新发现请用新目录或新前缀，已有清单不会被覆盖。
 
 ## 如何审阅结果
 
-`report.summary` 记录请求页数、通过检查的页数、被拒的页数、可见表数、已生成工具数和跳过的表数。一个页面失败不妨碍检查其他已授权页面。若最终没有生成任何工具，CLI 仍会输出报告并以非零码退出。若仅部分成功，请在交付前核对所有跳过原因。
+`report.summary` 统计请求、检查和拒绝的页面数，发现的表格和卡片组数，以及生成和跳过的工具数。一个页面失败不妨碍检查其他已授权页面。没有生成任何工具时，CLI 仍输出报告并以非零码退出。部分成功时请核对所有跳过原因。
 
-每个 `pages[].tables[]` 条目按页面中可见顶层表格的顺序编号，从 1 开始。可用的条目提供实际工具名、表标题、可见数据行数、键、字段别名和识别理由。所有候选均由运行时使用的同一表格检查器验证。
+`report.pages[].tables[]` 和 `cards[]` 分别按可见表格与卡片组的顺序编号，`index` 从 1 开始。可用条目列出工具名、标题、可见记录数、键、字段别名和选键理由。两类布局都要求至少两条可见记录。键值须非空、不超过 256 个 UTF-16 码元，在可见记录中唯一。
 
-1. 至少需要两行可见数据。表格中若有 `ID`、`SKU`、`ISBN`、`code`、编号、货号、编码等标识表头，就只在这些列中检查有效键。恰好一列通过时记为 `IDENTIFIER_HEADER`。
-2. 未识别到标识表头时，逐列验证非空、长度和可见行内唯一性。只有一列通过时记为 `SOLE_UNIQUE_COLUMN`。这种唯一性可能是当前数据的巧合，需确认字段确实适合作为业务键。
-3. 没有合格标识列时记为 `SITE_NO_UNIQUE_KEY`。多个合格候选会得到 `SITE_AMBIGUOUS_KEY`。检查 `choices` 后可单独使用 `learn-table --key` 指定业务键。发现器不会从重复的标识列自动退回到价格或描述列。
-4. 明显含凭据标记的表格会被跳过。其余结构异常沿用 [table 错误码](table.md)。运行时将重新验证可见表、表头和实际键，结构漂移或重复记录会阻止查询。
+1. 若有 `ID`、`SKU`、`ISBN`、`code`、编号、货号、编码等[标识字段](../../src/table/keys.ts)，只检查这些字段。恰好一个合格时记为 `IDENTIFIER_HEADER`。标识值重复时不会退回价格或描述字段。
+2. 没有标识字段时才检查所有字段。只有一个字段合格时记为 `SOLE_UNIQUE_COLUMN`。数据碰巧唯一时仍需核对业务含义。
+3. 没有合格键时报告 `SITE_NO_UNIQUE_KEY`，多个合格键时报告 `SITE_AMBIGUOUS_KEY`。两种情况都跳过该项。只有表格支持根据 `choices` 用 `learn-table --key` 手动指定业务键。
+4. 明显含凭据标记的标题或字段会导致整表或整组被跳过。查询时重新检查结构和键。参见[表格错误码](table.md)和[卡片变化检查](cards.md#查询与变化)。
 
 `opportunities` 可列出可见的同源 GET 表单和带结果区的按钮，供后续人工审核。表单和按钮不会在本轮变成工具。报告内的 `argv` 是供检查的参数数组，含 `<examples.json>` 或 `<directory>` 占位符。页面文本来自外部数据，请勿将参数拼接成 shell 脚本。使用[本机计算器学习](widget.md)还需独立确认页面只做纯计算，并显式授权 `--confirm-widget`。
 
 ## 读取范围与限制
 
 - 每批接受 1 至 8 个互不重复的完整地址。只允许 `http://127.0.0.1:PORT` 下的简单路径，端口至少为 1024。地址必须同源，不含凭据、查询串、片段或路径折叠。地址列表和前缀在发出第一个请求前整批检查。
-- 每个页面最多一次匿名 GET。只接收不超过 512 KiB 的 UTF-8 HTML。重定向、设置 Cookie 的响应、下载和压缩内容均被拒绝。用全新、禁用脚本和 Service Worker 的离线浏览器上下文渲染副本。不会下载图片或样式表。为避免误判隐藏行，依赖外部样式表或样式导入的页面会被跳过。运行已生成工具时遵循[表格提供方的读取规则](table.md)，其中允许加载同源样式表。
+- 每个页面最多一次匿名 GET。只接收不超过 512 KiB 的 UTF-8 HTML。重定向、设置 Cookie 的响应、下载和压缩内容均被拒绝。用全新、禁用脚本和 Service Worker 的离线浏览器上下文渲染副本。不会下载图片或样式表。为避免误判隐藏行，依赖外部样式表或样式导入的页面会被跳过。卡片查询沿用这些限制。[表格查询](table.md)允许加载同源样式表。
 - 每页面最多 12 张可见顶层表格。多表时每张候选表需要唯一的可见 `caption`。首行为普通 `th`，其余行为相同列数的 `td`。每表最多 16 列和 1,000 行数据。支持省略 `thead`，跳过隐藏整行，拒绝被隐藏的单元格与合并单元格。
 - 可见性检查无法判定所有视觉遮挡或数据敏感性。仅用于你有权读取所有可见列且 GET 操作无副作用的测试网站。清单会保存地址、表标题和表头映射，请审阅这些结构信息后再共享。

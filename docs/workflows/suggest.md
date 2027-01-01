@@ -32,7 +32,7 @@ node dist/cli.js run .any2mcp/note.json '{"topic":"知识检索"}' \
 
 ## 从多个输出字段中选择一列
 
-[图书保存请求](../../examples/suggestions/book.json)将 `code` 作为 `find_book` 的查找键，选择书名所在的 `column_2` 传给 `save_note.title`。运行 `npm run library` 即可复现。
+在仓库根目录运行 `npm run books` 复现[馆藏查询与笔记保存](../web/table.md#试用中文馆藏目录)。[图书保存请求](../../examples/suggestions/book.json)用 `code` 查书，只把书名所在的 `find_book.column_2` 传给 `save_note.title`。
 
 ```json
 {

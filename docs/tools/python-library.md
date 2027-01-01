@@ -70,11 +70,8 @@ node dist/cli.js learn-python-kit "$PLAN" \
 
 ## 加入现有工具库
 
-在[综合工具库](library.md)运行命令中加入 `--with-python` 即可。若原本有 170 项操作，增加这 20 项后共有 190 项。总数取决于安装环境和已启用的选项。
+`--with-python` 将这 20 项加入[综合工具库](library.md#按需扩充工具库)。搜索时获准的候选可能收到试算数据，请只用非敏感样例。
 
 ```sh
-npm run library -- --out .any2mcp/combined-python \
-  --with-python --with-images --with-calc --with-lsp --with-office --with-units
+npm run library -- --out .any2mcp/combined-python --with-python
 ```
-
-添加 `--live` 可在验收后打开试用窗口。用 `npm run try-library` 重开时也要带上 `--with-python`、原有选项和独立核对的目录摘要。窗口只向本次选定的工具授予执行权限。综合示例还会检查其余配置以及最终的运费服务都没有获得 Python 函数权限。综合搜索期间，获准的候选可以收到用于试算的合成数据。请勿换用敏感样例。
