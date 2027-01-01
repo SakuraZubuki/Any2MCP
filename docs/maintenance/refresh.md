@@ -33,13 +33,13 @@ npm run refresh
 
 ## 诊断自己的项目
 
-生成时保留任务文件和经过审阅的启动配置。可以使用[生成指南里的清单示例](../workflows/generate.md)。单独检查某一项时，`--bundle` 选择具体任务子目录。若一次传入全部任务文件，`--bundle` 选择根目录并使用整包摘要，详见[多任务诊断、快照更新与恢复](../workflows/portfolio.md)。先从单独保存的可信配置中找到 `--pin` 后的摘要。
+生成时保留任务文件和经过审阅的启动配置。以下命令沿用[双任务示例](../workflows/generate.md#一次生成两项业务能力)，只检查 `review_list` 子目录。请从单独保存的该任务配置中读取 `--pin` 后的摘要。若一次传入所有任务文件，改用根目录和整包摘要，见[整包复验](../workflows/portfolio.md#仅用三个命令行程序复现)。
 
 ```sh
-printf 'PIN > '
-read -r PIN
+printf 'TASK_PIN > '
+read -r TASK_PIN
 node dist/cli.js refresh examples/generate/review.json \
-  --bundle .any2mcp/review/review_list --pin "$PIN" \
+  --bundle .any2mcp/two/review_list --pin "$TASK_PIN" \
   --allow-pack sort --allow-pack wc --confirm-samples
 ```
 

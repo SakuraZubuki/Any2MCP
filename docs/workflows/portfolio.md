@@ -42,23 +42,15 @@ npm run workbench -- --out .any2mcp/workbench
 
 ## 仅用三个命令行程序复现
 
-以下命令需要 `cut`、`sort` 和 `wc`。若前面已经安装依赖，直接运行即可。使用自有目录时，请审核所有工具声明与本机可执行程序。
+按[双任务示例](generate.md#一次生成两项业务能力)用 `cut`、`sort` 和 `wc` 生成 `.any2mcp/two`。已有该包可直接复验，按提示输入单独保存的顶层 `pin`。使用自有目录时，请先审核工具声明与本机可执行程序。
+
+早期版本若只保存了各任务的可信摘要，可用 `node dist/cli.js batch-pin "rank_scores=$FIRST" "review_list=$SECOND"` 重建整包摘要。排序不影响整包摘要，增删任务、重名或错误版本均会被拒绝。
 
 ```sh
-npm run build
-node dist/cli.js learn-packs --tools .any2mcp/commands
-node dist/cli.js generate examples/generate/scores.json examples/generate/review.json \
-  --tools .any2mcp/commands --allow-pack cut --allow-pack sort --allow-pack wc \
-  --confirm-samples --out .any2mcp/two
-```
-
-把已审阅的生成输出顶层 `pin` 值保存在可信的位置，后续操作按提示输入该值。早期版本只有各任务自己的摘要时，可以用 `node dist/cli.js batch-pin "rank_scores=$FIRST" "review_list=$SECOND"` 从分别保存的可信版本重建整包摘要。排序不影响整包摘要，增删任务、重名或错误版本均会被拒绝。
-
-```sh
-printf 'PIN > '
-read -r PIN
+printf 'BATCH_PIN > '
+read -r BATCH_PIN
 node dist/cli.js refresh examples/generate/scores.json examples/generate/review.json \
-  --bundle .any2mcp/two --pin "$PIN" --confirm-samples \
+  --bundle .any2mcp/two --pin "$BATCH_PIN" --confirm-samples \
   --allow-pack cut --allow-pack sort --allow-pack wc
 ```
 

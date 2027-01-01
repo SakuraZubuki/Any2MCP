@@ -17,7 +17,7 @@
 
 ## 重新打开已验证的工具库
 
-按[工具库生成命令](../tools/library.md#从-168-项操作中自动选择)建立 `.any2mcp/full`。该命令会向四组本机程序传入合成数据，请先核对范围。
+按[工具库生成命令](../tools/library.md#用数字示范区分单位)建立 `.any2mcp/full`。该命令会向四组本机程序传入合成数据，请先核对范围。
 
 创建和打开目录时都加 `--with-sheet`，可试用[五份计算模板](../files/sheet-library.md)。选择 `sheet_print_run`，填写 `copies` 为 `317`、`slots` 为 `16`、`proofs` 为 `5`，应得到 `sheets` 为 `25`、`blanks` 为 `3`。尝试自选表格可用[模板教学](../files/sheet-desk.md)。
 
@@ -25,7 +25,7 @@
 
 使用[Python 标准库操作](../tools/python-library.md)时，在创建与打开目录两次命令中都加 `--with-python`。在 `py_monthrange` 中用 `2000` 年、`2` 月检查 `days` 为 `29`，改为 `2100` 年后应为 `28`。
 
-如需同时使用[图片工具](../tools/library.md#在-170-项操作中加入图片工具)，在生成和重新打开时分别加 `--with-images`。本机扩展目录中选择 `measure`，输入 `label5`，得到 320、146 与 46720。选择 `read_mark`，输入 `label7`，得到 `8927`。
+如需同时使用[图片工具](../tools/library.md#按需扩充工具库)，在生成和重新打开时分别加 `--with-images`。本机扩展目录中选择 `measure`，输入 `label5`，得到 320、146 与 46720。选择 `read_mark`，输入 `label7`，得到 `8927`。
 
 保存你审核过的生成输出顶层 `pin`。在同一台机器、相同位置，输入保存的目录摘要，并传入与生成时相同的可选软件授权。若生成时未启用某组能力，请去掉相应开关。
 
@@ -42,7 +42,7 @@ npm run try-library -- --library .any2mcp/full --pin "$PIN" \
 
 ## 试用自己的多任务包
 
-使用[两个命令行任务的生成示例](../workflows/portfolio.md)得到 `.any2mcp/two` 后，输入单独保存的整包摘要。这个示例只需 `cut`、`sort`、`wc` 和运行客户端的浏览器。
+使用[两个命令行任务的生成示例](../workflows/generate.md#一次生成两项业务能力)得到 `.any2mcp/two` 后，输入单独保存的整包摘要。这个示例只需 `cut`、`sort`、`wc` 和运行客户端的浏览器。
 
 ```sh
 printf 'PIN > '

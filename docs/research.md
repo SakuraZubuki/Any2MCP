@@ -40,7 +40,7 @@
 
 [Python AST 文档](https://docs.python.org/3/library/ast.html)和 [Node.js VM 文档](https://nodejs.org/api/vm.html)帮助区分静态结构检查与执行。前者可读取函数和参数声明，后者的执行环境不能用作不可信代码的安全边界。故预览只检查受支持的程序结构和示例，执行需另行确认。两个真实程序库都接受了一条新的独立验收，另两次客户端调用再检查生成的组合。
 
-[MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)定义工具发现和调用中的名称、输入与结构化结果。[stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)给出由客户端拉起服务的方式。我们的[换源实验](workflows/adapt-demo.md)检查新客户端可见的操作名、参数、结果、拒绝和重启行为。三次验收使用完全相同的任务示范。它没有证明未覆盖输入的行为都相同。
+[MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)定义工具发现和调用中的名称、输入与结构化结果。[stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)给出由客户端拉起服务的方式。我们的[换源实验](workflows/adapt.md#排练室报价)检查新客户端可见的操作名、参数、结果、拒绝和重启行为。三次验收使用完全相同的任务示范。它没有证明未覆盖输入的行为都相同。
 
 ### 让已有电子表格参与学习
 

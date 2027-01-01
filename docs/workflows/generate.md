@@ -60,7 +60,7 @@ reference ──► 网站的订单号查询 ──► bay ──► dock
 
 ## 一次生成两项业务能力
 
-在仓库根目录运行。这个例子依赖系统中的 `cut`、`sort` 和 `wc` 通过本项目的样本测试。首次请使用新目录。
+在仓库根目录运行。系统中的 `cut`、`sort` 和 `wc` 须通过本项目的样本测试。工具目录 `.any2mcp/programs` 和发布目录 `.any2mcp/two` 请使用新目录。
 
 ```sh
 npm ci --ignore-scripts
@@ -68,7 +68,7 @@ npm run build
 node dist/cli.js learn-packs --tools .any2mcp/programs
 node dist/cli.js generate examples/generate/scores.json examples/generate/review.json \
   --tools .any2mcp/programs --allow-pack cut --allow-pack sort --allow-pack wc \
-  --confirm-samples --out .any2mcp/review
+  --confirm-samples --out .any2mcp/two
 ```
 
 | 任务文件 | 样例需要的结果 | 学到的步骤 |
@@ -76,17 +76,17 @@ node dist/cli.js generate examples/generate/scores.json examples/generate/review
 | [scores.json](../../examples/generate/scores.json) | 从多列表格取得按数值升序排列的成绩 | 取第二列，交给数值排序。初选的 `wc_lines` 对结果无贡献，发布时去掉它及相关授权 |
 | [review.json](../../examples/generate/review.json) | 返回去重排序后的清单、条目数和 UTF-8 字节数 | 排序去重一次，结果交给计数和字节统计两个分支，同时原样输出 |
 
-打开 `.any2mcp/review/mcp.json` 可看到两个独立的 stdio MCP 服务，每个只公开一项业务工具。将审核过的条目添加到支持 `mcpServers` 的本地客户端，客户端按需启动。`rank_scores` 的参数是 `{"records":"A\t11\nB\t2"}`，输出是 `{"ascending":"2\n11\n"}`。`review_list` 接收 `{"items":"黄\n红\n黄"}`，输出包含 `"entries":"2"` 和 `"bytes":"8"`。
+审阅生成结果后，单独保存顶层 `pin`，供[整包复验](portfolio.md#仅用三个命令行程序复现)和[试用窗口](../desktop/trial.md)使用。`.any2mcp/two/mcp.json` 提供两个独立的 stdio MCP 服务，每个只公开一项业务工具。将审核过的条目添加到支持 `mcpServers` 的本地客户端，客户端按需启动。`rank_scores` 的参数是 `{"records":"A\t11\nB\t2"}`，输出是 `{"ascending":"2\n11\n"}`。`review_list` 接收 `{"items":"黄\n红\n黄"}`，输出包含 `"entries":"2"` 和 `"bytes":"8"`。
 
-不用另装客户端也可以在同一机器上检查结果。这里从审核过的报告读取摘要，用明确的底层授权调用一项工具。
+也可直接调用并复验 `review_list`。这里只用该任务的摘要，从刚审阅的子目录报告读取。
 
 ```sh
-DIR=.any2mcp/review/review_list
-PIN=$(node -p "require('./$DIR/report.json').pin")
+DIR=.any2mcp/two/review_list
+TASK_PIN=$(node -p "require('./$DIR/report.json').pin")
 node dist/cli.js call review_list '{"items":"黄\n红\n黄"}' \
-  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$PIN" --allow-pack sort --allow-pack wc
+  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$TASK_PIN" --allow-pack sort --allow-pack wc
 node dist/cli.js verify examples/generate/review.json --project \
-  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$PIN" --allow-pack sort --allow-pack wc
+  --team "$DIR/review_list.json" --tools "$DIR/tools" --pin "$TASK_PIN" --allow-pack sort --allow-pack wc
 ```
 
 只给一个项目文件时，任务直接位于输出目录。一次提供 2 至 16 份文件时，每项位于独立的同名子目录，另有分服务配置 `mcp.json`、统一入口 `gateway.json` 及包含整包摘要和任务依赖的 `report.json`。相同的内嵌 JSON 或网页控件示范可在同批次复用学习结果。见[统一入口与整包复验](portfolio.md)。先检查全批授权，再逐项推断和复验。任意一项失败都不会发布目标目录。已执行过的只读测试请求无法撤回。
@@ -118,7 +118,7 @@ input.reserved ────────────────────► d
 | `json` | `url` 与内嵌的 [JSON 查询示例对象](../api/json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `wizard` | `url` 与 `examples`，含 2 至 6 组训练和 1 至 3 组[多步页面复验示例](../web/wizard.md) | 精确的 `--allow-origin` 和 `--confirm-wizard` |
 | `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](../web/widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |
-| `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](../api/spec.md)，名称须匹配编译结果。按键读取列表时显式给出 [`lookupKey`](../api/spec-lookup.md) | 精确的 `--allow-origin` |
+| `spec` | `origin`、`operation` 和 `document` 形式的 [OpenAPI JSON 对象](../api/spec.md)，名称须匹配编译结果。按键读取列表时显式给出 [`lookupKey`](../api/spec.md#数组按键查询) | 精确的 `--allow-origin` |
 | `rpc` | `url`、`operation`、`document` 形式的 [OpenRPC JSON 对象](../api/rpc.md)，见[馆藏示例](../../examples/rpc/project.mjs) | `--allow-origin` 与每个 `--allow-rpc 工具名`，须预先核实服务只读 |
 | `graphql` | `url`、`operation` 根查询名与 `sdl` 文本，名称为 `graphql_` 加根查询名。[查询边界](../api/graphql.md) | 精确的 `--allow-origin`，须已确认解析器没有副作用 |
 

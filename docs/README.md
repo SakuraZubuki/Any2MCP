@@ -16,7 +16,7 @@
 
 ## 用示范生成任务
 
-- 更换来源　[复用同一份示范](workflows/adapt.md) · [三种文件](workflows/adapt-desk.md) · [本机网页](workflows/adapt-web.md) · [排练室报价](workflows/adapt-demo.md)
+- 更换来源　[多来源示范与排练室报价](workflows/adapt.md) · [三种文件](workflows/adapt-desk.md) · [本机网页](workflows/adapt-web.md)
 - 教学入口　[用中文工作台录制真实调用](workflows/teacher.md) · [通过 MCP 教学](workflows/studio.md) · [输入与答案示范](workflows/lesson.md)
 - 工作流　[手动编排](workflows/workflows.md) · [按目标推荐](workflows/suggest.md) · [文本操作合成](workflows/synthesis.md) · [跨工具推断](workflows/generate.md) · [合并查询](workflows/branches.md)
 - 自动发现　[线性查找](workflows/discover.md) · [多输入和分支](workflows/graph-discovery.md) · [用新输入消歧](workflows/challenge.md)
@@ -47,7 +47,7 @@
 
 ## 接入查询接口
 
-- OpenAPI　[导入文档](api/spec.md) · [示范选接口与字段](api/spec-examples.md) · [数组按键查找](api/spec-lookup.md) · [查询关系](api/spec-relations.md) · [导入 REA 声明](api/rea.md)
+- OpenAPI　[导入文档与数组按键查询](api/spec.md) · [示范选取与路线查询视图](api/spec-examples.md) · [导入 REA 声明](api/rea.md)
 - 其他来源　[JSON 查询示例](api/json.md) · [OpenRPC 文档](api/rpc.md) · [GraphQL 模式](api/graphql.md)
 
 ## 发布、维护与开发

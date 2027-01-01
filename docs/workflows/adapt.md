@@ -1,10 +1,10 @@
 # 一份示范，多个来源
 
-从 [安装包里的四行 CSV](../installation.md) 开始，或者打开[中文工作台](adapt-desk.md)，演示一次场次编号到影厅、片长的查表。换成另一张列顺序不同的表，复用同一份示范。若目标涉及多个程序，参考[排练室报价](adapt-demo.md)和[文档示例](#直接使用软件自带示例)。
+初次查表可用[四行工单 CSV](../installation.md#从三组示范生成第一个查表工具)，或在[中文工作台](adapt-desk.md)按场次编号查影厅和片长。要把查询结果交给另一个程序，可试[排练室报价](#排练室报价)或[软件自带示例](#直接使用软件自带示例)。
 
 ## 命令
 
-安装依赖并执行 `npm run build`。以下命令使用仓库内的合成数据，在仓库根目录运行。先检查[价目表](../../examples/adapt/rooms.csv)、[计算程序](../../examples/adapt/meter.py)和[示范](../../examples/adapt/lesson.json)。
+先用 CSV 和 Python 3 做一次只读报价。检查合成[价目表](../../examples/adapt/rooms.csv)、[计算程序](../../examples/adapt/meter.py)和[示范](../../examples/adapt/lesson.json)。在仓库根目录用 `npm ci --ignore-scripts` 安装依赖，执行 `npm run build` 后预览。
 
 ```sh
 node dist/cli.js preview-adapt examples/adapt/lesson.json \
@@ -23,7 +23,7 @@ node dist/cli.js adapt examples/adapt/lesson.json \
   --pin REVIEW_PIN --confirm-samples --confirm-run --out .any2mcp/room-bundle
 ```
 
-客户端使用新目录里的 `mcp.json`，只会看到 `room_quote`。用 `{"room":"R-08","minutes":"101"}` 调用，应收到 `{"blocks":"4","cents":"1440"}`。第三笔任务验收通过后才生成这个目录。不要移动目录里的文件或移除原始来源。
+第三笔任务验收通过后，用新目录里的 `mcp.json` 启动客户端，只会看到 `room_quote`。传入 `{"room":"R-08","minutes":"101"}`，扣除赠送的 10 分钟后剩 91 分钟，按 30 分钟一段向上取整。每段 360 分，应返回 `{"blocks":"4","cents":"1440"}`。保留目录和原始来源的位置。
 
 ## 输入的含义
 
@@ -76,3 +76,50 @@ node dist/cli.js adapt examples/adapt/lesson.json \
 如果要换源，给预览和生成都加 `--previous 旧目录/adapt.json`。命令核对旧记录校验和与示范摘要，报告 `changes`，要求使用新复核摘要和新目录。原来源可以离线。旧记录是本机变更对照，校验和不提供身份认证，单靠这些用例也无法证明所有输入等价。原配置不会自动切换到新目录。
 
 预览不会调用用户提供的函数或页面脚本。Python 检查会启动本地解释器，网页检查会读取明确授权的文档并启动本机浏览器。生成可能运行模块初始化代码。只使用可信、授权、无副作用的来源。来源识别不提供通用沙箱。静态表格学习时核对文档摘要，运行时允许数据更新并检查已学结构。交互页运行时仍要求文档摘要一致。写入流程继续使用已有的独立授权与回读机制。
+
+## 排练室报价
+
+[换源实验](../../examples/adapt/demo.mjs)把同一份示范依次交给三套来源，只计算报价。先审阅上面的 CSV 和 Python 程序，以及[本机网页](../../examples/adapt/rooms.html)和[另一套计费程序](../../examples/adapt/studio.py)。在装好仓库依赖、Chrome 和 Python 3 的机器上运行，输出目录须为新目录。普通 XLSX 无需 LibreOffice。
+
+```sh
+npm run adapt -- --out .any2mcp/rooms
+```
+
+已构建时可直接运行 `node examples/adapt/demo.mjs --out .any2mcp/rooms`。验证安装包时，保留源码仓库依赖，切换到装有 `node_modules/any2mcp` 的测试目录，运行 `node /绝对路径/Any2MCP/examples/adapt/demo.mjs --installed --out ./room-test`。下文以源码版输出为例。
+
+| 目录 | 价目表 | 房号、单价、赠送分钟的列号 | 计算程序与结果位置 |
+| --- | --- | --- | --- |
+| `web/` | 本机静态网页 | 3、4、2 | `studio(length, bonus, price)` 返回字典，取 `count` 和 `due` |
+| `csv/` | CSV | 2、1、4 | `meter(rate, booked, allowance)` 返回元组，取下标 2 和 0 |
+| `xlsx/` | 调换列顺序、倒序写入各行的 XLSX | 4、3、1 | 复用 `meter.py`，重新验收 |
+
+列号从 1 开始，元组下标从 0 开始。示范只给出业务字段和答案。每版分别学习三个部分。
+
+- `tariffs` 用 R-01、R-02 学习查表，用 R-03 复验。输入别名 `studio` 对应内部参数 `key`，只返回单价和赠送分钟。
+- `calculator` 用三组输入从两个候选函数中选择方法、参数顺序和结果字段，第四组复验。只计满半小时和就近取整的算法都未通过训练。
+- `room_quote` 用 R-04、R-05 推断两步间的参数传递，R-06 验收。`from` 只允许房号交给查询工具，计费程序接收使用分钟数、赠送时长与单价。
+
+网页在第一轮后关闭。查看 `csv-preview.json` 和 `xlsx-preview.json` 的 `changes`，前者更换价目表和计费程序，后者只换价目表。要手动复核最后一次迁移，在仓库根目录预览，核对新来源、候选和变化后，将第二条命令中的 `XLSX_PIN` 换成本次预览的 `pin`。
+
+```sh
+d=.any2mcp/rooms
+node dist/cli.js preview-adapt "$d/lesson.json" \
+  --source "tariffs=$d/rooms.xlsx" --source "calculator=$d/meter.py" \
+  --candidate calculator.nearest --candidate calculator.meter --previous "$d/csv/adapt.json"
+```
+
+```sh
+node dist/cli.js adapt "$d/lesson.json" \
+  --source "tariffs=$d/rooms.xlsx" --source "calculator=$d/meter.py" \
+  --candidate calculator.nearest --candidate calculator.meter --previous "$d/csv/adapt.json" \
+  --pin XLSX_PIN --confirm-samples --confirm-run --out "$d/reviewed-xlsx"
+```
+
+`checks.json` 记录映射、真实 MCP 调用和拒绝结果。R-07 使用 20 分钟，赠送 20 分钟，应收 0 分。R-08 的结果见[首次报价](#命令)。三版分别改动网页表头、CSV 单价或计费公式，当前连接应拒绝报价。恢复来源并重启后，R-09 使用 90 分钟，无赠送，应收 3 段共 825 分。脚本还检查过期预览、漏授权、多余参数和直接调用内部工具都被拒绝。
+
+在 `.any2mcp/rooms` 下选一份 `csv/mcp.json`、`xlsx/mcp.json` 或 `web/mcp.json` 接入 stdio 客户端。三版工具同名，每份配置只授权对应价目表、Python 程序和两个内部工具。使用网页版时，先在仓库根目录按原端口重启页面，用完按 Ctrl+C 停止。
+
+```sh
+port=$(node -p "require('./.any2mcp/rooms/launch.json').port")
+node examples/adapt/app.mjs "$port"
+```

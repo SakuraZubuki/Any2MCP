@@ -30,91 +30,64 @@ npm run library -- --out .any2mcp/library --with-lsp --with-office
 
 配置可用于支持 stdio 的 MCP 客户端。打开 JSON 文件只会显示配置，系统不会修改任何客户端。完整工具目录和安装包都仅保留在本机。要换机器或移动目录，请重新生成。
 
-## 加入五份计算模板
+## 按需扩充工具库
+
+`--with-*` 可以独立选用。下面的命令启用全部来源，需先审核本机程序和样例。只试用部分来源时，在生成和重开命令中保留同一组选项。
 
 ```sh
-npm run library -- --out .any2mcp/books --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet
-npm run try-library -- --library .any2mcp/books --pin 目录摘要 --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet --check
+npm run library -- --out .any2mcp/books --with-lsp --with-office --with-units \
+  --with-calc --with-images --with-python --with-jsdoc --with-sheet
 ```
 
-`--with-sheet` 对[五个计算任务](../files/sheet-library.md)逐一建立源文件与工具的双重授权。可与 `--with-calc` 分开启用。前者依据工作簿和示范学习，后者提供预先定义的 16 种算术操作。两者都需要 macOS 和经过审核的本机 LibreOffice Calc。
-
-这台机器上启用以上全部选项后共有 14 类、227 个操作。运费学习检查 3137 个方案，根据输出域提前过滤 86 次，实际发起 465 次调用。发布的三步运费服务没有工作簿授权。12 份新货单全部核对通过。下文保留更小目录的实测记录。
-
-## 让 222 项操作参加同一次学习
+核对生成报告的 `pin`，再输入该值。`--check` 执行窗口验收，去掉它可手动试用。
 
 ```sh
-npm run library -- --out .any2mcp/whole --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc
-npm run try-library -- --library .any2mcp/whole --pin 目录摘要 --with-lsp --with-office --with-units --with-calc --with-images --with-python --with-jsdoc --check
+printf 'PIN > '
+read -r PIN
+npm run try-library -- --library .any2mcp/books --pin "$PIN" --with-lsp --with-office \
+  --with-units --with-calc --with-images --with-python --with-jsdoc --with-sheet --check
 ```
 
-`--with-jsdoc` 加入 [Lodash 与 Inflection](jsdoc-demo.md) 的 32 项操作。运行前请核对这两份自包含程序。演示将已固定摘要的文件复制到本机输出目录，逐批核对文档答案和独立验收，再把每个工具单独交给真实 MCP 客户端。请保留原路径。两条命令使用相同选项，第二条的占位符换成已核对的首条命令的 `pin`。可省略不需要的提供方。
+下面是这台 macOS 机器逐项增加来源时的运费学习记录。各行按顺序累加选项。各批次使用当时的搜索规则，空缺表示没有记录。
 
-本机的完整目录有 13 类来源、222 项操作。两条训练记录都带两个交接值。搜索检查了 3002 个方案，因输出类型与已知值不符提前过滤 76 次，实际调用 465 次，上限 512 次。生成的运费任务只保留查货单、查区域和计费，未授予 JavaScript 权限。另测的 12 份新货单全部通过。以下较小目录的实测数字保留各自版本的搜索规则。
+| 新增选项 | 新增操作 | 目录总数 | 检查方案 | 提前过滤 | 实际调用 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [基础配置](#120-项操作从何而来)含 `--with-lsp --with-office` | 8 类来源 | 120 | 2020 | — | 470 |
+| `--with-units` | 32 项 [Darwin units 换算](units.md) | 152 | 2436 | 96 | 470 |
+| `--with-calc` | 16 项[固定算术](../files/calc.md) | 168 | 3016 | 264 | 470 |
+| `--with-images` | 2 项[图像读取](../../examples/library/images.mjs) | 170 | — | 270 | 470 |
+| `--with-python` | 20 项 [Python 标准库操作](python-library.md) | 190 | 3058 | 200 | 502 |
+| `--with-jsdoc` | 32 项 [Lodash 与 Inflection 操作](jsdoc-demo.md) | 222 | 3002 | 76 | 465 |
+| `--with-sheet` | 5 项[计算模板任务](../files/sheet-library.md) | 227 | 3137 | 86 | 465 |
 
-## 从 190 项操作中自动选择
+完整目录有 14 类来源。各批次的运费任务都只保留查货单、查区域和计费三步，未获得图片、Python、JavaScript 或工作簿权限。168、170、190 项三次实验得到相同的任务指纹。扩充至 227 项后仍通过 3 组复验和 12 笔新订单核验。
 
-```sh
-npm run library -- --out .any2mcp/combined --with-lsp --with-office --with-units --with-calc --with-images --with-python
-```
+- **搜索范围**　默认搜索全目录，`lesson.json` 不指定候选，`tasks/shipping_fee/report.json` 记录实际考虑的工具。在 152 项实验中加 `--scoped` 后只搜索 CSV 和两个插件方法，仍需推断字段与顺序，实际调用降为 17 次。
+- **表格**　`--with-calc` 用临时用户配置和数字模板运行，`--with-sheet` 从工作簿和示范学习，逐项授权文件及工具。两者可分开启用，均需要 macOS 和可信的 LibreOffice Calc。
+- **图片**　用八张合成标签中的三张示范。`measure` 读取宽、高和像素数，只授权 macOS 的 sips、ImageMagick 7 和 ExifTool。`read_mark` 只使用带英文模型的 Tesseract 读取纸面编号。二者共用图片清单，其他工具无图集权限。参见[读取器要求](../files/raster-engine.md)。
+- **JavaScript**　先审核两份自包含程序。脚本将固定摘要的副本写入输出目录，核对文档答案和独立样例，再逐项调用。请原地保留文件。
 
-[Python 批次](python-library.md)在图片版的基础上再加入 20 项操作。实测完整目录可用 12 类、190 份独立配置。一次学习运费时提前过滤掉 200 个不兼容的参数连接，检查 3058 个候选，实际调用 502 次。最后仅发布查货单、查区域、计费三步，12 份新货单全部核对通过。这个任务的指纹与 170 项目录中的版本相同。目录中没有给其他程序额外授予 Python 调用权限。
+## 用数字示范区分单位
 
-## 在 170 项操作中加入图片工具
-
-```sh
-npm run library -- --out .any2mcp/images-library --with-lsp --with-office --with-units --with-calc --with-images
-```
-
-`--with-images` 使用[四个本机读取器](../files/raster-engine.md)和八张合成标签，先从三张示范[学习](../../examples/library/images.mjs)宽、高、像素数与纸面编号，再导出 `measure` 和 `read_mark`。此开关需要 macOS 的 sips、ImageMagick 7、ExifTool 与 Tesseract 英文模型。其余可选开关可独立省略。
-
-本机完整目录包含 11 类、170 项。测量配置只有三个尺寸读取器，识别配置只给 Tesseract，两者使用同一份图片清单。其他 168 项没有图集权限。每项均通过各自的配置实际调用。复现窗口验收时用独立核对过的目录摘要替换下面的占位符。去掉 `--check` 可手动试用。
-
-```sh
-npm run try-library -- --library .any2mcp/images-library --pin 目录摘要 \
-  --with-lsp --with-office --with-units --with-calc --with-images --check
-```
-
-对照没有图片工具的 168 项目录，运费流程的候选输入过滤次数从 264 增至 270，实际调用仍为 470 次。两个目录选中的工具、计划、任务指纹及 12 份新包裹的运费相同。授予的图片能力没有传给运费服务。
-
-## 从 168 项操作中自动选择
+`--measure` 需要 `--with-units`，即使运费实验启用 `--scoped`，仍用完整目录运行[数字实验](../../examples/library/measure.mjs)。复现 152 项实验时，去掉下方的 `--with-calc` 并换用新目录。
 
 ```sh
 npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --with-calc --measure
 ```
 
-这条命令在下方 152 项目录的基础上，增加了 16 个[本机 Calc 操作](../files/calc.md)。这里统计的是经独立调用的操作数，同一软件可以提供多项。运行时启动受信任的 LibreOffice，采用临时用户配置和数字模板。在本机，运费任务考虑了 3016 个方案，提前排除 264 个不符合输入规则的参数组合，实际调用 470 次。导出的 `shipping_fee` 只保留 3 个底层操作。
+两份示范只给 `x`、`y`，省略中间值。打开离线页或查看 `measure.json`。
 
-打开离线页中的数字实验，可对照两个已确认的场景。`measure.json` 记录比较结果和实际选择。同一组乘 1000 的样例有五个方向都能解释。`a2m_compare` 的 `unitQuestions` 列出五个选择。演示脚本随后分别提供两个预先写好的合成业务场景，真实使用时由示范者确认。每个方向只需两次训练调用，仍须独立留出和重放。
+- **唯一匹配**　2 → 5.08、3.5 → 8.89 选出英寸换厘米。独立验证 8.125 → 20.6375，再核对 6 个新输入。`tasks/panel_width/mcp.json` 仅授权这一项换算。
+- **五种匹配**　2 → 2000、3.5 → 3500 都符合乘 1000。再试 1.001 和 12 仍无法区分，系统返回 `GENERATE_AMBIGUOUS`，不创建 `scaled_amount`。`a2m_compare` 的 `unitQuestions` 列出五个方向。实际使用时需由示范者确认单位。
 
-| 业务确认 | 切换客户端后的调用 | 配置 |
+演示分别确认以下两种含义，每个方向各用两次训练调用，再用留出样例验证并重放。两项任务的工具指纹与发布摘要不同，各自只授权一种换算。
+
+| 业务确认 | 新客户端实测 | 配置 |
 | --- | --- | --- |
 | 千克换克 | 0.375 kg → 375 g | `tasks/mass_in_grams/mcp.json` |
 | 升换毫升 | 0.375 L → 375 mL | `tasks/volume_in_ml/mcp.json` |
 
-两项任务的工具指纹和发布摘要不同。客户端只获准对应的单项换算。另见[任务字段](../workflows/generate.md)和[四步配送实验](../workflows/warehouse.md)。后者使用单独批准的 50 项，含一个 XLSX 查询和一个新示范的网页操作。
-
-## 从 152 项操作中自动选择
-
-```sh
-npm run library -- --out .any2mcp/expanded --with-lsp --with-office --with-units --measure
-```
-
-这台 macOS 机器上，完整目录新增 32 项经验证的 [Darwin units 换算](units.md)。单项配置和新输入测试覆盖 152 项操作。v0.14.1 起，运费教学默认使用全目录。`lesson.json` 没有候选名称，`tasks/shipping_fee/report.json` 保存实际考虑的清单。仅在使用可信程序和合成样例时运行。
-
-| 本机实验 | 参与搜索的操作 | 搜索调用 | 生成与验证 |
-| --- | ---: | ---: | --- |
-| 基础目录 | 120 | 470 | 自动找到三步运费流程 |
-| 加入单位换算 | 152 | 470 | 枚举 2436 个方案。其中 96 个参数组合不符合输入规则，被提前排除。三步流程通过 3 组复验和 12 笔新订单 |
-| 在扩展目录显式传入 `--scoped` | 3 | 17 | 只搜索 CSV 和插件方法，仍需推断字段和顺序 |
-
-`--scoped` 只限制运费实验的候选名称。使用 `--measure` 时，另有两份[纯数字样例](../../examples/library/measure.mjs)在完整目录运行，字段仅取名为 `x` 和 `y`，不给中间值。该选项需要 `--with-units`。
-
-- 以 2 → 5.08、3.5 → 8.89 学习。系统选出英寸换厘米，在独立样例 8.125 → 20.6375 上验证后，导出 `tasks/panel_width/mcp.json`。新客户端只看得到 `panel_width`，配置仅授予一项换算。另核对 6 个输入。
-- 用同样的输入改为 2 → 2000、3.5 → 3500。质量、体积等领域都存在这一倍率。用 1.001 和 12 继续试算，仍无法区分。系统返回 `GENERATE_AMBIGUOUS`，没有创建 `scaled_amount`。详见 `measure.json`。
-- 数值吻合只证明当前目录和样例下能解释结果。涉及具体单位时，仍需核对业务含义。搜索计数与输入规则见[生成流程](../workflows/generate.md)。
-
-要让新工具参与业务流程，请运行[配送与回退实验](../maintenance/recorded.md)。它把千克数交给系统换算，再把返回的克数交给插件计费。
+[配送与回退实验](../maintenance/recorded.md)将千克换成克后交给插件计费。[四步配送实验](../workflows/warehouse.md)单独批准 50 项操作，包括 XLSX 查询和网页操作。
 
 ## 120 项操作从何而来
 
@@ -161,7 +134,7 @@ npm run library -- --out .any2mcp/expanded --with-lsp --with-office --with-units
 - 至少两条训练记录标记 `via`，每条有 1 至 3 项，长度一致。每个位置都必须有变化。没有观察到中间值的其他训练行可以省略。最后一条一定省略。
 - 一条轨迹描述连续步骤，允许后面的步骤同时使用其他上游数据。例如计算运费还需要第一步查到的重量。程序会自动推断重量来自哪一列。独立并行分支可沿用普通[样例搜索](../workflows/generate.md)。
 - 系统不把 `via` 作为运行时常量。生成包只保留合成的字段引用、指纹和统计。演示程序在独立的 `lesson.json` 中保存合成教学数据。
-- 120 项目录实验试过 2020 个参数和结果方案，真实调用 470 次。某一步已无法满足观察值，或最后一步的返回无法向任何目标字段提供正确值时，可以停止试用该方案。搜索仍有 4096 个方案和 512 次调用的上限。超出时停止，不按当前最佳匹配发布。
+- 某一步已无法满足观察值，或最后一步的返回无法向任何目标字段提供正确值时，可以停止试用该方案。搜索仍有 4096 个方案和 512 次调用的上限。超出时停止，不按当前最佳匹配发布。
 - 生成的工作流分为货单查询与配送插件两个角色。学习成功后，单项配置只使用一个数据表和两个插件方法，底层操作均不可直接调用。实测更换插件入口内容会使旧授权失效。
 
 ## 让人纠正软件返回成功但业务含义有误的结果
