@@ -48,8 +48,8 @@ npm run connect -- /usr/bin/gedit --auto --linux-image "$EDIT"
 运行下方命令，用 `TRIAL` 试算。将 `kcalc` 换成 `featherpad` 可试验编辑器操作。换成 `color-picker` 时，先用 `PROBE` 探测表单，核对两组建议后再输入 `TRIAL`。
 
 ```sh
-docker build --target qt -t any2mcp-qt:0.55 - < examples/desktop-live/Dockerfile
-QT=$(docker image inspect --format '{{.Id}}' any2mcp-qt:0.55)
+docker build --target qt -t any2mcp-qt:0.73 - < examples/desktop-live/Dockerfile
+QT=$(docker image inspect --format '{{.Id}}' any2mcp-qt:0.73)
 npm run connect -- /usr/bin/kcalc --auto --linux-image "$QT"
 ```
 
@@ -269,7 +269,7 @@ compose_desktop_example --approve-plan "$PLAN" --confirm-open --confirm-edit --c
 
 核对两次的 `session.json`、`desktop.json` 和 `other-desktop.json`。将 `--demo`、`--check`、镜像和两端指纹换成实际值，按上面的流程预览并批准。至少一次须展示完整顺序，另一次只可省略已在目标值的步骤。新工具接受 `{"time":"3/4 Time","bpm":102}`，应导出 `3/4 Time` 和 `102` 两行。学习[独立设置](#独立设置)时一次只传一个控件，字号输入 `44` 时原样保留读数 `44.0`。
 
-组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.72 可复核 0.60 至 0.71 的设置示范，须重新生成两端服务。除版本和对应审批摘要外，清单必须一致。Linux 窗口桥摘要变化时请重新示范。
+组合限两个服务和一次原样交接。保留两个原服务目录和相同版本的引擎，运行时无需模型或示范目录。0.73 可复核 0.60 至 0.72 的设置示范，须重新生成两端服务。除版本和对应审批摘要外，清单必须一致。Linux 窗口桥摘要变化时请重新示范。
 
 ### 自动把结果写入另一款软件
 

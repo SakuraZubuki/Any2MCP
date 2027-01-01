@@ -16,7 +16,7 @@ USER root
 RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o APT::Update::Error-Mode=any update
 
 FROM catalog AS qt
-RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y featherpad kcalc color-picker x11-utils && rm -rf /var/lib/apt/lists/*
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=25 install --no-install-recommends -y featherpad kcalc color-picker focuswriter x11-utils && rm -rf /var/lib/apt/lists/*
 USER app
 
 FROM catalog AS drafts

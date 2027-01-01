@@ -10,7 +10,56 @@ import test from 'node:test'
 import { Command } from 'commander'
 import { runAgent } from '../dist/live/agent.js'
 import { liveCommands, readBack } from '../dist/live/cli.js'
-import { inspect, locate } from '../dist/live/desktop.js'
+import { bindClock, clockWindow, inspect, locate } from '../dist/live/desktop.js'
+
+test('a clock requires distinct cold starts and leaves all other evidence in the view', async () => {
+  const first = {
+    title: 'Empty',
+    controls: [{ kind: 'multiline', value: '', disabled: false, path: [1], label: 'Body' }],
+    lines: ['00:00:00', '12:01:36', 'Words: 0'],
+    clock: { line: 1, path: [3, 4], identifier: 'Status.Label' },
+  }
+  const second = { ...first, lines: ['00:00:00', '12:01:39', 'Words: 0'] }
+  let current = second
+  const host = {
+    view: second,
+    read: async () => current,
+    act: async (_target, _value, strict) => {
+      assert.equal(strict, true)
+      return current
+    },
+  }
+  const early = { ...host, view: { ...second, title: '' } }
+  const ready = await clockWindow(early)
+  assert.equal(ready.view.title, 'Empty')
+  await assert.rejects(
+    clockWindow({ ...early, read: async () => ({ ...second, clock: undefined }) }),
+    /DESKTOP_CHANGED/,
+  )
+  const checked = bindClock(ready, first, true)
+  assert.deepEqual(checked.view.lines, ['00:00:00', 'Words: 0'])
+  assert.deepEqual(checked.view.clock, first.clock)
+  for (const view of [
+    first,
+    { ...second, clock: undefined },
+    { ...second, clock: { ...first.clock, path: [3, 5] } },
+    { ...second, title: 'Other' },
+    { ...second, menus: [] },
+    { ...second, lines: ['00:00:00', '12:01:39', 'Unsaved'] },
+    { ...second, controls: [{ ...first.controls[0], value: 'Existing' }] },
+    { ...second, controls: [{ ...first.controls[0], path: [2] }] },
+    { ...second, controls: [...first.controls, { kind: 'press' }] },
+  ])
+    assert.throws(() => bindClock({ ...host, view }, first, true), /DESKTOP_CHANGED/)
+  current = { ...second, lines: ['00:00:00', '12:02:00', 'Words: 1'] }
+  assert.deepEqual((await checked.act(first.controls[0], 'Example')).lines, [
+    '00:00:00',
+    'Words: 1',
+  ])
+  current = { ...second, clock: undefined }
+  await assert.rejects(checked.read(), /DESKTOP_CHANGED/)
+  await assert.rejects(checked.act(first.controls[0], 'Test'), /DESKTOP_CHANGED/)
+})
 
 // Synthetic bridge snapshots, before the agent-facing control projection.
 const snapshot = (...controls) => ({ title: 'Studio', controls, lines: [], menus: ['Review'] })

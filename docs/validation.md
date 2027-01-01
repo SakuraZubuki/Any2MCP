@@ -71,8 +71,8 @@ node examples/app-kit/sandbox.mjs review .any2mcp/calendar-lab "$REQUEST" --conf
 | 隔离应用 | 原版结果 | 后续验证 |
 | --- | --- | --- |
 | Todoman 4.5.0-2 | 帮助文本含退格，先移除该字符。独立 Codex Agent 只看开发用 MCP、程序帮助、测试列表和时间配置，自行设计三组示范。第一条实际落盘，数字截止时间触发 `APP_KIT_READBACK`，没有生成服务。 | 0.72 在空白环境中复用同一草案，通过全部示范。Agent 发布新增与查询工具，审批后分两次写入。 |
-| FocusWriter 1.8.11-1 | 三次均因 `DESKTOP_CHANGED` 停止。 | 另做四次冷启动，共 48 帧。状态栏时钟变化，完整窗口指纹随之改变。保留现有校验。 |
-| AbiWord 3.0.6~dfsg-1 | 识别到程序，开发用 MCP 的控件列表为空。 | 未验证正文编辑。 |
+| FocusWriter 1.8.11-1 | 三次均因 `DESKTOP_CHANGED` 停止。 | 另做四次冷启动，共 48 帧。状态栏时钟改变了窗口指纹。0.73 在下方单独复测。 |
+| AbiWord 3.0.6~dfsg-1 | 识别到程序，开发用 MCP 的控件列表为空。 | 另做三次启动共九帧，正文为无文本接口的绘图区域，唯一可编辑文本框属于字号栏。未验证正文编辑。 |
 
 Todoman 复测用 `Desk` 列表，按[配置说明](https://todoman.readthedocs.io/en/stable/configure.html)指定日期和时间格式，进程使用 UTC。从示范学习按分钟写入、按 Unix 秒读取。独立解析五份 `.ics`，核对“回访供应商”截止 2032-03-11 10:25 UTC，“校对目录”截止 2032-03-29 23:40 UTC。三份示范文件摘要未变。两次重放返回原 ID，越界时间、非零秒和同一请求号改值均被拒绝。从 Agent 首次列工具到提交草案约 16 秒，至最终查询约 13 分钟，含修复与审批等待。期间没有提示参数修正。下节通过 `ANY2MCP_TODOMAN_IMAGE` 重放此案例，需重建包含两款程序的日历镜像。
 
@@ -99,14 +99,18 @@ Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说
 
 ## 从软件窗口学习业务工具
 
-先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`。以下四项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
+先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`，再用 [Qt 镜像](desktop/desktop-live.md#qt-应用)准备 `QT`。五项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
 
 ```sh
 docker build --target bluefish -t any2mcp-bluefish:0.69 - < examples/desktop-live/Dockerfile
 BLUEFISH=$(docker image inspect --format '{{.Id}}' any2mcp-bluefish:0.69)
 ANY2MCP_WINDOW_IMAGE="$IMG" ANY2MCP_WINDOW_FORMS_IMAGE="$FORMS" ANY2MCP_BLUEFISH_IMAGE="$BLUEFISH" \
-  node --test test/app-kit-window-live.test.mjs
+  ANY2MCP_WINDOW_QT_IMAGE="$QT" node --test test/app-kit-window-live.test.mjs
 ```
+
+**FocusWriter 复测**　0.73 使用原隔离镜像，独立 Codex Agent 仅凭任务和开发用 MCP 提交了首份草案。审批只含正文。两份新交接稿（木星项目、楚禾和 Review 22、Sam）在重连后分别写入，回读与导出逐字相同。另在同一连接写入第一份并等待 66 秒，原稿仍可读，再写第二份成功。安装包首轮曾在重连时拒绝窗口。三路并行启动 24 次，4 次首帧标题为空。改为等原窗口标题稳定后再比较，复测 24 次有 12 次标题晚到，最终均匹配审批。[回归测试](../test/app-kit-window-live.test.mjs)在重建的 Qt 镜像重放示范，检查无效参数、连续写入和重连。只有只读、无动作的时间标签通过[双启动核对](installation.md#从软件窗口学习业务工具)才能单独处理，其他动态内容仍可能阻止接入。
+
+**跨软件任务**　把上方 khal 示例的 `reader.json` 和按[窗口测试](../test/app-kit-window-live.test.mjs)生成的 FocusWriter `mcp.json` 交给另一个独立 Codex Agent。要求按时间顺序给 2030 年 5 月超过 40 分钟的日程写交接稿，负责人依次为顾楠和 Noah，另查 5 月 26 日 08:00 UTC 是否有日程开始。Agent 两次列工具、两次查询、两次拟稿，未重试。45 分钟的 Review budget 和 70 分钟的 Check schedule 均与独立解析的日历文件、窗口回读和导出一致，跳过 35 分钟的日程，指定时刻查无结果。三份日历文件摘要不变。两份草稿均在临时窗口，未保存或发送。此次由 Agent 组合两项服务，未将流程固化为新工具。
 
 每项用两组训练和一组独立验证，生成服务后换新输入并核对回读与文本资源。Bluefish 从输入和状态栏读数推荐正文框，Pluma 从三个无序候选找出标题大小写操作，Mousepad 从示范生成三字段会议文稿。Gcolor3 的 RGB 转换最初由独立 Agent 只看命令帮助和开发用 MCP 设计，复测包含黑、白、重连以及小数拒绝。窗口测试不涉及真实账号。
 

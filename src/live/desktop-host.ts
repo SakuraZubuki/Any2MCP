@@ -284,6 +284,13 @@ const response = z.strictObject({
     title: z.string().max(240),
     lines: z.array(z.string().max(16384)).max(180),
     controls: z.array(control).max(128),
+    clock: z
+      .strictObject({
+        line: z.int().min(0).max(179),
+        path: control.shape.path.min(1),
+        identifier: z.string().min(1).max(96),
+      })
+      .optional(),
     calculation: z
       .strictObject({
         path: control.shape.path.min(1),
@@ -410,7 +417,8 @@ export async function startApp(source: DesktopSource, bridge: Buffer) {
         const { view } = parsed.data
         ensureDesktop((source.menus !== undefined) === (view.menus !== undefined), 'RESPONSE')
         ensureDesktop(
-          linux || (!view.calculation && view.controls.every((c) => c.path.length <= 18)),
+          linux ||
+            (!view.calculation && !view.clock && view.controls.every((c) => c.path.length <= 18)),
           'RESPONSE',
         )
         // Keep every observed control in the fingerprint. Identically labeled

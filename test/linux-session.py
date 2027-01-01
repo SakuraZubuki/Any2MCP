@@ -4,7 +4,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location(
     "bridge", Path(__file__).resolve().parents[1] / "runtime/linux/Session.py")
@@ -49,6 +49,40 @@ class SessionTests(unittest.TestCase):
         self.action.get_n_actions.side_effect = lambda n: len(n.actions)
         self.action.get_action_name.side_effect = lambda n, i: n.actions[i]
         self.session = bridge.Session(NS(pid=7), None, None, {"Edit"})
+
+    def test_clock_tracks_wall_time_on_one_inert_leaf(self):
+        self.session.menus = None
+        status = node("LABEL", "12:34:16")
+        status.get_description = lambda: ""
+        status.get_accessible_id = lambda: "Status.Label"
+        status.flags.add(S.READ_ONLY)
+        frame = node("FRAME", "Blank", status)
+        self.session.window = lambda: frame
+        def candidates():
+            return bridge.Snapshot(self.session).clocks
+        self.assertEqual(len(candidates()), 1)
+        for flag in (S.FOCUSABLE, S.EDITABLE):
+            status.flags.add(flag)
+            self.assertEqual(candidates(), [])
+            status.flags.remove(flag)
+        status.actions = ("Press",)
+        self.assertEqual(candidates(), [])
+        status.actions = ()
+        status.flags.remove(S.READ_ONLY)
+        self.assertEqual(candidates(), [])
+        stamp = lambda n: bridge.time.strftime("%H:%M:%S", bridge.time.localtime(n))
+        matches = self.session.clock_matches
+        with patch.object(bridge.time, "time", return_value=5000) as now:
+            self.assertFalse(matches(stamp(2000), status))
+            self.assertTrue(matches(stamp(4999), status))
+            self.session.frame = frame
+            self.assertFalse(matches(stamp(4999), node("LABEL")))
+            now.return_value += 10
+            self.assertTrue(matches(stamp(4999), status))
+            self.assertFalse(matches(stamp(5023), status))
+            now.return_value += 80
+            self.assertFalse(matches(stamp(4999), status))
+            self.assertTrue(matches(stamp(5090), status))
 
     def test_inline_requires_an_inert_contained_qt_child(self):
         self.session.app = NS(get_toolkit_name=lambda: "Qt")

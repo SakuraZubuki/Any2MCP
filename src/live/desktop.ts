@@ -280,7 +280,7 @@ async function exercise(host: DesktopHost, start: DesktopView, chosen: Candidate
 
 export function desktopApproval(
   source: DesktopSource,
-  { bundle, initial, bridgeDigest, candidates }: Record<string, unknown>,
+  { bundle, initial, bridgeDigest, candidates, clock }: Record<string, unknown>,
 ) {
   return digest({
     digest: source.digest,
@@ -289,6 +289,7 @@ export function desktopApproval(
     initial,
     bridgeDigest,
     candidates,
+    clock,
     ...(source.menus ? { menuScope: source.menus } : {}),
   })
 }
@@ -840,6 +841,50 @@ export async function createDesktop(
   return openDesktop(source, undefined, undefined, { task, approval: o.approveTask })
 }
 
+// A toolkit can publish the editor before it supplies the frame title.
+// Stay on the same bridge-owned frame and require a settled, titled view.
+export async function clockWindow(host: DesktopHost): Promise<DesktopHost> {
+  const titled = (v: DesktopView) => !!v.title.trim()
+  const view = await settle(host, host.view, titled)
+  check(titled(view) && same(host.view.clock, view.clock), 'CHANGED')
+  return { ...host, view }
+}
+
+// Compare independent cold starts before treating a passive label as a clock.
+// Keep its position and identity in the digest. Only its digits are unavailable
+// as a result channel. The driver still receives and checks the full raw view.
+export function bindClock(host: DesktopHost, baseline: DesktopView, confirm = false): DesktopHost {
+  const clock = baseline.clock
+  check(clock && baseline.controls.length === 1 && baseline.controls[0]?.value === '', 'CHANGED')
+  const { line } = clock
+  function project(view: DesktopView) {
+    const field = view.controls[0]
+    check(
+      same(view.clock, clock) &&
+        view.menus === undefined &&
+        !view.calculation &&
+        view.controls.length === 1 &&
+        field?.kind === 'multiline' &&
+        !field.disabled &&
+        /^\d\d:\d\d:\d\d$/.test(view.lines[line] ?? ''),
+      'CHANGED',
+    )
+    return { ...view, lines: view.lines.filter((_, i) => i !== line) }
+  }
+  const view = project(host.view)
+  check(
+    same(project(baseline), view) &&
+      (!confirm || baseline.lines[clock.line] !== host.view.lines[clock.line]),
+    'CHANGED',
+  )
+  return {
+    ...host,
+    view,
+    read: async () => project(await host.read()),
+    act: async (target, value) => project(await host.act(target, value, true)),
+  }
+}
+
 export async function openDesktop(
   source: DesktopSource,
   expected?: Record<string, unknown>,
@@ -853,11 +898,29 @@ export async function openDesktop(
   let host = await startApp(source, bridge)
   const close = () => host.close()
   try {
+    const bundle = host.bundle
+    // Only a disposable Linux image with a single blank editor is eligible.
+    const baseline =
+      source.image && host.view.clock && (!source.trials || source.task)
+        ? (await clockWindow(host)).view
+        : undefined
+    if (baseline) {
+      await host.close()
+      await pause(1050)
+      host = await startApp(source, bridge)
+      check(host.bundle === bundle, 'CHANGED')
+      host = bindClock(await clockWindow(host), baseline, true)
+    }
     const start = await settle(host, host.view)
     const candidates = inspect(start)
-    const bundle = host.bundle
     const initial = digest(start)
-    const approval = desktopApproval(source, { bundle, initial, bridgeDigest, candidates })
+    const approval = desktopApproval(source, {
+      bundle,
+      initial,
+      bridgeDigest,
+      candidates,
+      clock: baseline?.clock,
+    })
     if (expected) check(expected.approval === approval, 'CHANGED')
     if (source.approval) check(source.approval === approval && !source.controls.length, 'APPROVAL')
     const suggestion =
@@ -1016,6 +1079,7 @@ export async function openDesktop(
     const next = async () => {
       await host.close()
       host = await startApp(source, bridge)
+      if (baseline) host = bindClock(await clockWindow(host), baseline)
       if (waitForStatus) await pause(2250)
       const state = await settle(host, host.view)
       check(host.bundle === bundle && digest(state) === initial, 'TRIAL_RESET')
@@ -1030,6 +1094,7 @@ export async function openDesktop(
       initial,
       approval,
       candidates,
+      ...(baseline && { clock: baseline.clock }),
       ...(start.menus ? { menus: start.menus } : {}),
       ...(source.suggestions ? { suggestions: source.suggestions } : {}),
       ...(source.taskApproval ? { taskProposal: proposal } : {}),

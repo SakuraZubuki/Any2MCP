@@ -87,7 +87,7 @@ async function inventory(directory: string, pin: string) {
       new Set(usable.map((c) => c.title.normalize('NFC'))).size === usable.length,
     'WINDOW',
   )
-  return { root, source: s, approval, all, candidates: usable }
+  return { root, source: s, approval, all, candidates: usable, clock: m.identity.clock }
 }
 
 export async function inspectWindow(
@@ -103,9 +103,9 @@ export async function inspectWindow(
     out: join(root, 'preview'),
   })
   const author = join(root, 'author.json')
-  const { candidates } = await inventory(root, pin)
+  const { candidates, clock } = await inventory(root, pin)
   await save(author, config('author', 'author', root, '--window', pin))
-  return { root, pin, author, controls: candidates.map(summary) }
+  return { root, pin, author, controls: candidates.map(summary), ...(clock && { clock }) }
 }
 
 export async function windowCatalog(directory: string, pin: string) {
@@ -208,6 +208,7 @@ export async function recordWindow(file: string, o: Review) {
     target: source.file,
     image: source.image,
     menus: source.menus,
+    ...(view.clock && { clock: view.clock }),
     ...proposal,
   }
   const consent = digest(review)

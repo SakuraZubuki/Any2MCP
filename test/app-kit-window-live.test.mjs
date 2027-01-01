@@ -55,13 +55,13 @@ async function teach(
     assert.deepEqual(tools, ['a2m_catalog', 'a2m_draft', 'a2m_plan'])
     const { controls } = await call(client, 'a2m_catalog', {})
     function control(title, kind) {
-      const matches = controls.filter((c) => c.title === title && c.kind === kind)
+      const matches = controls.filter((c) => (!title || c.title === title) && c.kind === kind)
       assert.equal(matches.length, 1, title)
       return matches[0].name
     }
     const chosen = fields
       ? fields.map((label) => control(label, 'range'))
-      : [control('Document', 'multiline')]
+      : [control(view.clock ? undefined : 'Document', 'multiline')]
     const lesson = examples(chosen[0], (title) => control(title, 'menu'), chosen)
     await assert.rejects(call(client, chosen[0], { value: 'unapproved' }), /APP_KIT_TOOL/)
     await assert.rejects(call(client, 'a2m_publish', lesson), /APP_KIT_TOOL/)
@@ -80,8 +80,14 @@ async function teach(
   assert.equal(review.preview, view.pin)
   assert.equal(review.target, target)
   assert.equal(review.image, selected)
-  const { search, ...lesson } = draft.lesson
+  const { search, compose, ...lesson } = draft.lesson
+  if (compose)
+    lesson.training = lesson.training.map((row) => ({
+      ...row,
+      steps: [{ tool: compose, value: row.output }],
+    }))
   assert.deepEqual(review.lesson, lesson)
+  assert.deepEqual(review.clock, view.clock)
   if (!search && !lesson.training[0].steps)
     assert.deepEqual(
       review.suggestion.controls.map((c) => c.name),
@@ -108,6 +114,7 @@ async function teach(
   const { identity } = await load(service.report)
   assert.equal(identity.backend, 'atspi')
   assert.equal(identity.image, selected)
+  assert.deepEqual(identity.clock, view.clock)
   const task = identity.task
   assert.equal(task.proofs.length, 3)
   for (const [first, second] of task.proofs) {
@@ -136,7 +143,7 @@ async function teach(
         assert.deepEqual(Buffer.from(contents[0].blob, 'base64'), Buffer.from(output))
       }
     })
-  return { task, replay, lesson: draft.lesson }
+  return { task, replay, lesson: draft.lesson, clock: view.clock }
 }
 
 test(
@@ -185,6 +192,44 @@ test(
       [document, select, title],
     )
     await replay(phrase('new day', 'New Day'), phrase('south river park', 'South River Park'))
+  },
+)
+
+const qt = process.env.ANY2MCP_WINDOW_QT_IMAGE
+test(
+  'App Kit replays FocusWriter drafts across different launch times without using the clock as an output',
+  { skip: !qt, timeout: 300000 },
+  async (t) => {
+    const draft = (topic, owner) => ({
+      input: { topic, owner },
+      output: '事项 ' + topic + '\n负责人 ' + owner,
+    })
+    const { task, replay, clock } = await teach(
+      t,
+      '/usr/bin/focuswriter',
+      (compose) => ({
+        name: 'draft_assignment',
+        repeat: true,
+        compose,
+        training: [draft('复核库存', '林遥'), draft('整理培训材料', '陈星河')],
+        heldOut: [draft('更新 B 组排班表', '苏晴')],
+      }),
+      {
+        image: qt,
+        async validate(client, name) {
+          for (const owner of [42, '张三\n另一行']) {
+            const invalid = await client.callTool({ name, arguments: { topic: '拒绝写入', owner } })
+            assert.equal(invalid.isError, true)
+          }
+        },
+      },
+    )
+    assert.ok(clock.path.length && clock.identifier && Number.isInteger(clock.line))
+    assert.equal(task.plan.steps[0].kind, 'template')
+    assert.ok(!task.channel.startsWith('line:'))
+    const first = draft('木星项目', '楚禾')
+    await replay(first, draft('Review 22', 'Sam'))
+    await replay(first)
   },
 )
 

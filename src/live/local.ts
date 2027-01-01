@@ -331,6 +331,7 @@ export const priorDraftEngines = [
   '0.69.0',
   '0.70.0',
   '0.71.0',
+  '0.72.0',
 ] as const
 export const priorGuardedEngines = ['0.63.0', '0.64.0', '0.65.0', ...priorDraftEngines] as const
 export const priorStateEngines = ['0.60.0', '0.61.0', '0.62.0', ...priorGuardedEngines] as const

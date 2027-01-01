@@ -18,7 +18,7 @@
 
 同一方法可以[在 khal 本地日历中预约并检查冲突](docs/validation.md#用自己的-agent-预约本地日程)、在 Taskwarrior 中设截止时间或在 Calibre 中查书与改名。[复现命令与验证范围](docs/validation.md#从命令行示范学习业务操作)。
 
-也可以[让 Agent 从桌面窗口学习](docs/installation.md#从软件窗口学习业务工具)。例如给出几段正文和对应的行、列、字符数，Agent 在 Bluefish 中提议要用的控件。你确认范围后，程序用独立样本检查状态栏读数，再生成可调用的工具。[四项窗口测试](docs/validation.md#从软件窗口学习业务工具)还覆盖拟写会议文稿、菜单操作和 RGB 转换。
+也可以[让 Agent 从桌面窗口学习](docs/installation.md#从软件窗口学习业务工具)。例如给出几段正文和对应的行、列、字符数，Agent 在 Bluefish 中提议要用的控件。你确认范围后，程序用独立样本检查状态栏读数，再生成可调用的工具。[窗口测试](docs/validation.md#从软件窗口学习业务工具)还覆盖在带时钟的编辑器中写交接稿、拟写会议文稿、菜单操作和 RGB 转换。
 
 其他业务可用自定义适配器。源码包含[腾讯会议预约示例](examples/app-kit/tmeet.mjs)和[网易云歌单模板](examples/app-kit/ncm.mjs)，均默认关闭，尚未用真实账号验证。
 

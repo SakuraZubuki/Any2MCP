@@ -198,6 +198,7 @@ class Snapshot:
         self.calculation = None
         self.key_labels = []
         self.lines = []
+        self.clocks = []
         self.menus = []
         self.bar = None
         self.popups = {}
@@ -229,6 +230,14 @@ class Snapshot:
         if self.document:
             self.targets[0][0]["disabled"] = False
         self.view = dict(title=self.caption, controls=[c for c, _ in self.targets], lines=self.lines)
+        # The raw view (including the displayed digits) remains authoritative
+        # inside the bridge. Only annotate one inert, wall-time-correlated leaf.
+        if len(self.clocks) == 1 and session.menus is None and len(self.targets) == 1:
+            control = self.targets[0][0]
+            name, node, info = self.clocks[0]
+            if (control["kind"] == "multiline" and not control["disabled"]
+                    and self.calculation is None and session.clock_matches(name, node)):
+                self.view["clock"] = info
         if self.calculation is not None:
             self.view["calculation"] = self.calculation
         if session.menus is not None:
@@ -339,7 +348,18 @@ class Snapshot:
             if "Text" in node.get_interfaces():
                 self.add_text(text_of(node), True)
             else:
-                self.add_text(node.get_name() or "", True)
+                name = node.get_name() or ""
+                self.add_text(name, True)
+                if (self.session.menus is None and role == "LABEL" and re.fullmatch(r"[0-9]{2}:[0-9]{2}:[0-9]{2}", name)
+                        and states.contains(S.READ_ONLY) and not states.contains(S.EDITABLE)
+                        and not states.contains(S.FOCUSABLE) and not node.get_child_count()
+                        and not node.get_description()
+                        and not set(node.get_interfaces()) - {"Accessible", "Component", "Action"}
+                        and ("Action" not in node.get_interfaces() or Atspi.Action.get_n_actions(node) == 0)):
+                    ident = identifier_of(node.get_accessible_id() or "")
+                    if ident:
+                        self.clocks.append((name, node, dict(line=len(self.lines) - 1,
+                                                             path=path, identifier=ident)))
             if role != "STATUS_BAR":
                 return
 
@@ -672,6 +692,23 @@ class Session:
         self.app = self.frame = None
         self.dialog_title = None
         self.draft = None
+        self.clock = None
+
+    def clock_matches(self, value, node):
+        now = int(time.time())
+        # Some labels show launch time until the next minute boundary.
+        # Never adopt a new node or start trusting a label after the first view.
+        current = any(value == time.strftime("%H:%M:%S", time.localtime(now - offset))
+                      for offset in range(3))
+        if self.frame is None:
+            if current:
+                self.clock = (node, value, now)
+            return current
+        if not self.clock or node != self.clock[0]:
+            return False
+        _, original, start = self.clock
+        return (current or (value == original and 0 <= now - start <= 61)
+                or value == time.strftime("%H:%M:00", time.localtime(now)))
 
     def verify(self):
         require(self.process.poll() is None, "SESSION")

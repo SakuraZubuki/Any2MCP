@@ -512,6 +512,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
       '0.69.0',
       '0.70.0',
       '0.71.0',
+      '0.72.0',
     ]) {
       const prior = { engine, pin: stamp(left(engine)), withPin: stamp({ ...right, engine }) }
       const check = () =>
@@ -522,7 +523,7 @@ test('only static mirrored headers can reuse a 0.65 recording', async () => {
           name,
         )
       if (
-        ['0.66.0', '0.67.0', '0.68.0', '0.69.0', '0.70.0', '0.71.0'].includes(engine) ||
+        ['0.66.0', '0.67.0', '0.68.0', '0.69.0', '0.70.0', '0.71.0', '0.72.0'].includes(engine) ||
         (render === draft && engine === '0.65.0')
       )
         assert.deepEqual(check(), { level: { type: 'integer' } })

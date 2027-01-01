@@ -97,6 +97,8 @@ CLI=./node_modules/.bin/any2mcp
 "$CLI" app-kit window /usr/bin/mousepad --linux-image "$IMAGE" --confirm-open --out .any2mcp/window-studio
 ```
 
+检查预览。若显示 `clock`，请核对它指向的只读标签。仅在隔离 Linux 镜像的单一空白多行编辑框中，两次启动的时刻不同、标签均与系统时间吻合、其余内容和控件均一致时，才将时钟读数排除在任务输出和跨进程比对之外。标签位置和标识仍绑定审批。时钟消失、正文非空或多出控件时，原审批无法继续使用。更换 Linux 窗口桥后需重新录制。
+
 把返回的 `author.json` 交给你的 Agent。可以这样描述任务。
 
 > 用 a2m_catalog 查找正文框。创建 invite，参数 topic 和 host。训练用 Launch、Ivy 和 Design、Sam，留出 Roadmap、Lee。每份期望正文两行，第一行为 Topic 后跟一个空格和主题，第二行为 Host 后跟一个空格和主持人。把正文框的工具名填到 compose，设置 repeat 为 true。用 a2m_plan 检查模板，用 a2m_draft 保存并返回文件路径。
