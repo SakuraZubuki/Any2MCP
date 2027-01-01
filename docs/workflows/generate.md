@@ -117,7 +117,7 @@ input.reserved ────────────────────► d
 | `editor` | [VS Code 文本示范](../desktop/editor.md) `examples`，可设 `maxSteps` 为 1 或 2 | `--allow-editor` |
 | `vim` | [Vim 文本示范](../desktop/vim.md) `examples`，可设 `maxSteps` 为 1 或 2 | `--allow-vim` |
 | `python` | 源码摘要 `snapshot`、候选函数名列表 `candidates`、[函数示范](../tools/python.md) `examples` | `--allow-python 模块`、`--allow-function 工具名`，每个候选加 `--allow-python-candidate 工具名.函数名` |
-| `table` | `url` 与 `examples` 形式的[静态网页查询示范](../web/table-examples.md)。从三组以上示范推断表和输出字段 | 精确的 `--allow-origin` 和 `--confirm-read` |
+| `table` | `url` 与 `examples` 形式的[静态网页查询示范](../web/table.md#按示范选列)。从三组以上示范推断表和输出字段 | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `json` | `url` 与内嵌的 [JSON 查询示例对象](../api/json.md)，字段为 `examples` | 精确的 `--allow-origin` 和 `--confirm-read` |
 | `wizard` | `url` 与 `examples`，含 2 至 6 组训练和 1 至 3 组[多步页面复验示例](../web/wizard.md) | 精确的 `--allow-origin` 和 `--confirm-wizard` |
 | `widget` | `url` 与 `examples`，后者是含训练集和留出集的[网页示例对象](../web/widget.md) | 精确的 `--allow-origin` 和 `--confirm-widget` |

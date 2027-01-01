@@ -69,7 +69,7 @@ npm run routes -- --out .any2mcp/mixed --live
 | 来源 | 声明字段 | 命令行批准方式 |
 | --- | --- | --- |
 | [六种文件](../files/dataset-examples.md#跨文件查找) | `kind: dataset`，可选 `snapshot` 指定 SHA-256。不写则覆盖全部批准的文件 | 每个文件各传一次 `--allow-dataset` |
-| [静态网页表格](../web/table-examples.md#路线发现) | `kind: table`、`url` | `--allow-origin` 和 `--confirm-read` |
+| [静态网页表格](../web/table.md#路线发现) | `kind: table`、`url` | `--allow-origin` 和 `--confirm-read` |
 | [OpenAPI 数组](../api/spec-examples.md#路线查询视图) | `kind: spec`、`origin`、内嵌 JSON 对象 `document`、操作名数组 `candidates` | `--allow-origin`、`--confirm-read`，逐项 `--allow-operation` |
 | 已学习的只读工具 | `kind: catalog`、`name`，单个必需字符串输入，输出为必需字符串字段 | `--tools` 给定已审核目录，`--only` 逐项与声明对齐，再授权对应程序或来源 |
 

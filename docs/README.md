@@ -1,5 +1,7 @@
 # Any2MCP 文档索引
 
+维护时按用户任务更新现有指南，同一限制或准备步骤只在一处维护。仅在有独立操作流程和验收方法时拆页。改后运行 `npm run check`。安装指南随安装包独立分发，保留完整命令。
+
 ## 接入桌面软件
 
 - 从窗口生成服务　[macOS 与 Linux](desktop/desktop-live.md)，包括免示范发现、跨软件传值和升级复验。
@@ -16,7 +18,7 @@
 
 ## 用示范生成任务
 
-- 更换来源　[多来源示范与排练室报价](workflows/adapt.md) · [三种文件](workflows/adapt-desk.md) · [本机网页](workflows/adapt-web.md)
+- 更换来源　[多来源示范与换源复验](workflows/adapt.md)
 - 教学入口　[用中文工作台录制真实调用](workflows/teacher.md) · [通过 MCP 教学](workflows/studio.md) · [输入与答案示范](workflows/lesson.md)
 - 工作流　[手动编排](workflows/workflows.md) · [按目标推荐](workflows/suggest.md) · [文本操作合成](workflows/synthesis.md) · [跨工具推断](workflows/generate.md) · [合并查询](workflows/branches.md)
 - 自动发现　[线性查找](workflows/discover.md) · [多输入和分支](workflows/graph-discovery.md) · [用新输入消歧](workflows/challenge.md)
@@ -36,11 +38,11 @@
 - LibreOffice　[文本与表格](files/office.md) · [Calc 固定运算](files/calc.md) · [学习 XLSX 公式](files/sheet.md) · [模板教学窗口](files/sheet-desk.md)
 - 模板应用　[CSV 和网页考务排班](files/sheet-demo.md) · [工具库试算](files/sheet-library.md)
 - 文件查表　[CSV、TSV、JSON、XLSX 和 ODS](files/dataset.md) · [SQLite 快照](files/sqlite.md) · [用示例选列与跨文件查找](files/dataset-examples.md)
-- PNG 图片　[从示范学习](files/raster.md) · [尺寸教学窗口](files/image-desk.md) · [数字标签查档](files/raster-demo.md) · [本机读取器](files/raster-engine.md)
+- PNG 图片　[从示范学习与本机读取器](files/raster.md) · [尺寸教学窗口](files/image-desk.md) · [数字标签查档](files/raster-demo.md)
 
 ## 把网页操作学成固定工具
 
-- 结构化查询　[站点发现与卡片查询](web/site.md) · [表格查行](web/table.md) · [示范选列与路线发现](web/table-examples.md)
+- 结构化查询　[站点发现与卡片查询](web/site.md) · [表格查行、示范选列与路线发现](web/table.md)
 - 表单　[跨页只读查询](web/search.md) · [单页多步提交](web/flows.md) · [跨页确认提交](web/journey.md)
 - 计算器　[手动示范](web/show.md) · [从样例推断](web/widget.md) · [重新定位控件](web/relocate.md)
 - 多步计算　[推断页面操作与印刷报价](web/wizard.md) · [教学窗口](web/wizard-desk.md)

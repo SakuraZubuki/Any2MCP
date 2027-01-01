@@ -87,6 +87,9 @@ for (const file of [
   for (const [, target] of text.matchAll(/\]\(([^)\n]+)\)/g)) {
     if (/^(?:https?:|mailto:)/i.test(target)) continue
     const [name, fragment] = target.split('#')
+    // pack-local copies this guide alone as the installed README.
+    if (file === join(directory, 'installation.md'))
+      assert.equal(name, '', context + ' links outside the installed README: ' + target)
     const path = name ? resolve(dirname(file), decodeURIComponent(name)) : file
     localFile(path, context)
     if (fragment && path.endsWith('.md')) {

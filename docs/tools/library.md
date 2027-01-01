@@ -64,7 +64,7 @@ npm run try-library -- --library .any2mcp/books --pin "$PIN" --with-lsp --with-o
 
 - **搜索范围**　默认搜索全目录，`lesson.json` 不指定候选，`tasks/shipping_fee/report.json` 记录实际考虑的工具。在 152 项实验中加 `--scoped` 后只搜索 CSV 和两个插件方法，仍需推断字段与顺序，实际调用降为 17 次。
 - **表格**　`--with-calc` 用临时用户配置和数字模板运行，`--with-sheet` 从工作簿和示范学习，逐项授权文件及工具。两者可分开启用，均需要 macOS 和可信的 LibreOffice Calc。
-- **图片**　用八张合成标签中的三张示范。`measure` 读取宽、高和像素数，只授权 macOS 的 sips、ImageMagick 7 和 ExifTool。`read_mark` 只使用带英文模型的 Tesseract 读取纸面编号。二者共用图片清单，其他工具无图集权限。参见[读取器要求](../files/raster-engine.md)。
+- **图片**　用八张合成标签中的三张示范。`measure` 读取宽、高和像素数，只授权 macOS 的 sips、ImageMagick 7 和 ExifTool。`read_mark` 只使用带英文模型的 Tesseract 读取纸面编号。二者共用图片清单，其他工具无图集权限。参见[读取器要求](../files/raster.md#读取能力与本机验证)。
 - **JavaScript**　先审核两份自包含程序。脚本将固定摘要的副本写入输出目录，核对文档答案和独立样例，再逐项调用。请原地保留文件。
 
 ## 用数字示范区分单位
@@ -91,18 +91,7 @@ npm run library -- --out .any2mcp/full --with-lsp --with-office --with-units --w
 
 ## 120 项操作从何而来
 
-这是本机一次实测，数量随已安装程序和版本变化。按独立清单计数，多个操作可能使用同一程序，也可能有重复语义。
-
-| 来源 | 数量 | 如何发现 |
-| --- | ---: | --- |
-| [命令行工具包](toolpacks.md) | 42 | 已审核的固定调用方式与真实程序试运行 |
-| [命令行帮助](help.md) | 13 | 程序帮助中的参数证据与独立调用 |
-| [Pandoc](../../src/pandoc.ts) | 4 | 格式列表和实际转换 |
-| [LibreOffice](../files/office.md) | 4 | 使用一次性配置验证 Writer 与 Calc |
-| [ICU](icu.md) | 45 | 本机列出 758 个转换标识符，选取支持的 45 项逐一验证，包含规范化、转写和码位查看 |
-| [语言服务器](../desktop/lsp.md) | 9 | JSON、CSS、HTML 的格式化、文档符号、折叠范围。当前限已核实的 macOS VS Code 1.151.0 |
-| [CSV](../files/dataset.md) | 1 | 按 `parcel` 列查合成货单。多列都满足唯一性时需给出审核过的键 |
-| [本地 MCP 插件](peer.md) | 2 | 官方 SDK 发现三个方法，只有两个符合显式只读条件并通过样例 |
+本机的[批量发现](kit.md#发现选项与运行授权)得到 117 项。演示默认启用 ICU，命令中再加 `--with-office --with-lsp`。另有 1 项 [CSV 查询](../files/dataset.md#选择键与输出列)明确以 `parcel` 为键，避免多个唯一列造成歧义。[配送插件](peer.md)通过 SDK 列出三个方法，其中两个明确只读且通过样例。合计 120 项。
 
 ## 为什么需要示范中间值
 

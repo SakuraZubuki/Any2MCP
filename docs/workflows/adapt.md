@@ -1,10 +1,14 @@
 # 一份示范，多个来源
 
-初次查表可用[四行工单 CSV](../installation.md#从三组示范生成第一个查表工具)，或在[中文工作台](adapt-desk.md)按场次编号查影厅和片长。要把查询结果交给另一个程序，可试[排练室报价](#排练室报价)或[软件自带示例](#直接使用软件自带示例)。
+`adapt` 从输入和预期答案学习工具。换文件、网页或计算程序时，可以用同一份示范重新验收。
+
+从[四行工单 CSV](../installation.md#从三组示范生成第一个查表工具)开始，或直接试[三种文件查表](#三种文件共用查表示范)、[本机网页计算](#本机网页计算)、[软件自带示例](#直接使用软件自带示例)和[排练室报价](#排练室报价)。
+
+在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run build`。每次 `--out` 指定新目录。窗口和网页示例需要 Chrome，纯值 XLSX 无需 Office。只使用已审核、获准读取且无副作用的来源和非敏感示范。写操作需另行[授权并回读](../maintenance/readback.md)。
 
 ## 命令
 
-先用 CSV 和 Python 3 做一次只读报价。检查合成[价目表](../../examples/adapt/rooms.csv)、[计算程序](../../examples/adapt/meter.py)和[示范](../../examples/adapt/lesson.json)。在仓库根目录用 `npm ci --ignore-scripts` 安装依赖，执行 `npm run build` 后预览。
+先用 CSV 和 Python 3 做一次只读报价。检查合成[价目表](../../examples/adapt/rooms.csv)、[计算程序](../../examples/adapt/meter.py)和[示范](../../examples/adapt/lesson.json)，再预览。
 
 ```sh
 node dist/cli.js preview-adapt examples/adapt/lesson.json \
@@ -13,7 +17,7 @@ node dist/cli.js preview-adapt examples/adapt/lesson.json \
   --candidate calculator.meter
 ```
 
-在返回的 `sources` 中检查名称、来源类型、内容摘要、候选和需要的权限。确认 `ready` 为真后，把下方 `REVIEW_PIN` 替换成预览的 `pin`。预览只检查证据能否用于后续学习，不能保证执行结果正确。
+核对 `sources` 中的名称、类型、内容摘要、候选与所需权限。确认 `ready` 为真，把 `REVIEW_PIN` 换成预览的 `pin`。实际结果还需验收。
 
 ```sh
 node dist/cli.js adapt examples/adapt/lesson.json \
@@ -27,65 +31,127 @@ node dist/cli.js adapt examples/adapt/lesson.json \
 
 ## 输入的含义
 
-- `version` 固定为 1。`name` 指定对客户端公开的任务名称，不能和来源重名。`examples` 中每个 `input` 和 `output` 都是以业务字段命名的字符串对象。最后一行保留给验收。训练时每个字段都要有至少两个不同值，每组内输入不能重复。
-- 一个来源可以只写任务示范。指定 `--source records=文件` 后，同组示范用于学习内部能力和验证公开任务。这两层复用同一条留出记录。需要不同的验收集时，应显式填写 `sources`。
-- 多来源用 `sources` 数组，每项有 `name` 和一组独立的 `examples`。一项对应一个 `--source 标识=位置`。来源标识只用于配对。输入文件不能提供路径、URL、命令、权限、提供方类型或要执行的程序。
-- `from` 可以限制某个来源接收的数据，例如 `["input.minutes","tariffs.included","tariffs.unit"]`。省略时允许搜索器尝试来自任务输入和前序步骤的兼容值。多个来源都将看到试算数据，请只提交每一方都可接收的示范，必要时显式限制。`from` 使用业务输出名，即便内部单值字段名为 `result`。任务训练样本还可带 `via` 交接值，参见[中间观察](../../src/generate/project.ts)。最终验收行不接受 `via`。
-- 最多 8 个来源。来源示范 3 至 8 条，网页计算器和向导最多 7 条。独立任务示范 3 至 12 条。默认搜索深度 3、每个工具使用一次、搜索上限 128 次调用。可分别调整 `maxSteps`、`maxUsesPerTool` 和 `maxCalls`，最大值为 4、4 和 512。来源学习和验收另计。
-- 路径由本次命令的工作目录解析。预览与生成使用相同的来源、候选和可选的上版记录。输入改动或位置改变都应重新预览。
+- 示范文件用 `"version": 1` 和公开工具名 `name`，名称不能和来源重名。`examples` 每行含 `input` 和 `output`，字段名保持一致，值写成字符串。每组输入唯一，训练时各列至少有两个不同值。末行仅用于验收。
+- 单个来源可省略 `sources`。此时内部能力和公开工具共用示范及验收行。需要独立验收集或多个来源时，填写 `sources` 数组，每项含 `name` 和独立的 `examples`。来源最多 8 个，示范各 3 至 8 条，网页计算器和向导各最多 7 条。独立任务示范 3 至 12 条。
+- 用 `--source 标识=位置` 按 `name` 配对，文件路径相对当前目录。示范文件不能指定路径、URL、权限、来源类型或命令。预览和生成使用相同的来源、候选和上版记录。
+- `from` 限制某个来源能接收的字段，例如 `["input.minutes","tariffs.included","tariffs.unit"]`。用业务输出名，即使内部字段名为 `result`。省略时所有兼容的输入和中间值都可能送往该来源。任务训练行可加 [`via` 交接值](../../src/generate/project.ts)，验收行不可加。
+- `maxSteps`、`maxUsesPerTool` 和 `maxCalls` 分别限制搜索深度、单个工具使用次数和搜索调用总数。默认 3、1、128，上限 4、4、512。来源学习和验收另计。
 
 ## 可识别的来源
 
-| 来源 | 结构证据与限制 | 生成时的额外批准 |
+所有生成都需 `--confirm-samples`。来源结构不支持、出现多种解释或验收失败时停止。预览只检查结构，不执行用户函数或页面脚本。Python 检查会启动解释器，网页检查会启动本机浏览器。生成可能执行模块初始化代码，来源识别不提供通用沙箱。
+
+| 来源 | 结构证据与限制 | 额外批准 |
 | --- | --- | --- |
-| [数据集](../files/dataset.md) | CSV、TSV、JSON 对象数组、独立 SQLite、普通 XLSX 或 ODS。按扩展名调用有限解析器，核对实际结构。示范只有一个键，可返回多个字段 | 无 |
-| [公式工作簿](../files/sheet.md) | 同一 `.xlsx` 后缀下，普通数据和行公式分别采用两种结构检查。公式依赖与计算只接受支持的子集，由本机 Calc 复核 | `--confirm-run` |
-| [本机网页](adapt-web.md) | 只接受明确指定的 `http://127.0.0.1:高端口/路径`。通过禁用页面脚本的快照识别静态表格、同屏计算或多步向导。表格为单键，计算为单输出 | 预览与生成均需 `--confirm-read`，交互页另需 `--confirm-run` |
+| [数据集](../files/dataset.md) | CSV、TSV、JSON 对象数组、独立单表 SQLite、单表纯值 XLSX 或 ODS。按扩展名解析并核对结构。单键查找，可返回多列 | 无 |
+| [公式工作簿](../files/sheet.md) | 同为 XLSX，按结构区分纯值和行公式，不凭答案切换。仅支持部分公式和依赖，由本机 Calc 复核 | `--confirm-run` |
+| [网页查表](../web/table.md#按示范选列) | 可见表格至少两列和一行数据，无交互表单。一个业务输入映射为 `key`，可返回多列 | 预览和生成均需 `--confirm-read` |
+| [单屏计算](../web/widget.md) | 控件、按钮、结果区同屏，有内联脚本或事件处理器。单个输出映射为 `result` | 两步均需 `--confirm-read`，生成加 `--confirm-run` |
+| [多步向导](../web/wizard.md) | 首屏有按钮和内联逻辑，尚无可见结果区，可从菜单开始。单个输出映射为 `result` | 两步均需 `--confirm-read`，生成加 `--confirm-run` |
 | [Python](../tools/python.md) | 有类型标注的受限 `.py` 纯函数，或 `stdlib:calendar`、`stdlib:math`、`stdlib:colorsys`、`stdlib:unicodedata` 的已支持函数。检查签名及解释器版本 | `--candidate 标识.方法` 可重复，另需 `--confirm-run` |
 | [JavaScript](../tools/jsdoc.md) | 有文档示例的自包含 `.js`、`.cjs`。按实际调用、类型与输出检查方法和参数顺序。支持下述独立验收写法 | 一个 `--candidate 标识.方法` 和 `--confirm-run` |
 | [WebAssembly](../tools/wasm.md) | 受限整数计算模块。读取导出签名后才试算支持的同参数个数的导出。只接受单输出 | `--confirm-run` |
 
-所有生成都要求 `--confirm-samples`。文件结构有疑问、示范存在多种解释、留出失败或超出支持范围时停止。查表和复算不会根据答案在两类解释之间切换。其余现有提供方仍可通过专用学习、导入和目录组合入口使用。
+## 换版与复核
+
+- `adapt.json` 记录选中项以及示范、来源内容、位置和版本的摘要，不保存执行参数或权限。`report.json` 记录预览、步骤、字段连线、搜索开销和验收计数。`report.adapt.pin` 对应审核，`report.pin` 约束发布后的服务。
+- `tools/` 只保留选中项，工作流或团队文件记录协作关系。把 `mcp.json` 的 `mcpServers.any2mcp` 加入本机 stdio 客户端。配置只授权所需能力，包含绝对路径，须保留来源、安装位置和生成目录。
+- 换源时给预览和生成都加 `--previous 旧目录/adapt.json`，核对 `changes`，用新 `pin` 生成到新目录。旧来源可以离线，旧配置不会自动切换。校验和与示范摘要只用于比对，不能认证身份或证明所有输入都等价。
+
+## 三种文件共用查表示范
+
+运行 `npm run adapt-desk -- --out .any2mcp/planetarium`，在[离线学习台](../../examples/adapt-desk/window.mjs)按天文馆场次号查影厅和片长。缺少[受支持的 SQLite 环境](../files/sqlite.md)时仍可试 CSV 和 XLSX。
+
+1. 选择 `schedule.csv`，核对三行训练示范和黄色验收行。点「预览所选来源」，查看格式、行列数和版本。展开「核对完整摘要」可检查示范、文件和审核摘要。
+2. 勾选查询范围，点「学习并生成 MCP」。前三行匹配列，`SKY-04` 单独验收。可在首次预览前把它的片长从 `35` 改为 `36`，确认验收失败，再改回 `35` 重新预览生成。
+3. 查 `SKY-05` 应得到银河厅、48 分钟。未知键 `SKY-99` 会清除旧结果并提示拒绝。每次试查都启动独立的 MCP stdio 进程。
+4. 首次成功后示范锁定。换文件并预览时，窗口会与上次成功生成的版本比较。逐份确认生成，切回已生成的文件可直接查询。下表列号从 1 起计。
+
+| 文件 | 查找 `show` | 读取 `hall` | 读取 `minutes` |
+| --- | ---: | ---: | ---: |
+| `schedule.csv` | 1 | 2 | 3 |
+| `programs.sqlite` | 3 | 4 | 1 |
+| `screenings.xlsx` | 3 | 2 | 4 |
+
+按成功顺序保存到 `bundle/`、`bundle-2/`、`bundle-3/`。每份配置只读对应文件。关闭窗口后，按[换版与复核](#换版与复核)接入其中一份配置。调用 `lookup_record({"show":"SKY-08"})` 应得到 `{"hall":"月球厅","minutes":"27"}`。内部参数 `key` 不对外开放。预览后换文件会使审核失效，运行时文件变化也会被拒绝。
+
+### 使用自己的单表文件
+
+```sh
+npm run adapt-desk -- --out .any2mcp/showtimes --file ./current.tsv --file ./next.xlsx
+```
+
+- 重复 `--file` 可列出 1 至 4 份[数据集](#可识别的来源)，各最多 512 KiB、2048 条记录和 64 列。窗口按传入顺序编号，预览时才读取所选文件。临时示范文件在每次 CLI 调用后移除。公式请用[计算模板窗口](../files/sheet-desk.md)。
+- 填工具名、一个唯一查找列和 1 至 3 个答案列。字段名可与表头不同，须以英文字母开头，仅含英文字母、数字、下划线，避免重名和保留词。窗口接受 3 至 7 组示范，可按「＋ 训练行」补充。每格 1 至 256 个 UTF-16 码元，不含控制或格式字符及首尾空白。
+
+### 无头验收
+
+运行 `npm run adapt-desk -- --out .any2mcp/planetarium-check --check`。只用合成表，不能与 `--file` 同用。
+
+[验收脚本](../../examples/adapt-desk/check.mjs)核对错误末行、示范复用、列映射、未知键、错误或多余字段，以及关窗后的 SDK 重启。它还会在预览后和运行中替换只改动 `SKY-08` 片长的文件，检查拒绝和恢复。输出含 `before.png`、`preview.png`、`after.png` 和 `checks.json`。
+
+## 本机网页计算
+
+只用已审核、无需登录的本机页面和合成数据。GET 及试按任何候选按钮都须无副作用。先审阅[库存页](../../examples/widget/inventory.html)，运行 `node examples/widget/app.mjs` 并保持服务在线。另开终端进入仓库根目录，粘贴服务打印的完整地址，含 `/inventory`。
+
+```sh
+work=$(mktemp -d)
+printf '库存页完整地址 > '
+read -r page
+cat > "$work/lesson.json" <<'JSON'
+{
+  "version": 1,
+  "name": "available_units",
+  "examples": [
+    { "input": { "held": "5", "stock": "23" }, "output": { "available": "18 units" } },
+    { "input": { "held": "12", "stock": "8" }, "output": { "available": "-4 units" } },
+    { "input": { "held": "3", "stock": "11" }, "output": { "available": "8 units" } }
+  ]
+}
+JSON
+node dist/cli.js preview-adapt "$work/lesson.json" \
+  --source "calculator=$page" --confirm-read
+```
+
+确认预览显示 `widget`、内容摘要正确且 `ready` 为真。在同一终端输入审核过的 `pin`，允许运行内联脚本并试按按钮。
+
+```sh
+printf '已核对的预览指纹 > '
+read -r pin
+node dist/cli.js adapt "$work/lesson.json" \
+  --source "calculator=$page" --confirm-read --confirm-samples --confirm-run \
+  --pin "$pin" --out "$work/bundle"
+```
+
+用客户端加载 `$work/bundle/mcp.json`，调用 `available_units`。新输入 `{"stock":"19","held":"3"}` 应得到 `{"available":"16 units"}`。后续调用仍需原页面服务在相同地址运行。
+
+### 页面限制与排查
+
+- 每次预检向指定的 `http://127.0.0.1:高端口/简单路径` 发送一次匿名 GET，仅接收最多 512 KiB 的 UTF-8 HTML。拒绝查询串、片段、重定向、压缩响应和 Cookie。离线浏览器禁用脚本并阻断子请求，仅按静态结构判断类型。
+- 表格混用表单、同屏结果混用隐藏控件会报 `ADAPT_WEB_AMBIGUOUS`。纯脚本生成首屏、外部脚本、嵌套页面或图片均不支持。
+- 生成、验收和调用会重新读取页面。审核指纹不符报 `ADAPT_PIN`，学习期间页面变化报 `ADAPT_WEB_CHANGED`，请核对后重新预览。交互页先比对摘要，再在独立离线上下文执行副本。静态表格发布后允许更新数据行，仍检查表头、列位置与匹配键。
+- 用 `node --test test/adapt-web.test.mjs` 复现同一示范从单屏计算迁移到多步向导，并通过独立 MCP 客户端验证两版工具。
 
 ## 直接使用软件自带示例
 
-`npm run adapt-libraries -- --out .any2mcp/collection` 使用锁定的 Lodash 和 Inflection，先校验两个开发依赖的文件摘要。这个[示例](../../examples/adapt/libraries.mjs)给每个函数一条独立验收，训练来自程序自身的文档。代码中业务任务的示范单独提供。
+运行 `npm run adapt-libraries -- --out .any2mcp/collection`。[示例](../../examples/adapt/libraries.mjs)先校验 Lodash 和 Inflection 的文件摘要，再用各自的文档训练。每个函数只需补一条独立验收。
 
 ```json
 {
   "name": "hyphens",
-  "check": {
-    "input": { "text": "ParcelBox" },
-    "output": { "normalized": "parcel-box" }
-  }
+  "check": { "input": { "text": "ParcelBox" }, "output": { "normalized": "parcel-box" } }
 }
 ```
 
-这种 `check` 只适用于明确批准的 JavaScript 方法。相同参数数量必须只对应一种已记录的签名。多个参数时要求按位置写 `arg1`、`arg2` 等。选择签名和顺序时不能参考这条验收的值。它的输入不能在文档里出现。如果改用完整 `examples`，训练行需能在文档示例中找到，最后一行仍要独立。
+仅明确批准的 JavaScript 方法可用 `check`。参数个数须唯一确定文档签名，多参数按位置写 `arg1`、`arg2` 等。验收输入不能出现在文档里，也不参与选择签名或顺序。改用完整 `examples` 时，训练行须出自文档，最后一行仍须独立。
 
 两个函数各自有三条示例。生成器根据另两条任务训练记录推断先做 `kebabCase`，再做 `pluralize`。第三条任务记录验收后，新客户端调用 `collection_slug({"label":"--OrderEntry--"})` 得到 `{"slug":"order-entries"}`。
 
-## 换版与复核
-
-每次发布保存以下证据。
-
-- `adapt.json` 记录本次示范摘要、来源内容和位置摘要、哪些来源被选中、复核摘要和运行时摘要。它不保存供下次执行的参数或权限。
-- `report.json` 给出预览、受选步骤、字段连线、搜索开销和独立验收计数。`report.adapt.pin` 对应本次复核，`report.pin` 约束生成后的服务。两者用途不同。
-- `tools/` 只保留被选中的能力，工作流或团队文件列出协作关系。`mcp.json` 只授予这些能力需要的运行权限。这里包含本机路径，应留在本机。
-
-如果要换源，给预览和生成都加 `--previous 旧目录/adapt.json`。命令核对旧记录校验和与示范摘要，报告 `changes`，要求使用新复核摘要和新目录。原来源可以离线。旧记录是本机变更对照，校验和不提供身份认证，单靠这些用例也无法证明所有输入等价。原配置不会自动切换到新目录。
-
-预览不会调用用户提供的函数或页面脚本。Python 检查会启动本地解释器，网页检查会读取明确授权的文档并启动本机浏览器。生成可能运行模块初始化代码。只使用可信、授权、无副作用的来源。来源识别不提供通用沙箱。静态表格学习时核对文档摘要，运行时允许数据更新并检查已学结构。交互页运行时仍要求文档摘要一致。写入流程继续使用已有的独立授权与回读机制。
-
 ## 排练室报价
 
-[换源实验](../../examples/adapt/demo.mjs)把同一份示范依次交给三套来源，只计算报价。先审阅上面的 CSV 和 Python 程序，以及[本机网页](../../examples/adapt/rooms.html)和[另一套计费程序](../../examples/adapt/studio.py)。在装好仓库依赖、Chrome 和 Python 3 的机器上运行，输出目录须为新目录。普通 XLSX 无需 LibreOffice。
+[换源实验](../../examples/adapt/demo.mjs)把[首次报价](#命令)的示范交给三套来源。除 CSV 和 Python 程序外，先审阅[本机网页](../../examples/adapt/rooms.html)和[另一套计费程序](../../examples/adapt/studio.py)。
 
-```sh
-npm run adapt -- --out .any2mcp/rooms
-```
-
-已构建时可直接运行 `node examples/adapt/demo.mjs --out .any2mcp/rooms`。验证安装包时，保留源码仓库依赖，切换到装有 `node_modules/any2mcp` 的测试目录，运行 `node /绝对路径/Any2MCP/examples/adapt/demo.mjs --installed --out ./room-test`。下文以源码版输出为例。
+在装有 Python 3 的环境运行 `npm run adapt -- --out .any2mcp/rooms`。已构建时也可直接运行 `node examples/adapt/demo.mjs --out .any2mcp/rooms`。
 
 | 目录 | 价目表 | 房号、单价、赠送分钟的列号 | 计算程序与结果位置 |
 | --- | --- | --- | --- |
@@ -122,4 +188,13 @@ node dist/cli.js adapt "$d/lesson.json" \
 ```sh
 port=$(node -p "require('./.any2mcp/rooms/launch.json').port")
 node examples/adapt/app.mjs "$port"
+```
+
+## 验证本机安装包
+
+保留已构建的源码仓库及依赖，切换到含可信 `node_modules/any2mcp/dist` 的目录。将下方源码路径换为实际路径。界面和样例来自仓库，预览、学习与服务使用安装包。
+
+```sh
+node /绝对路径/Any2MCP/examples/adapt-desk/window.mjs --out planetarium-installed --installed --check
+node /绝对路径/Any2MCP/examples/adapt/demo.mjs --installed --out ./room-test
 ```

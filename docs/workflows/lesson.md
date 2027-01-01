@@ -21,7 +21,7 @@ npm run labels -- --out .any2mcp/lesson
 | 来源 | 用户确定的范围 | 学习结果 |
 | --- | --- | --- |
 | [CSV](../../examples/labels/stock.csv) | 只读快照 | 第 3 列查找，第 4 列作为 field 返回 |
-| [可见表格](../web/table-examples.md) | 本机页面的 URL | 第 2 列查找，第 1 列返回 |
+| [可见表格](../web/table.md#按示范选列) | 本机页面的 URL | 第 2 列查找，第 1 列返回 |
 | [OpenAPI](../api/spec-examples.md) | prior_list 和 current_list 两个 GET | 选择 current_list，用 code 查找，返回 tag |
 
 三条路线都要成功，所有字段都须完全相等。如果一条路线缺行、调用失败或给出不同值，窗口清空结果。本例中的网页和接口共享同一份合成列表，文件也按这份数据准备。一致性检查能发现部分错误，共同错误仍会通过。

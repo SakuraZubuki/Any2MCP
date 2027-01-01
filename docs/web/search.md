@@ -42,7 +42,7 @@ node dist/cli.js call search_art '{"q":"星图"}' --tools "$dir" --allow-origin 
 | 一条 | `"1"` | 含一个对象的 JSON 数组字符串 | 对应列值 |
 | 多条 | 数量的十进制字符串 | 按页面顺序排列的 JSON 数组字符串 | 空字符串 |
 
-工具返回的所有字段都是字符串。下游程序可用 `JSON.parse(result.rows)` 读取完整列表。把某一列用于后续写入前，先确认 `count` 为 `"1"`，同时核对列值和目标。列名使用[表格工具](table.md)的规则转换，`count`、`rows` 为保留字段。实际对应关系见 `inspect` 输出的 `contract.columns`。
+工具返回的所有字段都是字符串。下游程序可用 `JSON.parse(result.rows)` 读取完整列表。把某一列用于后续写入前，先确认 `count` 为 `"1"`，同时核对列值和目标。列名使用[表格工具](table.md#试用中文馆藏目录)的规则转换，`count`、`rows` 为保留字段。实际对应关系见 `inspect` 输出的 `contract.columns`。
 
 ## 换成自己的查询页
 
