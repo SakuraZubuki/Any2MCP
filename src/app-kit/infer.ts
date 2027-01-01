@@ -1,7 +1,7 @@
-import { isDeepStrictEqual as same } from 'node:util'
 import { identifier } from '../primitives.js'
 import { check } from './contract.js'
-import type { Fields, Mapping, Sample } from './recording.js'
+import { encode, projections, normalized } from './time.js'
+import type { Fields, Mapping, Sample, Recipe } from './recording.js'
 
 const prefix = /^(?:--[A-Za-z][A-Za-z0-9_-]*=|[A-Za-z][A-Za-z0-9_-]*:)?$/
 const safe = (name: string) => identifier.safeParse(name).success
@@ -23,14 +23,20 @@ export function render(mapping: Mapping, args: Sample['args']): string[] {
   const argv = mapping.argv.map((token) => {
     if (typeof token === 'string') return token
     check(unused.delete(token.field) && safe(token.field) && prefix.test(token.prefix), 'ARGV')
-    return token.prefix + args[token.field]!
+    const value = encode(token, args)
+    check(value !== undefined, 'TIME_PRECISION')
+    return token.prefix + value
   })
   check(!unused.size, 'ARGV')
   return argv
 }
 
 type Command = Pick<Sample, 'args' | 'argv'>
-export function inferArguments(fields: Fields, examples: Command[]): Mapping['argv'] {
+export function inferArguments(
+  fields: Fields,
+  examples: Command[],
+  window?: Recipe['timeWindow'],
+): Mapping['argv'] {
   check(examples.length >= 3 && examples.length <= 12, 'EXAMPLES')
   const names = Object.keys(fields).sort()
   check(names.length > 0 && names.length <= 12 && names.every(safe), 'FIELDS')
@@ -54,15 +60,20 @@ export function inferArguments(fields: Fields, examples: Command[]): Mapping['ar
 
   // A changing position must be explained in full by one field. Consider all
   // fields at every position, even ones already used in an earlier token.
+  const candidates = projections(fields, window)
   const used = new Set<string>()
   const argv = first.argv.map((token, i) => {
     if (train.every((s) => s.argv[i] === token)) return token
-    const matches = names.flatMap((field) => {
-      const value = first.args[field]!
-      if (!token.endsWith(value)) return []
+    const matches = candidates.flatMap((p) => {
+      const value = encode(p, first.args)
+      if (value === undefined || !token.endsWith(value)) return []
       const fixed = token.slice(0, -value.length)
-      return prefix.test(fixed) && train.every((s) => s.argv[i] === fixed + s.args[field])
-        ? [{ field, prefix: fixed }]
+      return prefix.test(fixed) &&
+        train.every((s) => {
+          const v = encode(p, s.args)
+          return v !== undefined && s.argv[i] === fixed + v
+        })
+        ? [{ ...p, prefix: fixed }]
         : []
     })
     const match = matches[0]
@@ -76,38 +87,63 @@ export function inferArguments(fields: Fields, examples: Command[]): Mapping['ar
   check(accepts(names, last.args), 'HOLDOUT')
   distinct(last)
   check(
-    same(
-      argv.map((t) => (typeof t === 'string' ? t : t.prefix + last.args[t.field])),
-      last.argv,
-    ),
+    argv.length === last.argv.length &&
+      argv.every((t, i) => {
+        if (typeof t === 'string') return t === last.argv[i]
+        const value = encode(t, last.args)
+        return value !== undefined && t.prefix + value === last.argv[i]
+      }),
     'HOLDOUT',
   )
   return argv
 }
 
-export function infer(fields: Fields, examples: Sample[], idField: string): Mapping {
-  const argv = inferArguments(fields, examples)
+export function infer(
+  fields: Fields,
+  examples: Sample[],
+  idField: string,
+  window?: Recipe['timeWindow'],
+): Mapping {
+  const argv = inferArguments(fields, examples, window)
   check(safe(idField), 'FIELDS')
   const train = examples.slice(0, -1)
   const first = train[0]!
   const names = Object.keys(fields).sort()
-  // IDs and unrelated metadata may vary independently. Only exact, own
-  // top-level string values can witness the learned fields.
+  // Infer readback independently. An argv transformation is not evidence of a column format.
   const keys = Object.keys(first.added).filter((key) => key !== idField)
   const columns: Mapping['columns'] = {}
+  const candidates = projections(fields, window)
+  const readAs: NonNullable<Mapping['readAs']> = {}
   for (const name of names) {
-    const matches = keys.filter((key) =>
-      train.every((s) => Object.hasOwn(s.added, key) && s.added[key] === s.args[name]),
+    const matches = candidates
+      .filter((p) => p.field === name)
+      .flatMap((p) =>
+        keys
+          .filter((key) =>
+            train.every((s) => {
+              const value = encode(p, s.args)
+              return value !== undefined && Object.hasOwn(s.added, key) && s.added[key] === value
+            }),
+          )
+          .map((key) => ({ key, transform: p.transform })),
+      )
+    const match = matches[0]
+    check(
+      match &&
+        matches.length === 1 &&
+        safe(match.key) &&
+        !Object.values(columns).includes(match.key),
+      'COLUMN',
     )
-    const key = matches[0]
-    check(key && matches.length === 1 && safe(key), 'COLUMN')
-    columns[name] = key
+    columns[name] = match.key
+    if (match.transform) readAs[name] = match.transform
   }
-  const mapping = { argv, columns }
+  const mapping = { argv, columns, ...(Object.keys(readAs).length && { readAs }) }
   const last = examples.at(-1)!
+  const observed = normalized(mapping, last.added)
   check(
     Object.entries(columns).every(
-      ([name, key]) => Object.hasOwn(last.added, key) && last.added[key] === last.args[name],
+      ([name, key]) => Object.hasOwn(observed, key) && observed[key] === last.args[name],
     ),
     'HOLDOUT',
   )

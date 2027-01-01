@@ -14,6 +14,16 @@ import {
   type Catalog,
 } from './contract.js'
 import { partitions, readScope, selector, verifyPartitions } from './scope.js'
+import {
+  normalized,
+  timeWindow,
+  timeOf,
+  overlaps,
+  witnesses,
+  type Rule,
+  type Projection,
+  type Interval,
+} from './time.js'
 import { infer, inferArguments } from './infer.js'
 
 export type Fields = Catalog['actions'][number]['fields']
@@ -23,7 +33,8 @@ export type Sample = {
   added: Record<string, unknown>
 }
 export type Mapping = {
-  argv: (string | { field: string; prefix: string })[]
+  argv: (string | (Projection & { prefix: string }))[]
+  readAs?: Record<string, Rule>
   columns: Record<string, string>
 }
 
@@ -59,7 +70,16 @@ export const recipeSchema = z.strictObject({
     .describe(
       'Fixed arguments of the list command, optionally with a single approved scope after the first token. Omit the executable and all sample output.',
     ),
-  format: z.enum(['lines', 'json']),
+  format: z.enum(['lines', 'json', 'json-pages']),
+  pages: z
+    .int()
+    .min(1)
+    .max(366)
+    .optional()
+    .describe(
+      'Required only with json-pages. Exact number of newline-delimited JSON arrays including empty arrays.',
+    ),
+  timeWindow: timeWindow.optional(),
   idField: identifier.optional(),
   action: actionSchema.omit({ demos: true }).extend({
     id: toolName,
@@ -81,14 +101,19 @@ export const recipeSchema = z.strictObject({
 })
 export const draftSchema = recipeSchema.omit({ executable: true })
 export type Recipe = z.infer<typeof recipeSchema>
-export const binarySchema = z.strictObject({ path: file, sha256: pinSchema })
+const reference = z.strictObject({ path: file, sha256: pinSchema })
+export const binarySchema = reference.extend({ config: reference.optional() })
 export type Binary = z.infer<typeof binarySchema>
 export const idColumn = (r: Recipe) => r.idField ?? 'recordId'
 export const maxRows = 2048
 
 // No runtime parameter selects a command, an option, a URL or a path.
 // Even an explicitly enumerated value must obey its original field type.
-export function argumentSchema(r: Recipe) {
+export function argumentSchema(r: Recipe, mapping?: Mapping) {
+  const wholeMinutes =
+    mapping &&
+    (mapping.argv.some((t) => typeof t !== 'string' && t.transform?.format === 'utc-minute') ||
+      Object.values(mapping.readAs ?? {}).some((t) => t.format === 'utc-minute'))
   const types = shape(r.action.fields)
   return z.strictObject(
     Object.fromEntries(
@@ -98,7 +123,24 @@ export function argumentSchema(r: Recipe) {
           r.action.fields[key] === 'text'
             ? type.regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._()-]*$/u)
             : type
-        return [key, choices ? field.and(z.enum(choices)) : field]
+        const typed = wholeMinutes && r.action.fields[key] === 'utc' ? field.regex(/:00Z$/) : field
+        const value = choices ? typed.and(z.enum(choices)) : typed
+        if (r.timeWindow && r.action.fields[key] === 'utc')
+          return [
+            key,
+            value.describe(
+              (wholeMinutes
+                ? 'UTC timestamp ending in :00Z, whole minutes only. '
+                : 'UTC timestamp with seconds and Z. ') +
+                'Start in [' +
+                r.timeWindow.from +
+                ', ' +
+                r.timeWindow.until +
+                '). Any duration must finish within this interval.' +
+                (r.timeWindow.rejectOverlap ? ' Overlaps with existing records are rejected.' : ''),
+            ),
+          ]
+        return [key, value]
       }),
     ),
   )
@@ -109,7 +151,8 @@ export function editArguments(r: Recipe) {
   const { edit } = r
   check(
     edit &&
-      r.format === 'json' &&
+      r.format !== 'lines' &&
+      (!r.timeWindow || !['utc', 'minutes'].includes(r.action.fields[edit.field]!)) &&
       r.lookup?.fields.includes(edit.field) &&
       edit.examples.length === r.examples.length,
     'EDIT',
@@ -134,7 +177,12 @@ export function editArguments(r: Recipe) {
 }
 export function validateRecipe(raw: unknown) {
   const r = recipeSchema.parse(raw)
-  check((r.format === 'json') === (r.idField !== undefined), 'FORMAT')
+  check(
+    (r.format !== 'lines') === (r.idField !== undefined) &&
+      (r.format === 'json-pages') === (r.pages !== undefined),
+    'FORMAT',
+  )
+  check(!r.timeWindow || r.format !== 'lines', 'TIME_WINDOW')
   const allowed = r.action.allowed ?? {}
   const schema = argumentSchema(r)
   for (const [name, values] of Object.entries(allowed)) {
@@ -147,8 +195,15 @@ export function validateRecipe(raw: unknown) {
       'CHOICES',
     )
   }
-  for (const e of r.examples)
+  const intervals: Interval[] = []
+  for (const e of r.examples) {
     check(schema.safeParse(e.args).success && !same(e.argv, r.read), 'INPUT')
+    const range = timeOf(r, e.args)
+    if (range && r.timeWindow?.rejectOverlap) {
+      check(!intervals.some((prev) => overlaps(prev, range)), 'TIME_CONFLICT')
+      intervals.push(range)
+    }
+  }
   readScope(r)
   if (r.lookup) {
     const keys = r.lookup.fields
@@ -172,7 +227,7 @@ export function validateRecipe(raw: unknown) {
       'QUERY',
     )
   // A dynamic program or subcommand is never proposed to the owner.
-  const tokens = inferArguments(r.action.fields, r.examples)
+  const tokens = inferArguments(r.action.fields, r.examples, r.timeWindow)
   check(typeof tokens[0] === 'string', 'COMMAND')
   return r
 }
@@ -214,26 +269,31 @@ export function additions(r: Recipe, trials: Witness[]) {
   )
   const scope = readScope(r)
   const samples = r.examples.map((e, i) => {
+    const expected = witnesses(r.action.fields, r.timeWindow, e.args)
     const t = trials[i]!,
       prior = trials[i - 1]
     check(
       t.before !== t.after &&
         (!prior || (prior.after === t.before && prior.count + 1 === t.count)) &&
-        Object.values(t.added).every((value) => Object.values(e.args).includes(value)),
+        Object.values(t.added).every((value) => expected.has(value)),
       'EVIDENCE',
     )
     verifyPartitions(scope, t, scope && e.args[scope.field])
     return { ...e, added: t.added }
   })
   const { id, description, fields } = r.action
-  const mapping = infer(fields, samples, idColumn(r))
+  if (r.timeWindow?.rejectOverlap) check(trials[0]!.count === 0, 'TIME_BASELINE')
+  const mapping = infer(fields, samples, idColumn(r), r.timeWindow)
   if (scope) check(mapping.columns[scope.field] === scope.column, 'SCOPE_COLUMN')
-  const demos = samples.map(({ args, added }) => ({
-    args,
-    observed: Object.fromEntries(
-      Object.entries(mapping.columns).map(([name, key]) => [name, added[key]]),
-    ),
-  }))
+  const demos = samples.map(({ args, added }) => {
+    const row = normalized(mapping, added)
+    return {
+      args,
+      observed: Object.fromEntries(
+        Object.entries(mapping.columns).map(([name, key]) => [name, row[key]]),
+      ),
+    }
+  })
   const catalog = catalogSchema.parse({
     app: r.app,
     revision: r.revision,
@@ -275,6 +335,8 @@ export function derive(raw: unknown) {
     executable: r.executable,
     binary: record.binary,
     read: r.read,
+    ...(r.timeWindow && { timeWindow: r.timeWindow }),
+    ...(r.pages && { pages: r.pages }),
     ...(scope && { scope }),
     idField: idColumn(r),
     mapping,

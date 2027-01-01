@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline'
 
 export async function sandbox(image, mode, out) {
   assert.match(image, /^sha256:[a-f0-9]{64}$/)
-  assert.equal(Boolean(out), mode === 'studio')
+  assert.equal(Boolean(out), ['studio', 'calendar-studio'].includes(mode))
   if (out) {
     await mkdir(dirname(out), { recursive: true, mode: 0o700 })
     await mkdir(out, { mode: 0o700 })
@@ -34,6 +34,7 @@ export async function sandbox(image, mode, out) {
       'examples/app-kit/media.mjs',
       'examples/app-kit/library.mjs',
       'examples/app-kit/tasks.mjs',
+      'examples/app-kit/calendar.mjs',
       ...production,
     ],
     {
@@ -75,7 +76,7 @@ export async function sandbox(image, mode, out) {
   }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
-  const active = out ? announce(job.stdout, out) : Promise.resolve()
+  const active = out ? announce(job.stdout, out, mode === 'calendar-studio') : Promise.resolve()
   try {
     const [a, b] = await Promise.all([
       once(archive, 'close'),
@@ -116,7 +117,7 @@ async function config(out, id, name, pin) {
   return file
 }
 
-async function announce(stream, out) {
+async function announce(stream, out, calendar) {
   const lines = createInterface({ input: stream })
   let ready = false
   for await (const line of lines) {
@@ -124,7 +125,9 @@ async function announce(stream, out) {
     const pins = JSON.parse(line)
     const id = await container(out)
     const files = {}
-    for (const name of ['author', 'playlist', 'liked', 'reader'])
+    for (const name of calendar
+      ? ['author', 'calendar', 'reader']
+      : ['author', 'playlist', 'liked', 'reader'])
       files[name] = await config(out, id, name, pins[name])
     ready = true
     console.log(
@@ -132,6 +135,7 @@ async function announce(stream, out) {
         {
           files,
           container: id,
+          connect: ['node', 'examples/app-kit/sandbox.mjs', 'connect', out, 'PIN'],
           review: ['node', 'examples/app-kit/sandbox.mjs', 'review', out, 'REQUEST'],
           lifetime: 'Ctrl+C or one hour',
         },
@@ -140,7 +144,7 @@ async function announce(stream, out) {
       ),
     )
   }
-  assert.ok(ready, 'MPD studio stopped before publishing')
+  assert.ok(ready, 'Studio stopped before publishing')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -148,7 +152,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   assert.ok(
     !flags.length || (command === 'review' && flags.length === 1 && flags[0] === '--confirm-write'),
   )
-  assert.ok(out, 'Usage: node examples/app-kit/sandbox.mjs IMAGE_ID NEW_DIRECTORY')
+  assert.ok(out, 'Usage: node examples/app-kit/sandbox.mjs IMAGE_ID NEW_DIRECTORY [--calendar]')
   if (command === 'review') {
     assert.match(pin, /^[a-f0-9]{64}$/)
     execFileSync(
@@ -170,8 +174,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.match(pin, /^[a-f0-9]{64}$/)
     console.log(await config(out, await container(out), 'tool-' + pin, pin))
   } else {
-    assert.equal(pin, undefined)
+    assert.ok(pin === undefined || pin === '--calendar')
     assert.match(command, /^sha256:[a-f0-9]{64}$/)
-    await sandbox(command, 'studio', resolve(out))
+    await sandbox(command, pin ? 'calendar-studio' : 'studio', resolve(out))
   }
 }

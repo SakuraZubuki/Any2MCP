@@ -36,7 +36,7 @@ export function readScope(r: Recipe) {
       ['text', 'id'].includes(r.action.fields[field]!) &&
       new Set(values.map((v) => v.normalize('NFC').toLowerCase())).size === values.length &&
       values.every((v) => r.examples.some((e) => e.args[field] === v)) &&
-      (r.format === 'json'
+      (r.format !== 'lines'
         ? (column ?? field) !== r.idField
         : column === undefined && Object.keys(r.action.fields).length === 2) &&
       r.edit?.field !== field,

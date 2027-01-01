@@ -16,13 +16,14 @@ import {
 } from './contract.js'
 import { argumentSchema } from './recording.js'
 import { render } from './infer.js'
-import { applyRecording, prepareEdit } from './collection.js'
+import { timeOf } from './time.js'
+import { applyRecording, prepareAppend, prepareEdit } from './collection.js'
 import { existing, load, openService, save, snapshot, type Service } from './workspace.js'
 
 export function businessInput(s: Pick<Service, 'learned'>, plan: Plan) {
   const schema = inputSchema(plan)
   if (!s.learned) return schema
-  const declared = argumentSchema(s.learned.record.recipe).shape
+  const declared = argumentSchema(s.learned.record.recipe, s.learned.mapping).shape
   return z.strictObject({
     ...Object.fromEntries(
       Object.entries(plan.bindings).map(([key, alias]) => [alias, declared[key]!]),
@@ -51,7 +52,16 @@ function pending(s: Service, name: string, raw: unknown) {
   const input = businessInput(s, plan).parse(raw)
   const { requestId } = input
   const args = { ...bind(plan.bindings, input), ...plan.fixed }
-  return { pin: s.pin, tool: name, input, action: plan.action, args, requestId }
+  const range = s.learned && timeOf(s.learned.record.recipe, args, s.learned.mapping)
+  return {
+    pin: s.pin,
+    tool: name,
+    input,
+    action: plan.action,
+    args,
+    requestId,
+    ...(range && { range }),
+  }
 }
 const proposal = (root: string, request: string) =>
   join(root, 'preview-' + pinSchema.parse(request) + '.json')
@@ -74,8 +84,11 @@ export async function review(directory: string, request: string, approve: boolea
     learned && service.edit?.name === tool
       ? await prepareEdit(root, learned, current.args)
       : undefined
+  if (learned?.record.recipe.timeWindow?.rejectOverlap && !change)
+    await prepareAppend(root, learned, current.args)
   const commands = learned && {
     program: learned.record.binary,
+    ...(learned.evidence.timeWindow && { timeWindow: learned.evidence.timeWindow }),
     read: learned.record.recipe.read,
     ...(learned.evidence.scope && { scope: learned.evidence.scope }),
     ...(change
@@ -145,7 +158,15 @@ export async function execute(s: Service, name: string, raw: unknown) {
   if (!(await existing(preview))) await save(preview, current)
   check(same(current, await load(preview)), 'PREVIEW')
   if (!(await existing(approval)))
-    return { status: 'approval_required', request, tool: name, action, args, requestId }
+    return {
+      status: 'approval_required',
+      request,
+      tool: name,
+      action,
+      args,
+      requestId,
+      ...('range' in current && current.range && { range: current.range }),
+    }
   check(same({ request }, await load(approval)), 'GRANT')
   // Serialize the read / write / read sequence across clients, even for
   // different request IDs. Never steal a lock from a possibly live writer.
@@ -156,7 +177,12 @@ export async function execute(s: Service, name: string, raw: unknown) {
   })
   try {
     const change =
-      s.learned && s.edit?.name === name ? await prepareEdit(root, s.learned, args) : undefined
+      s.learned &&
+      (s.edit?.name === name
+        ? await prepareEdit(root, s.learned, args)
+        : s.learned.record.recipe.timeWindow
+          ? await prepareAppend(root, s.learned, args)
+          : undefined)
     // Keep the exclusive attempt on any uncertain outcome. Never auto-retry.
     await save(slot, { request })
     try {

@@ -1,12 +1,21 @@
 import { execFile } from 'node:child_process'
 import { realpath, lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { isDeepStrictEqual as same, promisify } from 'node:util'
 import { z } from 'zod'
 import { hash, regular } from '../live/local.js'
 import { parseJson } from '../strict-json.js'
 import { check, digest, observation } from './contract.js'
 import { readScope, verifyPartitions, type Scope } from './scope.js'
+import {
+  normalized,
+  timeOf,
+  observedTime,
+  overlaps,
+  witnesses,
+  projections,
+  encode,
+} from './time.js'
 import { render } from './infer.js'
 import { canonical, lookup, projectRecord, lookupInput } from './lookup.js'
 import {
@@ -29,16 +38,46 @@ type Item = Record<string, unknown>
 type Snapshot = Map<string, Item>
 type Args = Record<string, string>
 
-export async function executable(r: Pick<Recipe, 'executable'>): Promise<Binary> {
+export async function executable(
+  r: Pick<Recipe, 'executable'> & Partial<Pick<Recipe, 'read' | 'examples' | 'edit'>>,
+  configFile?: string,
+): Promise<Binary> {
   const path = await realpath(r.executable)
   const info = await lstat(path)
   check(info.isFile() && !!(info.mode & 0o111) && !(info.mode & 0o022), 'PROGRAM')
-  return { path, sha256: hash(await regular(path, 64 * 1024 * 1024)) }
+  const binary: Binary = { path, sha256: hash(await regular(path, 64 * 1024 * 1024)) }
+  if (configFile !== undefined) {
+    // Only the owner can opt in. A draft cannot choose an additional file to read.
+    const config = resolve(configFile)
+    check(
+      r.read?.includes(config) &&
+        r.examples?.every(({ argv }) => argv.includes(config)) &&
+        (!r.edit || r.edit.examples.every(({ argv }) => argv.includes(config))) &&
+        (await realpath(config)) === config &&
+        !((await lstat(config)).mode & 0o022),
+      'CONFIG_FILE',
+    )
+    binary.config = { path: config, sha256: hash(await regular(config, 256 * 1024)) }
+  }
+  return binary
 }
 
 function parseRows(r: Recipe, bytes: Buffer) {
-  if (r.format === 'json')
-    return z.array(z.record(z.string(), z.unknown())).max(maxRows).parse(parseJson(bytes))
+  if (r.format !== 'lines') {
+    const rows = z.array(z.record(z.string(), z.unknown())).max(maxRows)
+    if (r.format === 'json') return rows.parse(parseJson(bytes))
+    const pages = new TextDecoder('utf8', { fatal: true })
+      .decode(bytes)
+      .replace(/\r?\n$/, '')
+      .split(/\r?\n/)
+    check(pages.length === r.pages, 'PAGES')
+    const items: Item[] = []
+    for (const page of pages) {
+      items.push(...rows.parse(parseJson(Buffer.from(page))))
+      check(items.length <= maxRows, 'LIMIT')
+    }
+    return items
+  }
   if (!bytes.length) return []
   const raw = new TextDecoder('utf8', { fatal: true }).decode(bytes)
   const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/)
@@ -160,7 +199,10 @@ export function replacement(
 function commands(root: string, r: Recipe, binary: Binary) {
   const home = join(root, 'state')
   async function command(args: string[]) {
-    check((await realpath(home)) === home && same(await executable(r), binary), 'CHANGED')
+    check(
+      (await realpath(home)) === home && same(await executable(r, binary.config?.path), binary),
+      'CHANGED',
+    )
     // All literals come from the owner's reviewed invocation. There is no
     // shell, inherited account environment or model-selected program.
     const job = run(r.executable, args, {
@@ -169,7 +211,12 @@ function commands(root: string, r: Recipe, binary: Binary) {
       cwd: home,
       timeout: 15000,
       maxBuffer: 512 * 1024,
-      env: { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8' },
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: home,
+        LANG: 'C.UTF-8',
+        ...(r.timeWindow && { TZ: 'UTC' }),
+      },
     })
     job.child.stdin?.end()
     try {
@@ -242,17 +289,26 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
   for (const example of recipe.examples) {
     const before = await read()
     const previous = trials.at(-1)
+    if (!previous && recipe.timeWindow?.rejectOverlap) check(!before.size, 'TIME_BASELINE')
     check(!previous || previous.after === fingerprint(before, recipe), 'UNSTABLE')
     const { proof, id, item } = await append(before, example.argv, example.args)
     ids.push(id)
-    const values = Object.values(example.args)
+    const values = witnesses(recipe.action.fields, recipe.timeWindow, example.args)
     const added: Args = {}
     for (const [key, value] of Object.entries(item)) {
-      if (key !== idColumn(recipe) && typeof value === 'string' && values.includes(value))
+      if (key !== idColumn(recipe) && typeof value === 'string' && values.has(value))
         added[key] = value
     }
+    const observed = Object.values(added)
+    const candidates = projections(recipe.action.fields, recipe.timeWindow)
     check(
-      values.every((v) => Object.values(added).includes(v)),
+      Object.keys(example.args).every((name) =>
+        candidates.some((p) => {
+          if (p.field !== name) return false
+          const value = encode(p, example.args)
+          return value !== undefined && observed.includes(value)
+        }),
+      ),
       'READBACK',
     )
     trials.push({
@@ -308,27 +364,45 @@ export async function prepareEdit(root: string, learned: Learned, args: Args) {
     },
   }
 }
-export async function applyRecording(root: string, learned: Learned, args: Args) {
+export async function prepareAppend(root: string, learned: Learned, args: Args) {
   const {
     mapping,
     record: { recipe, binary },
   } = learned
   const { read, append } = commands(root, recipe, binary)
   const values = argumentSchema(recipe).parse(args)
+  const range = timeOf(recipe, values, mapping)
   const matches = (row: Item) =>
     Object.entries(mapping.columns).every(([key, column]) => row[column] === values[key])
   const before = await read()
   const prior: string[] = []
-  for (const [id, row] of before) {
+  let conflict = false
+  for (const [id, raw] of before) {
+    const row = normalized(mapping, raw)
     check(
       Object.values(mapping.columns).every((column) => typeof row[column] === 'string'),
       'COLUMN',
     )
     if (matches(row)) prior.push(id)
+    else if (
+      range &&
+      recipe.timeWindow?.rejectOverlap &&
+      overlaps(range, observedTime(recipe, mapping, row)!)
+    )
+      conflict = true
   }
   check(prior.length <= 1, 'AMBIGUOUS_RECORD')
-  if (prior[0]) return { status: 'already_present', id: prior[0] }
-  const { id, item } = await append(before, render(mapping, values), values)
-  check(matches(item), 'READBACK')
-  return { status: 'verified', id }
+  check(!conflict || prior.length === 1, 'TIME_CONFLICT')
+  return {
+    range,
+    async apply() {
+      if (prior[0]) return { status: 'already_present', id: prior[0] }
+      const { id, item } = await append(before, render(mapping, values), values)
+      check(matches(normalized(mapping, item)), 'READBACK')
+      return { status: 'verified', id }
+    },
+  }
+}
+export async function applyRecording(root: string, learned: Learned, args: Args) {
+  return (await prepareAppend(root, learned, args)).apply()
 }

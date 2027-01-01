@@ -2,14 +2,15 @@
 // while the developer's agent sees examples and a declarative plan over MCP.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { withMedia, withPlaylists } from './media.mjs'
 import { withLibrary } from './library.mjs'
-import { withTasks, withProjects } from './tasks.mjs'
+import { withCalendar } from './calendar.mjs'
+import { withTasks, withProjects, withDeadlines } from './tasks.mjs'
 
 const cli = async (...args) =>
   JSON.parse(
@@ -101,7 +102,9 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
       return call('a2m_draft', draft)
     })
     const command = ['record', file, '--out', root]
+    if (recipe.app === 'khal') command.push('--pin-file', recipe.read[1])
     const preview = await cli(...command)
+    if (recipe.app === 'khal') assert.equal(preview.binary.config.path, recipe.read[1])
     assert.deepEqual(preview.recipe, recipe)
     assert.equal(preview.executed, false)
     assert.equal(preview.writes, recipe.edit ? 6 : 3)
@@ -158,6 +161,21 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
     const requests = inputs
       .slice(3)
       .map((r, i) => ({ ...project(r), requestId: 'appkit-request-00' + i }))
+    // Have a valid, approved request waiting while another booking takes
+    // its slot. The server must notice this before dispatching the write.
+    const delayed = recipe.timeWindow?.rejectOverlap && {
+      ...project({ topic: 'Earlier proposal', startAt: '2030-05-21T00:20:00Z', minutes: '30' }),
+      requestId: 'pending-conflict-001',
+    }
+    if (delayed)
+      await connect(config, 'app', async (call) => {
+        const pending = await call(name, delayed)
+        assert.deepEqual(pending.range, {
+          startAt: '2030-05-21T00:20:00Z',
+          endAt: '2030-05-21T00:50:00Z',
+        })
+        await cli('review', root, pending.request, '--confirm-write')
+      })
     await connect(config, 'app', async (call, tools) => {
       assert.deepEqual(
         tools.map((t) => t.name),
@@ -172,6 +190,21 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
         assert.deepEqual(grant.read, recipe.read)
         assert.deepEqual(grant.scope, scope)
         assert.equal(grant.action, recipe.action.id)
+        if (recipe.timeWindow) {
+          assert.deepEqual(grant.timeWindow, recipe.timeWindow)
+          const sample = inputs[i + 3]
+          const start = sample.startAt ?? sample.dueAt
+          assert.equal(grant.range.startAt, start)
+          if (sample.minutes) {
+            const end =
+              new Date(Date.parse(start) + Number(sample.minutes) * 60000)
+                .toISOString()
+                .slice(0, 19) + 'Z'
+            assert.equal(grant.range.endAt, end)
+            const stamp = (s) => s.slice(0, 16).replace('T', ' ')
+            assert.deepEqual(grant.write.slice(-4), [stamp(start), stamp(end), 'UTC', sample.topic])
+          } else assert.ok(grant.write.includes('due:' + start.replace(/[-:]/g, '')))
+        }
         await cli('review', root, p.request, '--confirm-write')
         assert.equal((await call(name, request)).status, 'verified')
         expected.push(inputs[i + 3])
@@ -186,6 +219,25 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
       assert.equal((await call(name, again)).status, 'already_present')
     })
     await checkRows()
+    if (recipe.timeWindow?.rejectOverlap) {
+      await connect(config, 'app', async (call) => {
+        const place = (startAt, minutes) =>
+          call(name, {
+            ...project({ topic: 'Colliding event', startAt, minutes }),
+            requestId: 'appkit-conflict-01',
+          })
+        await assert.rejects(call(name, delayed), /APP_KIT_TIME_CONFLICT/)
+        const clash = await place('2030-05-21T00:20:00Z', '30')
+        assert.equal(clash.status, 'approval_required')
+        await assert.rejects(
+          cli('review', root, clash.request, '--confirm-write'),
+          /APP_KIT_TIME_CONFLICT/,
+        )
+        await assert.rejects(place('2030-05-31T23:59:00Z', '10'), /APP_KIT_TIME_WINDOW/)
+        await assert.rejects(place('2030-05-22T08:12:01Z', '15'), /APP_KIT_INPUT/)
+        await checkRows()
+      })
+    }
     if (locked) {
       const field = scope.field
       const scopeValue = inputs[1][field]
@@ -237,6 +289,12 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
         assert.equal(tools[0].annotations.readOnlyHint, true)
         const result = await call(recipe.lookup.name)
         assert.equal(result.total, expected.length)
+        if (recipe.timeWindow) {
+          const where = inputs[3]
+          const found = await call(recipe.lookup.name, { where })
+          assert.equal(found.total, 1)
+          assert.deepEqual(found.items[0].fields, where)
+        }
         const rows = result.items.map((r) => r.fields)
         if (recipe.format === 'lines') assert.deepEqual(rows, ordered())
         if (scope) {
@@ -258,6 +316,13 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
         await assert.rejects(call(name, requests[0]), /APP_KIT_TOOL/)
         if (recipe.edit) await assert.rejects(call(recipe.edit.name, {}), /APP_KIT_TOOL/)
       })
+    if (recipe.app === 'khal') {
+      await connect(reader, 'app', async (call) => {
+        await appendFile(recipe.read[1], '\n# change after connecting\n')
+        await assert.rejects(call(recipe.lookup.name), /APP_KIT_CHANGED/)
+      })
+      await checkRows()
+    }
     const edits = recipe.edit && (await renameBooks(config, root, recipe, records, renames))
     console.log(
       JSON.stringify({
@@ -278,22 +343,28 @@ async function exercise({ recipe, inputs, list, renames, baseline = [] }, name, 
   }
 }
 
-// Keep one isolated, seeded MPD instance available to an external client.
+// Keep one isolated, seeded application available to an external client.
 // Only the checked-in synthetic lesson runs here. Every new write still needs
 // an independent local review, including writes through the fixed tool.
 async function studio({ recipe, list, baseline }) {
+  const calendar = recipe.app === 'khal'
   const root = '/tmp/studio'
   const source = '/tmp/recipe.json'
   const { writeFile } = await import('node:fs/promises')
   await writeFile(source, JSON.stringify(recipe), { flag: 'wx', mode: 0o600 })
   const record = ['record', source, '--out', root]
+  if (calendar) record.push('--pin-file', recipe.read[1])
   const preview = await cli(...record)
   assert.equal(preview.writes, 3)
-  assert.equal(preview.recipe.executable, '/usr/bin/mpc')
-  assert.deepEqual(
-    preview.scope.reads.map((q) => q.value),
-    ['Focus', 'Liked'],
-  )
+  assert.equal(preview.recipe.executable, calendar ? '/usr/bin/khal' : '/usr/bin/mpc')
+  if (calendar) {
+    assert.equal(preview.recipe.pages, 31)
+    assert.equal(preview.recipe.timeWindow.rejectOverlap, true)
+  } else
+    assert.deepEqual(
+      preview.scope.reads.map((q) => q.value),
+      ['Focus', 'Liked'],
+    )
   const { author } = await cli(
     ...record,
     '--approve',
@@ -302,17 +373,30 @@ async function studio({ recipe, list, baseline }) {
     '--confirm-lookup',
   )
   const initial = baseline.concat(recipe.examples.map((row) => row.args))
-  assert.deepEqual(
-    await list(),
-    preview.scope.reads.flatMap(({ value }) => initial.filter((row) => row.mix === value)),
-  )
+  if (calendar)
+    assert.deepEqual(
+      (await list()).map((row) => row.fields),
+      initial,
+    )
+  else
+    assert.deepEqual(
+      await list(),
+      preview.scope.reads.flatMap(({ value }) => initial.filter((row) => row.mix === value)),
+    )
   const published = await connect(author, 'author', async (call) => {
     const { catalog, recording } = await call('a2m_catalog')
+    const publish = async (lesson) => (await call('a2m_publish', lesson)).pin
+    if (calendar) {
+      const inputs = catalog.actions[0].demos.map(({ args }) => args)
+      return {
+        calendar: await publish({ tools: [{ name: 'schedule_event', inputs }], include: 'lookup' }),
+        reader: await publish(recording.readOnlyExample),
+      }
+    }
     const inputs = catalog.actions[0].demos.map(({ args }) => ({
       playlist: args.mix,
       track: args.song,
     }))
-    const publish = async (lesson) => (await call('a2m_publish', lesson)).pin
     return {
       playlist: await publish({ tools: [{ name: 'add_to_playlist', inputs }], include: 'lookup' }),
       liked: await publish({ tools: [{ name: 'save_to_liked', inputs, scopeValue: 'Liked' }] }),
@@ -323,7 +407,15 @@ async function studio({ recipe, list, baseline }) {
   await new Promise((resolve) => setTimeout(resolve, 60 * 60 * 1000))
 }
 
-if (process.argv[2] === 'studio') {
+if (process.argv[2] === 'calendar-studio') {
+  await withCalendar(studio)
+} else if (process.argv[2] === 'calendar') {
+  await withCalendar((opts) =>
+    exercise(opts, 'schedule_event', { topic: 'title', startAt: 'start', minutes: 'length' }),
+  )
+} else if (process.argv[2] === 'deadlines') {
+  await withDeadlines((opts) => exercise(opts, 'add_deadline', { title: 'task', dueAt: 'due' }))
+} else if (process.argv[2] === 'studio') {
   await withPlaylists(studio)
 } else if (process.argv[2] === 'playlists') {
   await withPlaylists((opts) =>

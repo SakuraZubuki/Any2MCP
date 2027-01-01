@@ -99,7 +99,7 @@ export async function draft(directory: string, pin: string, raw: unknown) {
   return {
     file,
     executed: false,
-    argv: inferArguments(recipe.action.fields, recipe.examples),
+    argv: inferArguments(recipe.action.fields, recipe.examples, recipe.timeWindow),
     ...(scope && { scope }),
     writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
   }
@@ -109,12 +109,21 @@ export async function draft(directory: string, pin: string, raw: unknown) {
 export async function record(
   source: string,
   out: string,
-  options: { approve?: string; confirmTrials?: boolean; confirmLookup?: boolean },
+  options: { approve?: string; confirmTrials?: boolean; confirmLookup?: boolean; pinFile?: string },
 ) {
   const recipe = validateRecipe(await load(source))
-  const binary = await executable(recipe)
+  const binary = await executable(recipe, options.pinFile)
   const scope = readScope(recipe)
-  const review = { engine: VERSION, out: resolve(out), binary, recipe, ...(scope && { scope }) }
+  const review = {
+    engine: VERSION,
+    out: resolve(out),
+    binary,
+    recipe,
+    ...(scope && { scope }),
+    ...(recipe.timeWindow && {
+      argv: inferArguments(recipe.action.fields, recipe.examples, recipe.timeWindow),
+    }),
+  }
   const approval = digest(review)
   if (options.approve === undefined && !options.confirmTrials && !options.confirmLookup)
     return {
@@ -167,7 +176,10 @@ export async function snapshot(directory: string) {
     check(
       target === null &&
         same(catalog, learned.catalog) &&
-        same(await executable(learned.record.recipe), learned.record.binary),
+        same(
+          await executable(learned.record.recipe, learned.record.binary.config?.path),
+          learned.record.binary,
+        ),
       'CHANGED',
     )
   const adapter = hash(module)

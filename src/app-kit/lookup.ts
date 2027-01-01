@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { check, digest, observation } from './contract.js'
+import { normalized, inWindow } from './time.js'
 import { argumentSchema, maxRows, type Learned, type Recipe } from './recording.js'
 
 const pageSize = 50
@@ -22,7 +23,10 @@ function policy(r: Recipe) {
 
   // A restriction on a hidden field still limits which records may be read.
   const required = new Set([...visible, ...Object.keys(r.action.allowed ?? {})])
-  function project(columns: Fields, id: string, row: Row) {
+  function project(mapping: Learned['mapping'], id: string, raw: Row) {
+    const { columns } = mapping
+    const row = normalized(mapping, raw)
+    if (!inWindow(r, mapping, row)) return
     check(observation.shape.id.safeParse(id).success, 'IDENTITY')
     const fields: Fields = {}
     let valid = true
@@ -64,7 +68,7 @@ export function revision(learned: Learned, id: string, item: Row): string {
 
 export function projectRecord(learned: Learned, id: string, item: Row): Result | undefined {
   const { project } = policy(learned.record.recipe)
-  const fields = project(learned.mapping.columns, id, item)
+  const fields = project(learned.mapping, id, item)
   if (fields) return { recordId: id, fields, revision: revision(learned, id, item) }
 }
 
@@ -76,12 +80,12 @@ export function lookup(learned: Learned, rows: Map<string, Row>, raw: unknown) {
   check(rows.size <= maxRows, 'LIMIT')
   // JSON collections are unordered. Lines retain their application order.
   const ids = [...rows.keys()]
-  if (recipe.format === 'json') ids.sort()
+  if (recipe.format !== 'lines') ids.sort()
   const items: Result[] = []
   let total = 0
   for (const recordId of ids) {
     const row = rows.get(recordId)!
-    const fields = project(learned.mapping.columns, recordId, row)
+    const fields = project(learned.mapping, recordId, row)
     if (!fields || !filters.every(([name, v]) => fields[name] === v)) continue
     total++
     if (total <= offset || items.length === limit) continue
