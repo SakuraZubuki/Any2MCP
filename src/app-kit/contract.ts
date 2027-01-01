@@ -37,13 +37,23 @@ export const catalogSchema = z
     actions: z.array(actionSchema).max(32),
   })
   .refine((c) => new Set(c.actions.map((a) => a.id)).size === c.actions.length)
+export const toolName = identifier.refine((n) => !/^(?:a2m_|mcp_)/i.test(n))
 const toolLesson = z.strictObject({
-  name: identifier.refine((n) => !/^(?:a2m_|mcp_)/i.test(n)),
+  name: toolName,
   action: identifier.optional(),
   inputs: z.array(row).min(3).max(12),
 })
 export const lessonSchema = z
-  .strictObject({ tools: z.array(toolLesson).min(1).max(16) })
+  .strictObject({
+    tools: z.array(toolLesson).max(16),
+    include: z
+      .enum(['lookup', 'lookup_and_edit'])
+      .describe(
+        'Select optional recorded capabilities. For a read-only server use tools: [] and include: "lookup".',
+      )
+      .optional(),
+  })
+  .refine((l) => l.tools.length > 0 || !!l.include)
   .refine((l) => new Set(l.tools.map((t) => t.name.toLowerCase())).size === l.tools.length)
 export type Catalog = z.infer<typeof catalogSchema>
 type Row = Record<string, string>
@@ -125,9 +135,10 @@ export function learn(catalog: Catalog, lesson: unknown) {
   })
 }
 export type Plan = ReturnType<typeof learn>[number]
+export const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,96}$/)
 export function inputSchema(plan: Plan) {
   return z.strictObject({
     ...shape(plan.params),
-    requestId: z.string().regex(/^[A-Za-z0-9_-]{16,96}$/),
+    requestId: requestIdSchema,
   })
 }

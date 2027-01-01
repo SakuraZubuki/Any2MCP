@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { join } from 'node:path'
+import { mkdir, rmdir } from 'node:fs/promises'
 import { z } from 'zod'
 import {
   bind,
@@ -8,13 +9,14 @@ import {
   inputSchema,
   observation,
   pinSchema,
+  requestIdSchema,
   type Adapter,
   type Plan,
   type Call,
 } from './contract.js'
 import { argumentSchema } from './recording.js'
 import { render } from './infer.js'
-import { applyRecording } from './collection.js'
+import { applyRecording, prepareEdit } from './collection.js'
 import { existing, load, openService, save, snapshot, type Service } from './workspace.js'
 
 export function businessInput(s: Service, plan: Plan) {
@@ -28,7 +30,22 @@ export function businessInput(s: Service, plan: Plan) {
     requestId: schema.shape.requestId,
   })
 }
+export function editInput(s: Service) {
+  const r = s.learned?.record.recipe
+  check(r?.edit, 'EDIT')
+  return z.strictObject({
+    recordId: observation.shape.id,
+    revision: pinSchema.describe('Use the revision returned by the latest lookup of this record.'),
+    value: argumentSchema(r).shape[r.edit.field]!,
+    requestId: requestIdSchema,
+  })
+}
 function pending(s: Service, name: string, raw: unknown) {
+  if (s.edit?.name === name) {
+    const input = editInput(s).parse(raw)
+    const { requestId, ...args } = input
+    return { pin: s.pin, tool: name, input, action: name, args, requestId }
+  }
   const plan = s.plans.find((t) => t.name === name)
   check(plan, 'TOOL')
   const input = businessInput(s, plan).parse(raw)
@@ -52,6 +69,24 @@ export async function review(directory: string, request: string, approve: boolea
   const service = await openService(root, pin)
   const current = pending(service, tool, input)
   check(digest(current) === request && same(current, data), 'PREVIEW')
+  const learned = service.learned
+  const change =
+    learned && service.edit?.name === tool
+      ? await prepareEdit(root, learned, current.args)
+      : undefined
+  const commands = learned && {
+    program: learned.record.binary,
+    read: learned.record.recipe.read,
+    ...(change
+      ? {
+          current: change.current,
+          write: render(learned.edit!, {
+            recordId: current.args.recordId!,
+            value: current.args.value!,
+          }),
+        }
+      : { write: render(learned.mapping, current.args) }),
+  }
   if (approve) await save(grant(root, request), { request })
   return {
     approved: approve,
@@ -59,11 +94,7 @@ export async function review(directory: string, request: string, approve: boolea
     root,
     adapter: service.adapter,
     app: service.catalog.app,
-    ...(service.learned && {
-      program: service.learned.record.binary,
-      read: service.learned.record.recipe.read,
-      write: render(service.learned.mapping, current.args),
-    }),
+    ...commands,
     ...current,
   }
 }
@@ -115,14 +146,28 @@ export async function execute(s: Service, name: string, raw: unknown) {
   if (!(await existing(approval)))
     return { status: 'approval_required', request, tool: name, action, args, requestId }
   check(same({ request }, await load(approval)), 'GRANT')
-  // Exclusive and persistent across server processes. If the write or its
-  // independent read fails, leave an unresolved attempt and never auto-retry.
-  await save(slot, { request })
+  // Serialize the read / write / read sequence across clients, even for
+  // different request IDs. Never steal a lock from a possibly live writer.
+  const lock = join(root, '.writer')
+  await mkdir(lock, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'EEXIST') throw Error('APP_KIT_BUSY')
+    throw e
+  })
   try {
-    const result = await invoke(s, { root, action, args, requestId })
-    await save(receipt, { request, id: result.id })
-    return { ...result, request }
-  } catch {
-    throw Error('APP_KIT_OUTCOME_UNKNOWN')
+    const change =
+      s.learned && s.edit?.name === name ? await prepareEdit(root, s.learned, args) : undefined
+    // Keep the exclusive attempt on any uncertain outcome. Never auto-retry.
+    await save(slot, { request })
+    try {
+      const result = change
+        ? await change.apply()
+        : await invoke(s, { root, action, args, requestId })
+      await save(receipt, { request, id: result.id })
+      return { ...result, request }
+    } catch {
+      throw Error('APP_KIT_OUTCOME_UNKNOWN')
+    }
+  } finally {
+    await rmdir(lock)
   }
 }

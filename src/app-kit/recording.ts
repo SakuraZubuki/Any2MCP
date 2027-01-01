@@ -10,6 +10,7 @@ import {
   pinSchema,
   row,
   shape,
+  toolName,
   type Catalog,
 } from './contract.js'
 import { infer, inferArguments } from './infer.js'
@@ -32,7 +33,20 @@ const word = z
   .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u)
 const file = word.refine((s) => isAbsolute(s) && resolve(s) === s)
 const argv = z.array(word).min(1).max(32)
-const example = z.strictObject({ args: row, argv })
+const example = z.strictObject({
+  args: row,
+  argv: argv.describe(
+    'Arguments only. Each variable occupies one token, optionally after a fixed prefix such as --title= or project:. Vary every field in the first two examples.',
+  ),
+})
+const named = { name: toolName, description: actionSchema.shape.description }
+const editExample = z.strictObject({
+  value: word,
+  argv: z
+    .array(z.union([word, z.strictObject({ recordId: z.literal(true) })]))
+    .min(3)
+    .max(32),
+})
 export const recipeSchema = z.strictObject({
   app: catalogSchema.shape.app,
   revision: catalogSchema.shape.revision,
@@ -43,9 +57,22 @@ export const recipeSchema = z.strictObject({
   format: z.enum(['lines', 'json']),
   idField: identifier.optional(),
   action: actionSchema.omit({ demos: true }).extend({
+    id: toolName,
     allowed: z.record(identifier, z.array(word).min(1).max(64)).optional(),
   }),
   examples: z.array(example).min(3).max(12),
+  lookup: z
+    .strictObject({ ...named, fields: z.array(identifier).min(1).max(12) })
+    .describe(
+      'Optional exact search. List the logical fields that the owner consents to disclose from existing records.',
+    )
+    .optional(),
+  edit: z
+    .strictObject({ ...named, field: identifier, examples: z.array(editExample).min(3).max(12) })
+    .describe(
+      'Optional single-field update on a JSON collection. Provide one change per added example in order, with one {recordId:true} token for the actual new ID. Requires lookup of that field.',
+    )
+    .optional(),
 })
 export const draftSchema = recipeSchema.omit({ executable: true })
 export type Recipe = z.infer<typeof recipeSchema>
@@ -71,6 +98,35 @@ export function argumentSchema(r: Recipe) {
     ),
   )
 }
+// The unrepresentable marker lets us fit the command before running any trials.
+// At execution it is replaced only by the independently observed record ID.
+export function editArguments(r: Recipe) {
+  const { edit } = r
+  check(
+    edit &&
+      r.format === 'json' &&
+      r.lookup?.fields.includes(edit.field) &&
+      edit.examples.length === r.examples.length,
+    'EDIT',
+  )
+  const field = argumentSchema(r).shape[edit.field]
+  const samples = edit.examples.map(({ value, argv }, i) => {
+    check(
+      field?.safeParse(value).success &&
+        value !== r.examples[i]!.args[edit.field] &&
+        argv.filter((t) => typeof t !== 'string').length === 1,
+      'EDIT',
+    )
+    const recordId = '\u0000' + i
+    return {
+      args: { recordId, value },
+      argv: argv.map((t) => (typeof t === 'string' ? t : recordId)),
+    }
+  })
+  const tokens = inferArguments({ recordId: 'id', value: 'text' }, samples)
+  check(typeof tokens[0] === 'string', 'COMMAND')
+  return tokens
+}
 export function validateRecipe(raw: unknown) {
   const r = recipeSchema.parse(raw)
   check((r.format === 'json') === (r.idField !== undefined), 'FORMAT')
@@ -88,6 +144,18 @@ export function validateRecipe(raw: unknown) {
   }
   for (const e of r.examples)
     check(schema.safeParse(e.args).success && !same(e.argv, r.read), 'INPUT')
+  if (r.lookup) {
+    const keys = r.lookup.fields
+    check(
+      new Set(keys).size === keys.length && keys.every((k) => Object.hasOwn(r.action.fields, k)),
+      'PROJECTION',
+    )
+    const names = [r.action.id, r.lookup.name, ...(r.edit ? [r.edit.name] : [])].map((n) =>
+      n.toLowerCase(),
+    )
+    check(new Set(names).size === names.length, 'TOOL')
+  }
+  if (r.edit) editArguments(r)
   // Detect a common draft error before trial runs: a sample column copied as the query.
   for (const key of Object.keys(r.action.fields))
     check(
@@ -113,18 +181,25 @@ export const witnessSchema = z.strictObject({
   added: z.record(word, word),
 })
 export type Witness = z.infer<typeof witnessSchema>
+const changeSchema = z.strictObject({
+  before: pinSchema,
+  after: pinSchema,
+  id: pinSchema,
+  column: identifier,
+  from: word,
+  to: word,
+})
+export type Change = z.infer<typeof changeSchema>
 export const recordingSchema = z.strictObject({
   version: z.literal(1),
   recipe: recipeSchema,
   binary: binarySchema,
   trials: z.array(witnessSchema).min(3).max(12),
+  changes: z.array(changeSchema).min(3).max(12).optional(),
 })
 export type Recording = z.infer<typeof recordingSchema>
 
-export function derive(raw: unknown) {
-  const record = recordingSchema.parse(raw)
-  const r = validateRecipe(record.recipe)
-  const { trials } = record
+export function additions(r: Recipe, trials: Witness[]) {
   check(
     trials.length === r.examples.length && new Set(trials.map((w) => w.id)).size === trials.length,
     'EVIDENCE',
@@ -153,7 +228,34 @@ export function derive(raw: unknown) {
     revision: r.revision,
     actions: [{ id, description, fields, demos }],
   })
-  const lesson = { tools: [{ name: id, action: id, inputs: demos.map((d) => d.args) }] }
+  const lesson = {
+    tools: [{ name: id, action: id, inputs: demos.map((d) => d.args) }],
+    ...(r.lookup && { include: r.edit ? 'lookup_and_edit' : 'lookup' }),
+  }
+  return { mapping, catalog, lesson }
+}
+export function derive(raw: unknown) {
+  const record = recordingSchema.parse(raw)
+  const r = validateRecipe(record.recipe)
+  const { trials, changes } = record
+  const { mapping, catalog, lesson } = additions(r, trials)
+  let edit: Mapping | undefined
+  if (r.edit) {
+    const column = mapping.columns[r.edit.field]!
+    check(changes?.length === trials.length, 'EVIDENCE')
+    for (const [i, change] of changes.entries()) {
+      check(
+        change.before === (i ? changes[i - 1] : trials.at(-1))!.after &&
+          change.before !== change.after &&
+          change.id === trials[i]!.id &&
+          change.column === column &&
+          change.from === trials[i]!.added[column] &&
+          change.to === r.edit.examples[i]!.value,
+        'EVIDENCE',
+      )
+    }
+    edit = { argv: editArguments(r), columns: { recordId: idColumn(r), value: column } }
+  } else check(!changes, 'EVIDENCE')
   const evidence = {
     type: 'collection' as const,
     format: r.format,
@@ -165,8 +267,10 @@ export function derive(raw: unknown) {
     ...(r.action.allowed && { allowed: r.action.allowed }),
     training: trials.length - 1,
     holdout: 1,
-    trace: digest(trials),
+    ...(r.lookup && { lookup: r.lookup }),
+    ...(r.edit && { edit: { name: r.edit.name, field: r.edit.field, mapping: edit } }),
+    trace: digest(changes ? [trials, changes] : trials),
   }
-  return { record, mapping, catalog, lesson, evidence }
+  return { record, mapping, catalog, lesson, evidence, edit }
 }
 export type Learned = ReturnType<typeof derive>

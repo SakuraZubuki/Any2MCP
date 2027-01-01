@@ -11,14 +11,16 @@ npm run verify
 
 ## 从命令行示范学习业务操作
 
-构建项目后，可运行[两项真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
+构建项目后，可运行[三项真实程序测试](../examples/app-kit/demo.mjs)。构建镜像需要网络，测试容器断网，不挂载本机目录。
 
 ```sh
-docker build -t any2mcp-collection:0.67 - < examples/app-kit/Dockerfile
-ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.67) node --test test/app-kit*.test.mjs
+docker build -t any2mcp-collection:0.68 - < examples/app-kit/Dockerfile
+ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-collection:0.68) node --test test/app-kit*.test.mjs
 ```
 
-测试客户端向开发用 MCP 提交预先编写的[Calibre 书目](../examples/app-kit/library.mjs)与 [MPD 队列](../examples/app-kit/media.mjs)示范。每个应用用两组学习、一组验证，再经业务 MCP 写入两组新值。客户端独立查库或读取队列，重连后重复请求，最终各有五条。只用合成书目和静音样本。此测试不评估模型独立编写示范的成功率。
+测试客户端向开发用 MCP 提交[Calibre 书目](../examples/app-kit/library.mjs)、[MPD 队列](../examples/app-kit/media.mjs)和 [Taskwarrior 项目任务](../examples/app-kit/tasks.mjs)的示范。每项用两组学习、一组验证，再经业务 MCP 写入两组新值。独立读取应用数据，重连后重复请求，最终各有五条。MPD 和 Calibre 各生成一个独立的只读服务，验证查询成功且不能写入。Calibre 另做三次示范改名和两次新书改名，每次比较全库的 ID、书名和作者。只用合成数据和静音样本。
+
+Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说明、MCP 工具定义与程序帮助，用首份草案实现了项目和任务名映射。临时目录禁止直接执行安装入口，改由 Node 启动后通过。现在的自动化测试会重放该草案，不能据此估计新应用的接入成功率。
 
 ## 桌面软件
 

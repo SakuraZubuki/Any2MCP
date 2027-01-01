@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { documentProof, isDraft } from './desktop-document.js'
 import { identifier } from '../primitives.js'
 import { ensureDesktop as check } from './desktop-host.js'
-import { hash, priorGuardedEngines, priorStateEngines } from './local.js'
+import { hash, priorDraftEngines, priorGuardedEngines, priorStateEngines } from './local.js'
 import type { Manifest } from './manifest.js'
 import { choiceApproval, type ChoiceProposal } from './desktop-choice.js'
 import { stepperApproval, type StepperProposal } from './desktop-stepper.js'
@@ -232,7 +232,8 @@ export function verifyStateSources(
   if (state.prior) {
     if (guard?.header)
       check(
-        state.prior.engine === '0.66.0' || (state.prior.engine === '0.65.0' && !isDraft(guard)),
+        priorDraftEngines.some((v) => v === state.prior?.engine) ||
+          (state.prior.engine === '0.65.0' && !isDraft(guard)),
         'COMPOSE_SOURCE',
       )
     const { engine, pin, withPin } = state.prior

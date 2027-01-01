@@ -119,6 +119,11 @@ audio_output {
         fields: { song: 'text' },
         allowed: { song: [...songs] },
       },
+      lookup: {
+        name: 'find_queued_track',
+        description: '查找临时队列里获准查看的静音样本。',
+        fields: ['song'],
+      },
       examples: songs.slice(0, 3).map((song) => ({ args: { song }, argv: [...host, 'add', song] })),
     }
     return await action({ recipe, songs: [...songs], list })

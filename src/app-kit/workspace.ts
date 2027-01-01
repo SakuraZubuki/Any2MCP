@@ -98,7 +98,7 @@ export async function draft(directory: string, pin: string, raw: unknown) {
     file,
     executed: false,
     argv: inferArguments(recipe.action.fields, recipe.examples),
-    writes: recipe.examples.length,
+    writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
   }
 }
 
@@ -106,15 +106,21 @@ export async function draft(directory: string, pin: string, raw: unknown) {
 export async function record(
   source: string,
   out: string,
-  options: { approve?: string; confirmTrials?: boolean },
+  options: { approve?: string; confirmTrials?: boolean; confirmLookup?: boolean },
 ) {
   const recipe = validateRecipe(await load(source))
   const binary = await executable(recipe)
   const review = { engine: VERSION, out: resolve(out), binary, recipe }
   const approval = digest(review)
-  if (options.approve === undefined && !options.confirmTrials)
-    return { approval, ...review, writes: recipe.examples.length, executed: false }
+  if (options.approve === undefined && !options.confirmTrials && !options.confirmLookup)
+    return {
+      approval,
+      ...review,
+      writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),
+      executed: false,
+    }
   check(options.approve === approval && options.confirmTrials, 'APPROVAL')
+  check(Boolean(recipe.lookup) === Boolean(options.confirmLookup), 'LOOKUP_APPROVAL')
   const root = await createRoot(out)
   await mkdir(join(root, 'state'), { mode: 0o700 })
   const learned = await capture(root, recipe, binary)
@@ -184,13 +190,30 @@ export function plan(s: Snapshot, raw: unknown) {
     )
   const plans = learn(s.catalog, lesson)
   const pin = digest([s.source, lesson, plans])
-  return { lesson, plans, pin }
+  const r = s.learned?.record.recipe
+  check(!lesson.include || r?.lookup, 'LOOKUP')
+  check(lesson.include !== 'lookup_and_edit' || r?.edit, 'EDIT')
+  const lookup = lesson.include ? r?.lookup : undefined
+  const edit = lesson.include === 'lookup_and_edit' ? r?.edit : undefined
+  const names = [
+    ...plans.map((p) => p.name),
+    ...(r?.lookup ? [r.lookup.name] : []),
+    ...(r?.edit ? [r.edit.name] : []),
+  ].map((n) => n.toLowerCase())
+  check(new Set(names).size === names.length, 'TOOL')
+  return {
+    lesson,
+    plans,
+    pin,
+    ...(lookup && { lookup }),
+    ...(edit && { edit: { name: edit.name, description: edit.description, field: edit.field } }),
+  }
 }
 function service(root: string, pin: string) {
   return join(root, 'service-' + pinSchema.parse(pin))
 }
 export async function publish(s: Snapshot, raw: unknown) {
-  const { lesson, plans, pin } = plan(s, raw)
+  const { lesson, plans, pin, ...extra } = plan(s, raw)
   check((await snapshot(s.root)).source === s.source, 'CHANGED')
   const dir = service(s.root, pin)
   const path = join(dir, 'mcp.json')
@@ -203,6 +226,7 @@ export async function publish(s: Snapshot, raw: unknown) {
     adapter: s.adapter,
     pin,
     plans,
+    ...extra,
     ...(s.learned && { recording: s.learned.evidence }),
     verified: [],
   }
@@ -222,7 +246,7 @@ export async function publish(s: Snapshot, raw: unknown) {
     await openService(s.root, pin)
     check(same(await load(path), expected) && same(await load(report), evidence), 'CONFIG_CHANGED')
   }
-  return { pin, config: path, plans }
+  return { pin, config: path, plans, ...extra }
 }
 export async function openService(directory: string, pin: string) {
   const s = await snapshot(directory)
@@ -230,6 +254,6 @@ export async function openService(directory: string, pin: string) {
   check((await realpath(dir)) === dir, 'PATH')
   const result = plan(s, await load(join(dir, 'lesson.json')))
   check(result.pin === pin, 'CHANGED')
-  return { ...s, pin, plans: result.plans }
+  return { ...s, pin, plans: result.plans, lookup: result.lookup, edit: result.edit }
 }
 export type Service = Awaited<ReturnType<typeof openService>>

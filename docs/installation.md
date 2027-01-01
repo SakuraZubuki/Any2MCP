@@ -25,7 +25,9 @@ CLI=./node_modules/.bin/any2mcp
 "$CLI" app-kit inspect /usr/bin/calibredb --out .any2mcp/program
 ```
 
-把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含固定的列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。列表可以是有唯一 `idField` 的 JSON 数组，或每行一项、没有重复的文本。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
+把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含固定的列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。`format` 为 `json` 时列表须为 JSON 数组，并指定唯一稳定的 `idField`。为 `lines` 时省略 `idField`，每行一项且不重复。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
+
+每个变量占一个完整参数，允许 `project:` 或 `--title=` 一类固定前缀。`text` 最多 160 个字符，以字母或数字开头，后面可有中文、字母、数字、组合标记、空格和 `._()-`，不允许尾随空格。`id` 最多 96 个 ASCII 字符，以字母或数字开头，后面可有字母、数字和 `_.-`。
 
 ```sh
 "$CLI" app-kit record "$RECIPE" --out .any2mcp/learned-app
@@ -38,7 +40,11 @@ CLI=./node_modules/.bin/any2mcp
 "$CLI" app-kit build .any2mcp/learned-app
 ```
 
-每次示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
+新增示范前后各读两次，要求只增加一条可核对的记录。最后一组仅验证映射。列表上限为 2048 条和 512 KiB。可用最后一条命令直接生成业务服务，或将录制后的 `author.json` 交给 Agent 自定义工具名和参数名。写入审批见下文，目录换成 `.any2mcp/learned-app`。
+
+**可选的查询与修改**　让 Agent 在草案中给出 `lookup` 的名称、描述和允许查看的逻辑字段 `fields`。确认录制时须另加 `--confirm-lookup`。直接构建会发布全部已录制能力。要给另一个 Agent 单独生成只读服务，让开发端用 `{"tools":[],"include":"lookup"}` 调用 `a2m_plan` 和 `a2m_publish`。省略 `include` 只发布 `tools` 指定的新增操作，`lookup_and_edit` 同时启用查询与修改。持有查询服务配置的客户端都能看到符合条件的记录 ID、所选字段和版本。`where` 按字段精确匹配，`offset` 从零开始，`limit` 最大 50。单次查询不另行审批。
+
+对 JSON 列表可再声明 `edit`，指定一个可见字段 `field`，按新增顺序逐项提供新值 `value` 和命令参数 `argv`。每个命令用一个 `{"recordId":true}` 标出实际 ID 位置。录制先新增再修改这些样本。运行时把查询返回的 `recordId` 和 `revision` 连同 `value`、`requestId` 交给修改工具。审批会列出当前记录和命令。版本过期时报 `APP_KIT_STALE_RECORD`，请重新查询并审阅。改后核对列表中只有目标字段变化，无法核验查询没有返回的字段。同一工作区一次只允许一个客户端写入，遇到 `APP_KIT_BUSY` 先检查其他客户端。其他程序仍可能同时修改数据。
 
 **先用模拟应用练习**
 

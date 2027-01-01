@@ -30,7 +30,9 @@ async function list(state) {
     ids.add(book.id)
     assert.ok(typeof book.title === 'string' && typeof book.authors === 'string')
   }
-  return books.sort((a, b) => a.id - b.id).map(({ title, authors }) => ({ title, author: authors }))
+  return books
+    .sort((a, b) => a.id - b.id)
+    .map(({ id, title, authors }) => ({ recordId: String(id), fields: { title, author: authors } }))
 }
 
 export async function withLibrary(action) {
@@ -68,6 +70,20 @@ export async function withLibrary(action) {
       args,
       argv: ['add', '--empty', ...library, '--title', args.title, '--authors', args.author],
     })),
+    lookup: {
+      name: 'find_books',
+      description: '按书名或作者精确查询临时书库中的书目。',
+      fields: ['title', 'author'],
+    },
+    edit: {
+      name: 'rename_book',
+      description: '根据查询返回的书目编号和版本修改书名。',
+      field: 'title',
+      examples: ['Blue Ridge', '山谷晚霞', 'Crystal Meridian'].map((value) => ({
+        value,
+        argv: ['set_metadata', ...library, { recordId: true }, '--field', 'title:' + value],
+      })),
+    },
   }
-  return action({ recipe, inputs, list })
+  return action({ recipe, inputs, list, renames: ['白鹭归航', 'Harbour Map 6'] })
 }

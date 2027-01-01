@@ -9,7 +9,7 @@ import { once } from 'node:events'
 
 const image = process.env.ANY2MCP_COLLECTION_IMAGE
 test(
-  'record public MPD and Calibre commands and run newly named MCP tools on unseen inputs',
+  'verify generated tools against real MPD, Taskwarrior and Calibre collections',
   { skip: !image, timeout: 180000 },
   async () => {
     assert.match(image, /^sha256:[a-f0-9]{64}$/)
@@ -32,6 +32,7 @@ test(
         'examples/app-kit/demo.mjs',
         'examples/app-kit/media.mjs',
         'examples/app-kit/library.mjs',
+        'examples/app-kit/tasks.mjs',
         ...production,
       ],
       {

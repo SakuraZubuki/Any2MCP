@@ -7,12 +7,17 @@ import { hash, regular } from '../live/local.js'
 import { parseJson } from '../strict-json.js'
 import { check, digest, observation } from './contract.js'
 import { render } from './infer.js'
+import { lookup, projectRecord, lookupInput } from './lookup.js'
 import {
+  additions,
+  editArguments,
+  type Change,
   argumentSchema,
   derive,
   idColumn,
   maxRows,
   type Binary,
+  type Mapping,
   type Learned,
   type Recipe,
   type Witness,
@@ -82,6 +87,25 @@ export function addition(before: Snapshot, after: Snapshot, ordered = false) {
   return { id, item }
 }
 
+// Only the designated column of the designated existing record may change.
+export function replacement(
+  before: Snapshot,
+  after: Snapshot,
+  id: string,
+  column: string,
+  value: string,
+) {
+  const target = before.get(id)
+  check(
+    target &&
+      typeof target[column] === 'string' &&
+      target[column] !== value &&
+      before.size === after.size,
+    'DELTA',
+  )
+  for (const [key, item] of before)
+    check(same(after.get(key), key === id ? { ...item, [column]: value } : item), 'DELTA')
+}
 function commands(root: string, r: Recipe, binary: Binary) {
   const home = join(root, 'state')
   async function command(args: string[]) {
@@ -118,19 +142,39 @@ function commands(root: string, r: Recipe, binary: Binary) {
     const after = await read()
     return { ...addition(before, after, r.format === 'lines'), after }
   }
-  return { read, append }
+  async function change(before: Snapshot, id: string, value: string, layout: Mapping) {
+    const column = layout.columns.value!
+    const prior = before.get(id)
+    check(prior && typeof prior[column] === 'string' && prior[column] !== value, 'EDIT')
+    const args = render(layout, { recordId: id, value })
+    check(!same(args, r.read), 'COMMAND')
+    await command(args)
+    const after = await read()
+    replacement(before, after, id, column, value)
+    return {
+      before: fingerprint(before, r),
+      after: fingerprint(after, r),
+      id: digest(id),
+      column,
+      from: prior[column],
+      to: value,
+    }
+  }
+  return { read, append, change }
 }
 
 // A write acknowledgement alone is never evidence. Re-read the collection
 // with the fixed query, before and after every demonstration.
 export async function capture(root: string, recipe: Recipe, binary: Binary) {
-  const { read, append } = commands(root, recipe, binary)
+  const { read, append, change } = commands(root, recipe, binary)
+  const ids: string[] = []
   const trials: Witness[] = []
   for (const example of recipe.examples) {
     const before = await read()
     const previous = trials.at(-1)
     check(!previous || previous.after === fingerprint(before, recipe), 'UNSTABLE')
     const { after, id, item } = await append(before, example.argv)
+    ids.push(id)
     const values = Object.values(example.args)
     const added: Args = {}
     for (const [key, value] of Object.entries(item)) {
@@ -149,9 +193,52 @@ export async function capture(root: string, recipe: Recipe, binary: Binary) {
       added,
     })
   }
-  return derive({ version: 1, recipe, binary, trials })
+  const changes: Change[] = []
+  if (recipe.edit) {
+    // Use only IDs of the new demonstration rows. The draft never supplies a target.
+    const { mapping } = additions(recipe, trials)
+    const layout = {
+      argv: editArguments(recipe),
+      columns: { recordId: idColumn(recipe), value: mapping.columns[recipe.edit.field]! },
+    }
+    for (const [i, { value }] of recipe.edit.examples.entries()) {
+      const before = await read()
+      check(fingerprint(before, recipe) === (changes.at(-1) ?? trials.at(-1))!.after, 'UNSTABLE')
+      changes.push(await change(before, ids[i]!, value, layout))
+    }
+  }
+  return derive({ version: 1, recipe, binary, trials, ...(changes.length && { changes }) })
 }
 
+export async function searchRecording(root: string, learned: Learned, raw: unknown) {
+  const { recipe, binary } = learned.record
+  const input = lookupInput(recipe).parse(raw)
+  return lookup(learned, await commands(root, recipe, binary).read(), input)
+}
+
+// Re-read on approval and again on execution. A stale revision must fail before
+// opening a write attempt, even when only hidden metadata has changed.
+export async function prepareEdit(root: string, learned: Learned, args: Args) {
+  const { recipe, binary } = learned.record
+  const layout = learned.edit
+  check(layout && recipe.edit, 'EDIT')
+  const id = args.recordId!,
+    value = args.value!
+  const { read, change } = commands(root, recipe, binary)
+  const before = await read()
+  const item = before.get(id)
+  const current = item && projectRecord(learned, id, item)
+  check(current && current.revision === args.revision, 'STALE_RECORD')
+  const field = recipe.edit.field
+  return {
+    current,
+    async apply() {
+      if (current.fields[field] === value) return { status: 'already_present', id }
+      await change(before, id, value, layout)
+      return { status: 'verified', id }
+    },
+  }
+}
 export async function applyRecording(root: string, learned: Learned, args: Args) {
   const {
     mapping,

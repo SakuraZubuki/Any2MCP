@@ -4,7 +4,9 @@
 
 ## 用自己的 Agent 开发业务工具
 
-[App Kit](docs/installation.md#用自己的-agent-开发业务工具) 提供开发用 MCP 和独立的业务服务。先按下方步骤构建，再运行 `node dist/cli.js app-kit init --demo --out .any2mcp/first-app`，将生成的 `author.json` 接入 Agent。可以让它“只生成一个把歌曲加入指定歌单的工具，用 song 和 mix 作参数，先给我看绑定关系”。四个示例都使用本地合成数据。如果软件有列出记录和新增单条记录的命令，Agent 可以从三次示范学习参数与回读字段，无需手写适配器。可在 Docker 中[复现 Calibre 新增书目和 MPD 加入播放队列](docs/validation.md#从命令行示范学习业务操作)。
+[App Kit](docs/installation.md#用自己的-agent-开发业务工具) 提供开发用 MCP 和独立的业务服务。先按下方步骤构建，再运行 `node dist/cli.js app-kit init --demo --out .any2mcp/first-app`，将生成的 `author.json` 接入 Agent。可以让它“只生成一个把歌曲加入指定歌单的工具，用 song 和 mix 作参数，先给我看绑定关系”。四个示例都使用本地合成数据。如果软件有列出记录和新增单条记录的命令，Agent 可以用三组示范学习参数与回读字段，无需手写适配器。还可单独授权查询和修改一个字段。
+
+在 Docker 中[复现三个真实软件案例](docs/validation.md#从命令行示范学习业务操作)。例如让 AI 在 Calibre 中找到《白鹭航线》，把书名改为《白鹭归航》。它先查书，取得记录 ID 和版本。你确认改名请求后，服务会再次核对版本，改名并检查作者和其他书目。另两个案例是给 Taskwarrior 的指定项目添加任务、向 MPD 队列添加曲目。
 
 其他业务可用自定义适配器。源码包含[腾讯会议预约示例](examples/app-kit/tmeet.mjs)和[网易云歌单模板](examples/app-kit/ncm.mjs)，均默认关闭，尚未用真实账号验证。
 
