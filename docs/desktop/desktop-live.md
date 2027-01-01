@@ -43,6 +43,16 @@ npm run connect -- /usr/bin/pluma --linux-image "$IMG" \
 
 直接使用 `live-desktop` 时，先以 `--suggest`、模型参数和 `--confirm-open` 生成只读预览。核对 `report.json` 中 `suggestions.plans` 的顺序和 `identity.candidates` 中的完整标题。保持应用和镜像不变，改用新输出目录与 `--apply-suggestions <预览目录/report.json> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials`。此步不再使用模型。`identity.batch` 按目标顺序保存试验依据。
 
+## 从字段变化发现工具
+
+适用于改动输入后自动更新结果的窗口。先准备[含 Gcolor3 的 FORMS 镜像](../validation.md#桌面软件)，运行 `npm run connect -- /usr/bin/gcolor3 --linux-image "$FORMS" --discover-fields`。发现过程无需模型、示范或颜色换算规则。
+
+1. 输入 `OPEN` 核对七个数值框及各自的三个样本。仅对可信且可丢弃的窗口输入 `PROBE`。这会实际写入字段。三轮试验逐项改变输入，中间一轮反向，每轮在两个新实例中重放。此时服务仍只提供 `desktop_read`。
+2. 核对两组候选。Blue、Green、Red 和 Hue、Saturation、Value 都会影响 Color Name，Opacity 仅改变数值镜像。输入 `TRIAL` 后，程序另开实例，分别核对单项影响和新的组合。两次确认时直接回车都可保留只读服务。
+3. 用生成的 `mcp.json` 连接。传入字符串参数 `red=13, green=82, blue=174` 应得到 `#0d52ae`。同一连接换用另一项工具，传入 `hue=210, saturation=60, value=80` 应得到 `#528fcc`。可用 `desktop_read` 复核最近一次结果。
+
+[探测](../../src/live/desktop-field-probes.ts)只试写空白文本和有界整数，最多 8 个输入、16 个可观测字段，不点按钮。[分组](../../src/live/desktop-field-groups.ts)排除直接回显和彼此改写的输入，优先使用无需试写的结果字段，最多建议四组，每组一至三个输入。有限样本可能漏掉条件依赖或多解，仍需人工核对业务含义。[安装版命令](../installation.md#从-linux-窗口生成工具)也可分步执行。
+
 ## 无需示范的操作发现
 
 `--discover-operations` 从可见控件推荐试验范围，不需要填写示范、操作步骤或控件编号。输入 `OPEN` 后核对每个完整标题和理由。确认所有建议控件可安全反复试验，再输入 `TRIAL`。没有建议或直接回车时保留只读服务。非交互方式见[安装版命令](../installation.md#无示范生成一组操作)。

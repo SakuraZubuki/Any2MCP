@@ -33,7 +33,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
 | --- | --- |
 | [示范学习](../test/live-linux-task.test.mjs) | 从[安装说明](installation.md#只给输入和期望结果)提取示范，换值、打乱字段、加入干扰键、改变留出样例，检查授权、窗口和导出。 |
 | [模型推荐](../test/live-linux-suggest.test.mjs) | Gucharmap 放大字号，Gcolor3 将三个 [HSV 输入转为颜色代码](desktop/desktop-live.md#从表单生成多参数工具)。核对只读建议、单项影响、越界拒绝、换值及导出。推理地址和请求不进入服务清单。 |
-| [多目标接入](../test/live-linux-goals.test.mjs) | Gcolor3、Pluma 和 Galculator 各给两个目标。在同一连接交替调用，核对实测参数、独立回读和导出。预览文件移除后仍可连接。 |
+| [多目标接入](../test/live-linux-goals.test.mjs) | Gcolor3 先以[字段试写](desktop/desktop-live.md#从字段变化发现工具)发现两组换算，排除透明度。另给 Gcolor3、Pluma 和 Galculator 各两个目标。在同一连接交替调用，核对实测参数、独立回读和导出。预览文件移除后仍可连接。 |
 | [字段变化](../test/live-linux-effects.test.mjs) | Gucharmap、Geany 和 Pluma 跨连接核对操作方向和读数。Geany 的欢迎语可能在首次编辑时变化，测试会等待状态栏稳定，窗口不一致仍会停止。 |
 | [免示范发现](../test/live-linux-operations.test.mjs) | Galculator、Gcolor3 和 Pluma 的整组授权、跨操作回读和导出。安装包另测 MATE、Geany 与 Mousepad。L3afpad 只生成读取服务。 |
 | [跨软件组合](../test/live-linux-compose.test.mjs) | Gcolor3 → Pluma 在移除示范、关闭模型后仍能调用。Galculator → Gcolor3 拒绝覆盖已绑定的红色分量、越界参数和交换镜像。 |
@@ -41,7 +41,7 @@ ANY2MCP_ATSPI_TEST=1 ANY2MCP_ATSPI_IMAGE="$IMG" ANY2MCP_ATSPI_FORMS_IMAGE="$FORM
 
 要复跑真实模型测试，先[启动本机模型](desktop/live-agent.md#1-启动本机模型)，在测试命令前加 `ANY2MCP_ATSPI_MODEL_PORT=18742`。这会授权测试在临时应用中试写、共享两个窗口的内容，向本机模型发送合成任务。[双编辑器测试](../test/live-linux-menu.test.mjs)和[自动组合测试](../test/live-linux-discovery.test.mjs)需运行全套 Linux 测试。检查 `session.json` 的操作顺序、传参、最终窗口和两份导出文件。
 
-**模型已知局限**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
+**模型已知局限**　Qwen3-4B 曾选反缩放方向、混淆文档管理与正文编辑，把 `28 + 47` 输入成 `2847 + 47`，或在结果正确时额外执行命令。单项明确的字号变化和可识别的整数计算有额外检查。实测两个工具同收 RGB 参数时，模型曾把色相角度选成颜色代码。模型还曾把红色 29、绿色 170、蓝色 99 的红蓝值传反。`live-agent` 现在[约束明确点名的整数参数](../src/live/agent-fields.ts)，该例复测得到 `#1daa63`。仅适用于完整指定两到三个有界整数的表单，支持参数原名和部分中文别名，不能保证选对工具。跨软件用 [`--pipe-result`](desktop/desktop-live.md#跨窗口原样传值) 传递实际回读，仍要核对模型选中的参数与工具。原始实验见 `git show 146f9c1:docs/validation.md`。
 
 原生接口实测需要受信任的应用、对应版本和本机编译工具。先检查[编辑器](../test/live-application.test.mjs)及[办公软件](../test/live-native-office.test.mjs)的条件。仅启用本机具备的测试。
 

@@ -22,6 +22,8 @@ node dist/cli.js analyze /System/Applications/TextEdit.app
 
 已准备好[Linux 虚拟桌面](docs/desktop/desktop-live.md#linux-虚拟桌面)时，试试 `npm run connect -- /usr/bin/mate-calc --linux-image "$IMG" --discover-operations`。输入 `OPEN` 查看建议，核对按键后输入 `TRIAL`。程序用合成数据试算，成功后 AI 可以直接选用加、减、乘、整除工具。[适用范围与核验](docs/desktop/desktop-live.md#无需示范的操作发现)。
 
+面对没有示范的表单，可以[从字段变化发现工具](docs/desktop/desktop-live.md#从字段变化发现工具)。例如给出 Gcolor3 的路径，在隔离窗口批准合成试写，从同一窗口学出 RGB 和 HSV 两组参数。
+
 若已安装可信的 LibreOffice，下面的命令会在临时目录试用 Writer 和 Calc 的导出接口。请换成实际安装路径。
 
 ```sh

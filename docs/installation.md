@@ -132,6 +132,8 @@ Linux 本机模式需要普通用户、Xvfb、D-Bus、Python 3、AT-SPI2 绑定�
 
 也可以让本机模型选控件。第 1 步的预览命令加 `--endpoint http://127.0.0.1:18742 --model local-operator` 和一至四个 `--suggest "任务描述"`，不要加手选参数。若 `suggestions` 为空，保留只读服务。否则核对 `suggestions.plans`、控件和菜单路径。保持应用和镜像不变，另选输出目录，去掉推荐和模型选项，用 `--apply-suggestions <report.json路径> --approve-suggestions <suggestions.approval> --confirm-open --confirm-edit --confirm-trials` 试验。
 
+对于输入后自动更新的表单，可改用 `"$CLI" live-desktop /usr/bin/gcolor3 --confirm-open --discover-fields --out view`。核对 `view/report.json` 的 `fieldProposal.inputs`、样本和 `outputs`。确认可反复试写后，将输出改为 `probe` 并追加 `--approve-fields <fieldProposal.approval> --confirm-edit --confirm-trials`。探测记录在 `probe/report.json` 的 `fieldEvidence`，服务仍只读。核对 `suggestions` 后按上一段的最后一步试验，只使用探测报告和其中的建议摘要。没有候选时停止。
+
 ### 无示范生成一组操作
 
 1. 运行 `"$CLI" live-desktop /usr/bin/mate-calc --confirm-open --discover-operations --out buttons`。

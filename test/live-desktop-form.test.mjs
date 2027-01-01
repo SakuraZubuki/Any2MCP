@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { effectSamples } from '../dist/live/desktop-effect-samples.js'
+import { probeFields } from '../dist/live/desktop-field-probes.js'
 import { learnDesktopForm } from '../dist/live/desktop-form.js'
+import { hash } from '../dist/live/local.js'
 
 const channel = 'desktop_set_badge'
 const triple = { warp: '0', scale: '255', pitch: '39' }
@@ -277,5 +280,203 @@ test('challenge drift, stale assignments, independent read changes and inconsist
     assert.equal(b.passes.length, count)
     assert.ok(b.closed)
     assert.throws(() => app.exports[0].read(), /TASK_MISSING/)
+  }
+})
+
+function fieldProbe(kinds = ['range', 'range']) {
+  const b = binding(kinds)
+  b.start.controls.forEach((c, i) =>
+    Object.assign(c, {
+      identifier: '',
+      path: [i],
+      role: c.kind === 'range' ? 'SPIN_BUTTON' : 'TEXT',
+    }),
+  )
+  const outputs = b.start.controls.map(({ label }) => ({
+    name: 'desktop_set_' + label.toLowerCase(),
+    title: label,
+  }))
+  const inputs = kinds.map((_, i) => ({
+    ...outputs[i],
+    samples: effectSamples(b.start.controls[i]),
+  }))
+  b.readings = (view) =>
+    Object.fromEntries(view.controls.map((c) => ['desktop_set_' + c.label.toLowerCase(), c.value]))
+  return { b, inputs, outputs, run: () => probeFields(b, inputs, outputs) }
+}
+
+test('field probes reverse the second pass, rotate past coupled values and record only first runs', async () => {
+  const { b, inputs, outputs, run } = fieldProbe()
+  const [warp, scale, badge, linked] = outputs.map((f) => f.name)
+  const perform = b.perform
+  b.perform = async (v, c, value) => {
+    const step = await perform(v, c, value)
+    const fields = step.after.controls
+    // The first write sets Scale to its next sample. In the final round,
+    // changing the display precision of zero must not count as a change.
+    fields[c.label === 'warp' ? 1 : 0].value =
+      c.label === 'scale' ? String(value) : value === 64 ? '128.0' : '0.000'
+    fields[2].value = value + '.00'
+    step.after.lines = ['internal feedback ' + value]
+    return step
+  }
+  const result = await run()
+  assert.equal(result.repeats, 2)
+  const { trials } = result
+  assert.deepEqual(
+    trials.map((t) => [t.tool, t.input]),
+    [
+      [warp, '64'],
+      [scale, '191'],
+      [scale, '191'],
+      [warp, '128'],
+      [warp, '191'],
+      [scale, '64'],
+    ],
+  )
+  assert.deepEqual(trials[0].changed, [scale, badge, linked])
+  assert.deepEqual(trials[0].echoes, [badge])
+  assert.deepEqual(trials[1].echoes, [warp, badge])
+  assert.deepEqual(trials[4].changed, [badge, linked])
+  assert.deepEqual(inputs[1].samples, ['64', '128', '191'])
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(b.passes[2 * i], b.passes[2 * i + 1])
+    assert.equal(trials[2 * i].before, hash(JSON.stringify(b.start)))
+    assert.equal(trials[2 * i].after, trials[2 * i + 1].before)
+  }
+  assert.equal(b.passes.length, 7)
+  assert.deepEqual(await b.read(), b.start)
+  assert.doesNotMatch(JSON.stringify(result), /feedback|neighbour|linked |Independent form/)
+})
+
+test('field probes preserve multiline samples and distinguish text mirrors from transformations', async () => {
+  const { b, inputs, outputs, run } = fieldProbe(['text', 'multiline'])
+  const original = b.perform
+  b.perform = async (...args) => {
+    const step = await original(...args)
+    step.after.controls[2].value = args[2]
+    return step
+  }
+  const { trials } = await run()
+  for (const [i, t] of trials.entries()) {
+    assert.deepEqual(t.changed, [channel, outputs[3].name])
+    assert.deepEqual(t.echoes, [channel])
+    const index = b.actions.indexOf(t.tool)
+    assert.equal(t.input, inputs[index].samples[(index + Math.floor(i / 2)) % 3])
+    assert.equal(t.input.includes('\n'), index === 1)
+  }
+})
+
+function mirroredProbe(mode) {
+  const env = fieldProbe()
+  const { b } = env
+  const text = { label: 'Text', kind: 'text', role: 'TEXT', disabled: false, identifier: '' }
+  b.start.controls[0].value = '255.0'
+  b.start.controls.splice(
+    2,
+    0,
+    { ...text, path: [10], value: mode === 'old' ? '255.0' : '255' },
+    { ...text, path: [11], value: 'other' },
+  )
+  if (mode === 'unique') b.start.controls[3].label = 'Other'
+  if (mode === 'kind') b.start.controls[3].kind = 'multiline'
+  const perform = b.perform
+  b.perform = async (view, c, value) => {
+    const step = await perform(view, c, value)
+    const mirror = step.after.controls[2]
+    if (c.label === 'warp' || mode === 'other input') mirror.value = String(value)
+    if (mode === 'prefix') mirror.value = '0' + value
+    if (mode === 'suffix') mirror.value += '.0'
+    if (mode === 'layout') mirror.path = [12]
+    if (mode === 'extra') step.after.controls[3].value = 'modified'
+    return step
+  }
+  return env
+}
+
+test('duplicate text displays may mirror only the exact previous and next range integers', async () => {
+  const { b, run } = mirroredProbe()
+  const { trials } = await run()
+  assert.equal(trials.length, 6)
+  for (const t of trials) {
+    assert.ok(b.actions.includes(t.tool))
+    assert.deepEqual(t.changed, [channel, 'desktop_set_linked'])
+    assert.deepEqual(t.echoes, [])
+  }
+  for (const mode of [
+    'unique',
+    'kind',
+    'old',
+    'prefix',
+    'suffix',
+    'layout',
+    'extra',
+    'other input',
+  ]) {
+    const bad = mirroredProbe(mode)
+    await assert.rejects(bad.run(), /FIELD_CHANGED/, mode)
+    assert.equal(bad.b.passes.flat().length, mode === 'other input' ? 2 : 1)
+  }
+  const hidden = mirroredProbe()
+  hidden.outputs.push({ name: 'desktop_set_text', title: 'Text' })
+  await assert.rejects(hidden.run(), /FIELD_SCOPE/)
+  assert.deepEqual(hidden.b.passes, [])
+})
+
+test('field probes reject unapproved identities, inputs and samples before any writes', async () => {
+  for (const alter of [
+    ({ b }) => b.actions.reverse(),
+    ({ outputs }) => outputs.shift(),
+    ({ outputs }) => outputs.push(outputs[0]),
+    ({ inputs }) => inputs[0].samples.reverse(),
+    ({ inputs }) => {
+      inputs[1].title = 'Badge'
+    },
+    ({ outputs }) => {
+      outputs[2].name = 'desktop_set_absent'
+    },
+    ({ b }) => {
+      b.locate = (v) => v.controls[1]
+    },
+  ]) {
+    const env = fieldProbe()
+    alter(env)
+    await assert.rejects(env.run(), /FIELD_SCOPE/)
+    assert.deepEqual(env.b.passes, [])
+  }
+})
+
+test('field probes stop immediately on unauthorized changes, unstable reads and repetition drift', async () => {
+  for (const [mode, error, count] of [
+    ['unapproved', /FIELD_CHANGED/, 1],
+    ['title', /FIELD_CHANGED/, 1],
+    ['disabled', /FIELD_CHANGED/, 1],
+    ['stale', /FIELD_VALUE/, 1],
+    ['rejected', /FIELD_VALUE/, 1],
+    ['read', /FIELD_READBACK/, 1],
+    ['repeat', /FIELD_REPEAT/, 3],
+    ['reset', /FIELD_RESET/, 12],
+  ]) {
+    const { b, outputs, run } = fieldProbe()
+    if (mode === 'unapproved') outputs.pop()
+    const perform = b.perform,
+      next = b.next
+    b.perform = async (...args) => {
+      const step = await perform(...args)
+      if (mode === 'title') step.after.title = 'new window'
+      if (mode === 'disabled') step.after.controls[1].disabled = true
+      if (mode === 'stale') step.after.controls[0].value = '0'
+      if (mode === 'rejected') step.applied = false
+      if (mode === 'read') b.read = async () => ({ ...step.after, lines: ['unstable'] })
+      if (mode === 'repeat' && b.passes.length === 2) step.after.lines.push('different')
+      return step
+    }
+    b.next = async () => {
+      const view = await next()
+      if (mode === 'reset' && b.passes.length === 7) view.lines.push('not reset')
+      return view
+    }
+    await assert.rejects(run(), error)
+    assert.equal(b.passes.flat().length, count)
   }
 })

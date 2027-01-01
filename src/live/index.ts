@@ -26,7 +26,7 @@ export { loadLive, type Grant } from './manifest.js'
 import { publish } from '../publish.js'
 import { save } from '../generate/deploy.js'
 import { getNativeSource, openApplication, inspectNative } from './application.js'
-import { priorPaths, retestDesktop } from './desktop-review.js'
+import { batchEngines, priorPaths, retestDesktop } from './desktop-review.js'
 import { compareNative } from './native-review.js'
 import { createDesktop, openDesktop, getDesktopSource, type DesktopPreview } from './desktop.js'
 import { openCode } from './code.js'
@@ -52,6 +52,8 @@ type Create = Grant & {
   endpoint?: string
   model?: string
   discoverEffects?: boolean
+  discoverFields?: boolean
+  approveFields?: string
   discoverOperations?: boolean
   approveOperations?: string
   confirmTrials?: boolean
@@ -157,6 +159,8 @@ export async function createLive(
       o.model !== undefined)
   )
     throw Error('DESKTOP_EFFECT_SCOPE')
+  if ((o.approveFields !== undefined || o.discoverFields) && family !== 'desktop')
+    throw Error('DESKTOP_FIELDS_SCOPE')
   if ((o.approveOperations !== undefined || o.discoverOperations) && family !== 'desktop')
     throw Error('DESKTOP_OPERATIONS_SCOPE')
   if (
@@ -334,8 +338,7 @@ const desktopEngines = [
   '0.49.0',
   '0.50.0',
   '0.51.0',
-  '0.52.0',
-  VERSION,
+  ...batchEngines,
 ] as const
 const priorDesktop = manifest.safeExtend({ engine: z.enum(desktopEngines) })
 const priorNative = manifest.safeExtend({

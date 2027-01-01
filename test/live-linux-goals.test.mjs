@@ -495,3 +495,134 @@ for (const scenario of scenarios)
       },
     )
   }
+
+test('field probes need a dedicated review, fresh app and explicit trial permission', async (t) => {
+  const root = await temporary(t)
+  const view = { out: join(root, 'none'), confirmOpen: true, discoverFields: true }
+  const probe = { ...view, approveFields: digest, confirmTrials: true, confirmEdit: true }
+  const app = join(root, 'absent.app')
+  for (const stage of [view, probe]) {
+    await assert.rejects(createLive('web', app, stage), /DESKTOP_FIELDS_SCOPE/)
+    for (const extra of [
+      { model },
+      { endpoint },
+      { readOnly: true },
+      { discoverOperations: true },
+      { suggest: ['a task'] },
+      { applySuggestions: 'does-not-exist', approveSuggestions: digest },
+      { allowTool: ['desktop_set_value'] },
+      { only: ['desktop_read'] },
+      { menu: ['Edit'] },
+      { discoverForm: 'result' },
+      { approveVisible: digest },
+      { learnText: true },
+    ])
+      await assert.rejects(
+        createLive('desktop', app, { ...stage, ...extra }),
+        /DESKTOP_FIELDS_SCOPE/,
+      )
+  }
+  for (const options of [
+    { ...view, confirmEdit: true },
+    { ...view, confirmTrials: true },
+    { ...probe, discoverFields: false },
+    { ...probe, confirmTrials: false },
+    { ...probe, confirmEdit: false },
+    { ...probe, approveFields: 'x' },
+  ])
+    await assert.rejects(createLive('desktop', app, options), /DESKTOP_FIELDS_SCOPE/)
+  assert.deepEqual(await readdir(root), [])
+})
+
+test(
+  'AT-SPI2 discovers both Gcolor3 field groups without a model or demonstrations',
+  {
+    skip: process.env.ANY2MCP_ATSPI_TEST !== '1' || !forms,
+    timeout: 360000,
+  },
+  async (t) => {
+    const root = await temporary(t)
+    const target = '/usr/bin/gcolor3'
+    const open = { confirmOpen: true, linuxImage: forms }
+    const grant = { ...open, confirmEdit: true }
+    const trial = { ...grant, confirmTrials: true }
+    const preview = join(root, 'preview'),
+      probe = join(root, 'probe'),
+      out = join(root, 'service')
+    const view = await createLive('desktop', target, {
+      ...open,
+      discoverFields: true,
+      out: preview,
+    })
+    assert.deepEqual(view.actions, ['desktop_read'])
+    assert.equal(view.edit, false)
+    assert.equal(view.fieldEvidence, undefined)
+    assert.equal(view.suggestions, undefined)
+    const { approval, inputs, outputs } = view.fieldProposal
+    assert.deepEqual(inputs.map((c) => c.title).sort(), [...rgb, ...hsv, 'Opacity:'].sort())
+    assert.deepEqual(
+      outputs.map((c) => c.title).sort(),
+      [...rgb, ...hsv, 'Opacity:', 'Color Name:'].sort(),
+    )
+    for (const c of inputs) assert.equal(new Set(c.samples).size, 3)
+    const run = { ...trial, discoverFields: true, out: probe }
+    await assert.rejects(
+      createLive('desktop', target, { ...run, approveFields: view.identity.approval }),
+      /DESKTOP_FIELDS_APPROVAL/,
+    )
+    const report = await createLive('desktop', target, { ...run, approveFields: approval })
+    assert.deepEqual(report.identity, view.identity)
+    assert.deepEqual(report.actions, ['desktop_read'])
+    assert.deepEqual(report.fieldProposal, view.fieldProposal)
+    assert.equal(report.edit, false)
+    const { trials, repeats } = report.fieldEvidence
+    assert.equal(repeats, 2)
+    assert.equal(trials.length, inputs.length * 3)
+    assert.doesNotMatch(JSON.stringify(report.fieldEvidence), /#[0-9a-f]{6}/i)
+    for (const input of inputs) {
+      const rows = trials.filter((t) => t.tool === input.name)
+      assert.equal(rows.length, 3)
+      assert.ok(rows.every((t) => input.samples.includes(t.input) && t.before !== t.after))
+      if (input.title === 'Opacity:') assert.ok(rows.every((t) => !t.changed.length))
+    }
+    const { plans } = report.suggestions
+    assert.equal(plans.length, 2)
+    const title = (name) => outputs.find((c) => c.name === name).title
+    const toolFor = (fields) =>
+      plans.find(
+        (p) => p.tools.length === fields.length && p.tools.every((n) => fields.includes(title(n))),
+      ).name
+    const rgbTool = toolFor(rgb),
+      hsvTool = toolFor(hsv)
+    assert.notEqual(rgbTool, hsvTool)
+    for (const p of plans) {
+      assert.equal(p.kind, 'form')
+      assert.equal(title(p.result), 'Color Name:')
+    }
+    const apply = { ...trial, out, applySuggestions: join(probe, 'report.json') }
+    await assert.rejects(
+      createLive('desktop', target, { ...apply, approveSuggestions: approval }),
+      /DESKTOP_SUGGEST_APPROVAL/,
+    )
+    const service = await createLive('desktop', target, {
+      ...apply,
+      approveSuggestions: report.suggestions.approval,
+    })
+    assert.deepEqual(service.actions.slice().sort(), ['desktop_read', rgbTool, hsvTool].sort())
+    for (const dir of [preview, probe]) await rm(dir, { recursive: true })
+    await withLive(out, service.pin, grant, async (client) => {
+      await assert.rejects(call(client, 'desktop_set_opacity', { value: 33 }), /not found/)
+      for (const [name, params, expected] of [
+        [rgbTool, { red: '13', green: '82', blue: '174' }, '#0d52ae'],
+        [hsvTool, { hue: '210', saturation: '60', value: '80' }, '#528fcc'],
+        [rgbTool, { red: '128', green: '128', blue: '0' }, '#808000'],
+      ]) {
+        const result = await call(client, name, params)
+        assert.equal(result.text, expected)
+        assert.equal((await call(client, 'desktop_read', {})).text, expected)
+        const { contents } = await client.readResource({ uri: result.document.uri })
+        assert.equal(Buffer.from(contents[0].blob, 'base64').toString(), expected)
+      }
+    })
+  },
+)

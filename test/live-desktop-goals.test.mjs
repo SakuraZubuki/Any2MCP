@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { json } from 'node:stream/consumers'
 import test from 'node:test'
+import { inferFields } from '../dist/live/desktop-field-groups.js'
 import { goalPlanner } from '../dist/live/desktop-goals.js'
 
 function item(id, kind, label, groups = []) {
@@ -264,4 +265,117 @@ test('two forms may share a readable output while retaining distinct ordered inp
     { kind: 'form', inputs: fields.slice(3), output: hex },
   ])
   assert.deepEqual(calls[0].schema.properties.route.enum, ['form', 'stop'])
+})
+
+// Every control gets the same three samples. The only distinction between
+// two representations is which peers move when a particular field is set.
+function sweeps(inputs, changes) {
+  return [0, 1, 2].flatMap((round) =>
+    (round === 1 ? [...inputs].reverse() : inputs).map((tool, step) => ({
+      tool,
+      input: String(10 + round),
+      before: round + '-' + step,
+      after: round + '-' + (step + 1),
+      echoes: [],
+      ...changes(tool, round),
+    })),
+  )
+}
+
+test('two coupled representations converge on one read-only result regardless of field order', () => {
+  const inputs = ['x', 'a', 'z', 'c', 'other', 'y', 'b']
+  const outputs = ['display', ...inputs, 'shadow']
+  const a = ['a', 'b', 'c'],
+    x = ['x', 'y', 'z']
+  const trials = sweeps(inputs, (tool, round) => {
+    if (tool === 'other') return { changed: ['shadow'], echoes: ['shadow'] }
+    const peers = a.includes(tool) ? x : a
+    return { changed: round === 0 ? [...peers] : [...peers, 'display'] }
+  })
+  const expected = [
+    { tools: a, result: 'display' },
+    { tools: x, result: 'display' },
+  ]
+  assert.deepEqual(inferFields(inputs, outputs, trials), expected)
+  assert.deepEqual(
+    inferFields([...inputs].reverse(), [...outputs].reverse(), [...trials].reverse()),
+    expected,
+  )
+})
+
+test('a single overwrite in either direction disallows joint calibration', () => {
+  const fields = ['a', 'b']
+  for (const other of fields) {
+    const trials = sweeps(fields, (tool, i) => ({
+      changed: tool !== other && i === 1 ? ['total', other] : ['total'],
+    }))
+    assert.deepEqual(inferFields(fields, [...fields, 'total'], trials), [
+      { tools: ['a'], result: 'total' },
+      { tools: ['b'], result: 'total' },
+    ])
+  }
+})
+
+test('a writable output cannot omit an independent input coupled through a sibling result', () => {
+  const fields = ['d', 'u', 'q', 'k', 'v']
+  // d, k and q drive v. Only two visibly move u. Publishing just those
+  // two for u would assume the third input can never matter.
+  const trials = sweeps(fields, (tool) => ({
+    changed: tool === 'q' ? ['v'] : ['d', 'k'].includes(tool) ? ['u', 'v'] : [],
+  }))
+  assert.deepEqual(inferFields(fields, fields, trials), [{ tools: ['d', 'k', 'q'], result: 'v' }])
+})
+
+test('weak changes and simple echoes never justify dropping an unexplained dependency', () => {
+  const fields = ['a', 'b']
+  const outputs = [...fields, 'total']
+  for (const weak of [
+    (i) => ({ changed: i === 1 ? ['total'] : [] }),
+    () => ({ changed: ['total'], echoes: ['total'] }),
+    () => ({ changed: ['total'], input: 'repeated' }),
+  ]) {
+    const trials = sweeps(fields, (tool, i) => (tool === 'b' ? weak(i) : { changed: ['total'] }))
+    assert.deepEqual(inferFields(fields, outputs, trials), [])
+  }
+  const echo = sweeps(['a'], () => ({ changed: ['copy'], echoes: ['copy'] }))
+  assert.deepEqual(inferFields(['a'], ['a', 'copy'], echo), [])
+})
+
+test('four independent inputs cannot be trimmed to three or replaced by a shorter alternative', () => {
+  const fields = ['a', 'b', 'c', 'd']
+  for (const inputs of [fields, [...fields, 'other']]) {
+    const trials = sweeps(inputs, (tool, i) => ({
+      changed: tool === 'other' && i === 0 ? [...fields, 'total'] : ['total'],
+    }))
+    assert.deepEqual(inferFields(inputs, [...inputs, 'total'], trials), [])
+  }
+})
+
+test('field inference caps proposals and rejects incomplete or out-of-scope observations', () => {
+  const inputs = ['q']
+  const extra = ['z', 'd', 'c', 'b', 'a']
+  const outputs = [...inputs, ...extra]
+  const trials = sweeps(inputs, () => ({ changed: extra }))
+  assert.deepEqual(
+    inferFields(inputs, outputs, trials),
+    ['a', 'b', 'c', 'd'].map((result) => ({ tools: inputs, result })),
+  )
+  for (const [names, reads, rows] of [
+    [inputs, outputs, trials.slice(1)],
+    [inputs, extra, trials],
+    [inputs, [...outputs, 'q'], trials],
+    [inputs, outputs, sweeps(inputs, () => ({ changed: ['hidden'] }))],
+    [inputs, outputs, sweeps(inputs, () => ({ changed: ['a'], echoes: ['b'] }))],
+    [inputs, outputs, sweeps(inputs, () => ({ changed: ['q'] }))],
+  ])
+    assert.deepEqual(inferFields(names, reads, rows), [])
+  const tooMany = [...'abcdefghi']
+  assert.deepEqual(
+    inferFields(
+      tooMany,
+      [...tooMany, 'result'],
+      sweeps(tooMany, () => ({ changed: ['result'] })),
+    ),
+    [],
+  )
 })

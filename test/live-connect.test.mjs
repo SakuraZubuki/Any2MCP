@@ -61,7 +61,7 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
     })
     const menus = args.some(a => a === '--menus' || a.startsWith('--menu=')) ? ['Review','窗口 工具'] : undefined
     const image = 'sha256:' + 'b'.repeat(64)
-    const { proposal, published = proposal, windowApproval = '${approval}', extra, evidence, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
+    const { proposal, published = proposal, windowApproval = '${approval}', extra, evidence, fieldProposal, fieldEvidence, probe = {}, effectNames = ['desktop_effect_press_next'], preview = {} } = ${JSON.stringify(proposalOptions)}
     const operationMode = args.includes('--discover-operations')
     const approved = operationMode && args.includes('--approve-operations')
     const operations = approved && proposal.kind !== 'editor'
@@ -76,8 +76,10 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       ? {operations:effectNames.map(name=>({name}))} : undefined
     const form = args.includes('--discover-form') ? published : undefined
     const applying = args.includes('--apply-suggestions')
-    const editing = args.includes('--confirm-edit')
-    if (editing) fs.mkdirSync(args[4], { recursive: true })
+    const fields = args.includes('--discover-fields')
+    const probing = args.includes('--approve-fields')
+    const editing = args.includes('--confirm-edit') && !probing
+    if (editing || probing) fs.mkdirSync(args[4], { recursive: true })
     const auto = args.includes('--approve-task')
     const task = editing && (args.includes('--learn-task') || args.includes('--discover-task'))
       ? {name:'desktop_task_quote'} : undefined
@@ -103,7 +105,8 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
         operations, effects, form, operationProposal: approved ? published : undefined,
         ...(applying ? {batch:evidence, suggestions:published} : {}),
         taskProposal: auto ? published : undefined,
-        ...${JSON.stringify(override)}}}))`,
+        ...${JSON.stringify(override)}},
+      ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {})}))`,
   )
   return async (input, flags, target = 'Board.app') => {
     const file = join(dir, 'calls')
@@ -125,13 +128,16 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       if (target.startsWith('/usr/bin/')) assert.equal(args[1], target)
       assert.deepEqual(args.slice(2, 4), ['--confirm-open', '--out'])
     }
-    const published = calls.length > 1 && existsSync(calls[1][4])
+    const service = calls.find(
+      (args) => args.includes('--confirm-edit') && !args.includes('--approve-fields'),
+    )?.[4]
+    const published = !!service && existsSync(service)
     return {
       ...result,
       agent,
       grants: calls.map((args) => args.slice(5)),
       published,
-      service: calls[1]?.[4],
+      service,
     }
   }
 }
@@ -934,6 +940,214 @@ function publishedForm({ inputs, output, button }) {
     trials: Array(2 * (inputs.length + 2)).fill({}),
   }
 }
+
+const fields = '--discover-fields'
+const fieldProposal = {
+  approval: 'c'.repeat(64),
+  inputs: [
+    { ...size, samples: ['12', '45', '76'] },
+    { ...note, samples: ['first', 'second', 'third'] },
+    { ...editor, samples: ['blue\nriver', 'gold\nlake', 'red\nstream'] },
+  ],
+  outputs: [size, note, editor, total],
+}
+const fieldEvidence = {
+  repeats: 2,
+  trials: fieldProposal.inputs.flatMap(({ name, samples }) =>
+    samples.map((input) => ({
+      tool: name,
+      input,
+      before: '1'.repeat(64),
+      after: '2'.repeat(64),
+      changed: [total.name],
+      echoes: [],
+    })),
+  ),
+}
+const fieldPlans = [[size, note], [editor]].map((inputs) => ({
+  kind: 'form',
+  name: 'desktop_form_result_from_' + inputs.map((i) => i.title.toLowerCase()).join('_'),
+  tools: inputs.map((i) => i.name),
+  result: total.name,
+}))
+const discovered = {
+  fieldProposal,
+  fieldEvidence,
+  proposal: { approval: 'd'.repeat(64), menus: [], plans: fieldPlans },
+  evidence: fieldPlans.map(({ name, tools }) => ({
+    form: { ...publishedForm({ inputs: tools.map((name) => ({ name })), output: total }), name },
+  })),
+}
+const exploreFields = [
+  fields,
+  '--approve-fields',
+  fieldProposal.approval,
+  '--confirm-edit',
+  '--confirm-trials',
+]
+const fieldIdentity = { candidates: formCandidates }
+
+test('connect desktop fields separates OPEN, PROBE, and TRIAL and binds only the probe report', async (t) => {
+  const run = await desktopPreview(t, fieldIdentity, discovered)
+  const flags = [...image, fields]
+  const result = await run('OPEN\nPROBE\nTRIAL\n\n', flags, '/usr/bin/Board')
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.published)
+  assert.deepEqual(result.agent, [])
+  assert.deepEqual(result.grants, [
+    flags,
+    [...image, ...exploreFields],
+    [
+      ...image,
+      '--apply-suggestions',
+      resolve(result.service, '../probe/report.json'),
+      '--approve-suggestions',
+      discovered.proposal.approval,
+      '--confirm-edit',
+      '--confirm-trials',
+    ],
+  ])
+  const [first, second] = result.stdout.split('输入 PROBE')
+  assert.match(first, /无需模型.*\n[\s\S]*输入 OPEN/)
+  for (const { title, samples } of fieldProposal.inputs)
+    assert.ok(first.includes(JSON.stringify(title) + ' ' + JSON.stringify(samples)))
+  assert.ok(first.includes(JSON.stringify(fieldProposal.outputs.map((o) => o.title))))
+  assert.doesNotMatch(result.stdout, /initial-only|Next|选择编号/)
+  assert.match(
+    second,
+    /候选表单 1[\s\S]*"Size"[\s\S]*"Note"[\s\S]*"Total"[\s\S]*候选表单 2[\s\S]*"Editor"[\s\S]*"Total"[\s\S]*输入 TRIAL[\s\S]*已验证 2 项/,
+  )
+})
+
+test('connect desktop fields requires an exclusive mode and preserves only the latest read-only preview on refusal', async (t) => {
+  const run = await desktopPreview(t, fieldIdentity, discovered)
+  for (const extra of [
+    ['--menu', 'Edit'],
+    ['--menus'],
+    ['--learn-task', 'lesson.json'],
+    ['--discover-text'],
+    ['--discover-effects'],
+    ['--discover-operations'],
+    suggestionFlags,
+    formFlags,
+    ['--suggest', 'find', ...suggestionFlags.slice(2)],
+    suggestionFlags.slice(2),
+  ]) {
+    const bad = await run('OPEN\nPROBE\nTRIAL\n', [fields, ...extra])
+    assert.notEqual(bad.status, 0)
+    assert.deepEqual(bad.grants, [])
+  }
+  const noFields = await desktopPreview(t, fieldIdentity, { fieldProposal: null })
+  const noPlans = await desktopPreview(t, fieldIdentity, { ...discovered, proposal: null })
+  assert.deepEqual((await run('\n', [fields])).grants, [])
+  for (const [request, input, probed] of [
+    [noFields, 'OPEN\nPROBE\nTRIAL\n', false],
+    [run, 'OPEN\nTRIAL\n', false],
+    [run, 'OPEN\n\n', false],
+    [run, 'OPEN\nPROBE\n\n', true],
+    [noPlans, 'OPEN\nPROBE\nTRIAL\n', true],
+  ]) {
+    const result = await request(input, [fields])
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.grants, probed ? [[fields], exploreFields] : [[fields]])
+    assert.match(result.stdout, probed ? /probe\/mcp.json/ : /view\/mcp.json/)
+    assert.match(result.stdout, /可用工具 desktop_read\n/)
+    assert.deepEqual(result.agent, [])
+    assert.equal(result.published, false)
+  }
+})
+
+test('connect desktop fields rejects expanded fields and invalid sample values before PROBE', async (t) => {
+  const [number, text] = fieldProposal.inputs
+  for (const patch of [
+    { approval: 'not-a-digest' },
+    { inputs: [] },
+    { inputs: [text, text] },
+    { inputs: [{ ...text, title: 'Changed' }] },
+    { inputs: [{ ...number, ...calculate }] },
+    { inputs: [{ ...number, samples: ['12', '23', '101'] }] },
+    { inputs: [{ ...text, samples: ['a', 2, 'b'] }] },
+    { inputs: [{ ...text, samples: ['a', 'b'] }] },
+    { outputs: [note, note] },
+    { outputs: [calculate] },
+    { outputs: [total] },
+  ]) {
+    const run = await desktopPreview(t, fieldIdentity, {
+      ...discovered,
+      fieldProposal: { ...fieldProposal, ...patch },
+    })
+    const result = await run('OPEN\nPROBE\nTRIAL\n', [fields])
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [[fields]])
+    assert.doesNotMatch(result.stdout, /输入 PROBE/)
+  }
+})
+
+test('connect desktop fields refuses window, scope, evidence or plan drift before TRIAL', async (t) => {
+  const first = fieldPlans[0]
+  const trial = fieldEvidence.trials[0]
+  const plan = (patch) => ({
+    suggestions: { ...discovered.proposal, plans: [{ ...first, ...patch }] },
+  })
+  for (const probe of [
+    { edit: true },
+    { actions: ['desktop_read', note.name] },
+    { identity: { ...fieldIdentity, approval: '9'.repeat(64) } },
+    { identity: { approval, candidates: formCandidates.slice(1) } },
+    { fieldProposal: { ...fieldProposal, inputs: fieldProposal.inputs.toReversed() } },
+    { fieldEvidence: null },
+    { fieldEvidence: { ...fieldEvidence, repeats: 1 } },
+    ...[{ input: 'unapproved' }, { changed: [calculate.name] }, { tool: total.name }].map(
+      (change) => ({
+        fieldEvidence: {
+          ...fieldEvidence,
+          trials: fieldEvidence.trials.with(0, { ...trial, ...change }),
+        },
+      }),
+    ),
+    plan({ tools: [note.name, calculate.name] }),
+    plan({ result: calculate.name }),
+    plan({ tools: [total.name], result: note.name }),
+    plan({ result: size.name }),
+    {
+      suggestions: {
+        ...discovered.proposal,
+        plans: [
+          { kind: 'effect', name: 'desktop_effect_press_next', tools: [note.name, calculate.name] },
+        ],
+      },
+    },
+    { suggestions: { ...discovered.proposal, menus: ['Edit'] } },
+  ]) {
+    const run = await desktopPreview(t, fieldIdentity, { ...discovered, probe })
+    const result = await run('OPEN\nPROBE\nTRIAL\n', [fields])
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(result.grants, [[fields], exploreFields])
+    assert.doesNotMatch(result.stdout, /输入 TRIAL/)
+  }
+})
+
+test('connect desktop fields withdraws the service on publication drift', async (t) => {
+  const { form } = discovered.evidence[0]
+  for (const change of [
+    { extra: note.name },
+    { windowApproval: '9'.repeat(64) },
+    { published: { ...discovered.proposal, plans: fieldPlans.toReversed() } },
+    ...[
+      { channel: editor.name },
+      { plan: { ...form.plan, steps: form.plan.steps.toReversed() } },
+    ].map((patch) => ({
+      evidence: discovered.evidence.with(0, { form: { ...form, ...patch } }),
+    })),
+  ]) {
+    const run = await desktopPreview(t, fieldIdentity, { ...discovered, ...change })
+    const result = await run('OPEN\nPROBE\nTRIAL\n运行\n', [fields])
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /撤下/)
+    assert.equal(result.published, false)
+    assert.deepEqual(result.agent, [])
+  }
+})
 
 test('connect desktop form suggestions need an exclusive goal and approval before trials', async (t) => {
   const identity = { candidates: formCandidates }

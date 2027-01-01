@@ -38,11 +38,13 @@ type Mapped = {
 }
 type Change = { name: string; reason: string }
 
+export const batchEngines = ['0.52.0', '0.53.0', VERSION] as const
+
 function priorTasks({ source, engine, identity: id, actions }: Snapshot): Path[] {
   const { plans } = source.suggestions!
   const batch = id.batch
   check(
-    (engine === '0.52.0' || engine === VERSION) &&
+    batchEngines.includes(engine) &&
       candidates.safeParse(id.candidates).success &&
       same(source.suggestions, id.suggestions) &&
       Array.isArray(batch) &&

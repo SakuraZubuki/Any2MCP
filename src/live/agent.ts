@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { namedIntegers } from './agent-fields.js'
 import { keypadCheck } from './agent-keypad.js'
 import { checkText } from '../lsp/text.js'
 import { Replacement } from './agent-replace.js'
@@ -189,6 +190,8 @@ async function catalog(client: Peer, goal: string) {
         ...input.properties,
         text: { ...input.properties.text, enum: [literal] },
       }
+    const fields = namedIntegers(goal, name, input)
+    if (fields) input.properties = fields
     const validate = validator.getValidator(input as Parameters<typeof validator.getValidator>[0])
     return {
       name,

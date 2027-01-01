@@ -332,6 +332,14 @@ export function liveCommands(program: Command) {
           repeat,
         )
         .option(
+          '--discover-fields',
+          'preview synthetic samples for discovering which desktop fields affect one another',
+        )
+        .option(
+          '--approve-fields <digest>',
+          'probe the reviewed fields and suggest forms. Requires --discover-fields, --confirm-edit and --confirm-trials',
+        )
+        .option(
           '--apply-suggestions <report>',
           'trial the reviewed tasks from the read-only preview report.json',
         )

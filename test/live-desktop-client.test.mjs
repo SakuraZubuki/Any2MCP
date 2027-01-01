@@ -521,6 +521,92 @@ test('only observed numeric directions can exclude an opposite action before dis
   }
 })
 
+async function integerForm(t, keys, decisions = []) {
+  const name = 'desktop_form_output_from_' + keys.join('_')
+  const integer = {
+    type: 'string',
+    description: 'Integer string within 0 to 255',
+    pattern: '^(?:0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])$',
+  }
+  const form = {
+    ...setter(name),
+    inputSchema: {
+      type: 'object',
+      properties: Object.fromEntries(keys.map((k) => [k, integer])),
+      required: keys,
+    },
+  }
+  const f = await fixture(
+    t,
+    [reader(), form],
+    (tool) => {
+      const read = tool === 'desktop_read'
+      const text = read ? '' : 'observed'
+      return {
+        title: 'Example',
+        text,
+        controls: [
+          { kind: 'result', label: 'Output', value: text },
+          { kind: 'operation', label: 'Calculate', tool: name },
+        ],
+        ...(!read && { applied: true, verification: 'repeat' }),
+      }
+    },
+    decisions.length
+      ? [...decisions.map((input) => ({ tool: name, input })), answer]
+      : [{ tool: 'desktop_read', input: {} }, answer],
+  )
+  const grammar = (i) =>
+    JSON.parse(f.schema(i)).anyOf.find((item) => item.properties.tool?.enum[0] === name).properties
+      .input.properties
+  return { ...f, name, grammar }
+}
+
+test('named integer form arguments constrain the grammar and reject swaps before the first edit', async (t) => {
+  for (const [goal, correct, swapped] of [
+    [
+      '请在颜色选择器中用红色 29、绿色 170、蓝色 99 生成十六进制颜色代码。',
+      { blue: '99', green: '170', red: '29' },
+      { blue: '29', green: '170', red: '99' },
+    ],
+    [
+      'Set columns to 17 and rows to 42.',
+      { rows: '42', columns: '17' },
+      { rows: '17', columns: '42' },
+    ],
+  ]) {
+    const f = await integerForm(t, Object.keys(correct), [swapped, correct])
+    const result = await f.run(goal)
+    assert.deepEqual(f.calls, [
+      { name: 'desktop_read', input: {} },
+      { name: f.name, input: correct },
+    ])
+    assert.equal(result.steps.length, 1)
+    const expected = Object.fromEntries(Object.entries(correct).map(([k, v]) => [k, { enum: [v] }]))
+    for (const i of [0, 1]) assert.deepEqual(f.grammar(i), expected)
+  }
+})
+
+test('named integer form arguments never override the original range pattern', async (t) => {
+  const outside = { rows: '256', columns: '17' }
+  const f = await integerForm(t, Object.keys(outside), [outside, outside, outside])
+  await assert.rejects(f.run('Use rows 256, columns 17.'), /LIVE_AGENT_INVALID_ACTION/)
+  assert.deepEqual(f.calls, [{ name: 'desktop_read', input: {} }])
+})
+
+test('named integer form arguments leave negated, ambiguous or fractional requests unbound', async (t) => {
+  for (const goal of [
+    'Do not set rows to 42 and columns to 17.',
+    'Set rows 42 and columns 17, then inspect rows.',
+    'Use rows 42, columns 17, then rows 33, columns 11.',
+    'Set rows to 42.5 and columns to 17.',
+  ]) {
+    const f = await integerForm(t, ['rows', 'columns'])
+    await f.run(goal)
+    assert.deepEqual(f.grammar(0), { rows: { type: 'string' }, columns: { type: 'string' } })
+  }
+})
+
 for (const tool of ['desktop_task_label', 'desktop_form_label']) {
   test(
     'a repeated ' + tool + ' call reads the current result without applying the same edit twice',

@@ -5,6 +5,7 @@ import {
   approvedSuggestions,
   verifySuggestions,
 } from './desktop-suggestions.js'
+import { discoverFields, type FieldPreview } from './desktop-fields.js'
 import { learnDesktopBatch } from './desktop-batch.js'
 import type { WindowSuggestions } from './local.js'
 import { proposeOperations, operationTests, type OperationProposal } from './desktop-operations.js'
@@ -286,6 +287,7 @@ type SuggestionPreview =
 type Request =
   | { task: Discovery; approval?: string }
   | { operations: true; approval?: string }
+  | { fields: true; approval?: never; approveFields?: string }
   | {
       approval?: never
       suggest: (
@@ -429,6 +431,7 @@ function previewGoals(
 export type DesktopPreview =
   | { taskProposal: TaskProposal | null }
   | { operationProposal: OperationProposal | null }
+  | FieldPreview
   | SuggestionPreview
 
 export async function createDesktop(
@@ -443,6 +446,8 @@ export async function createDesktop(
     model?: string
     approveTask?: string
     readOnly?: boolean
+    discoverFields?: boolean
+    approveFields?: string
     discoverOperations?: boolean
     approveOperations?: string
   },
@@ -450,8 +455,17 @@ export async function createDesktop(
   const form = o.suggestForm !== undefined || o.discoverForm !== undefined
   const applying = o.applySuggestions !== undefined || o.approveSuggestions !== undefined
   const goals = applying || o.suggest !== undefined
-  const scopeError = goals ? 'SUGGEST_SCOPE' : form ? 'FORM_SCOPE' : 'EFFECT_SCOPE'
+  const fields = !!o.discoverFields || o.approveFields !== undefined
+  const writing = applying || o.approveFields !== undefined
+  const scopeError = fields
+    ? 'FIELDS_SCOPE'
+    : goals
+      ? 'SUGGEST_SCOPE'
+      : form
+        ? 'FORM_SCOPE'
+        : 'EFFECT_SCOPE'
   if (
+    fields ||
     goals ||
     o.suggestForm !== undefined ||
     o.suggestEffects !== undefined ||
@@ -464,6 +478,7 @@ export async function createDesktop(
         o.suggestForm !== undefined,
         o.suggest !== undefined,
         applying,
+        fields,
       ].filter(Boolean).length === 1 &&
         o.discoverForm === undefined &&
         !o.menus &&
@@ -480,10 +495,25 @@ export async function createDesktop(
         o.approveVisible === undefined &&
         !o.allowTool?.length &&
         !o.allowControl?.length &&
-        !!o.confirmEdit === applying &&
-        !!o.confirmTrials === applying,
+        !!o.confirmEdit === writing &&
+        !!o.confirmTrials === writing,
       scopeError,
     )
+    if (fields) {
+      check(
+        o.discoverFields === true &&
+          o.model === undefined &&
+          o.endpoint === undefined &&
+          !o.readOnly &&
+          (o.approveFields === undefined || /^[a-f0-9]{64}$/.test(o.approveFields)),
+        'FIELDS_SCOPE',
+      )
+      const app = await getDesktopSource(target, { ...o, confirmEdit: false, confirmTrials: false })
+      return openDesktop(app, undefined, undefined, {
+        fields: true,
+        approveFields: o.approveFields,
+      })
+    }
     if (applying) {
       check(
         o.model === undefined &&
@@ -638,6 +668,7 @@ export async function openDesktop(
         )
     }
     const chosen = choose(source, start, candidates)
+    const fields = request && 'fields' in request ? windowInventory(start, candidates) : undefined
     if (source.suggestions)
       verifySuggestions(source, candidates, windowInventory(start, candidates))
     if (source.formResult) {
@@ -650,9 +681,9 @@ export async function openDesktop(
     // scheduling margin before editing, preserving full-window comparisons.
     const waitForStatus =
       source.linux &&
-      (source.discoverEffects || source.formResult || source.suggestions) &&
+      (source.discoverEffects || source.formResult || source.suggestions || fields) &&
       start.lines.length > 0 &&
-      chosen.some((c) => c.control.kind === 'multiline')
+      (fields?.inputs ?? chosen).some((c) => c.control.kind === 'multiline')
     const next = async () => {
       await host.close()
       host = await startApp(source, bridge)
@@ -676,6 +707,34 @@ export async function openDesktop(
       ...(source.operationApproval ? { operationProposal: group } : {}),
     }
 
+    const bindingFor = (controls: Candidate[]): TaskBinding => ({
+      start,
+      finish: group?.finish ?? proposal?.finish,
+      actions: controls.map((c) => c.name),
+      next,
+      close,
+      locate: (view, i) => locate(view, controls[i]!.control),
+      perform: (view, target, value) => perform(host, view, target, value),
+      read: () => settle(host),
+      readings: (view) =>
+        Object.fromEntries([
+          ...view.lines.map((line, i) => ['line:' + i, line]),
+          ...candidates.flatMap(({ name, control }) => {
+            const c = locate(view, control)
+            return c && typeof c.value === 'string' ? [[name, c.value]] : []
+          }),
+        ]),
+    })
+    const fieldPreview =
+      fields && request && 'fields' in request
+        ? await discoverFields(
+            bindingFor(fields.inputs),
+            approval,
+            candidates,
+            fields,
+            request.approveFields,
+          )
+        : undefined
     if (
       source.suggestions ||
       source.discoverEffects ||
@@ -685,24 +744,7 @@ export async function openDesktop(
       source.task ||
       source.operationApproval
     ) {
-      const binding: TaskBinding = {
-        start,
-        finish: group?.finish ?? proposal?.finish,
-        actions: chosen.map((c) => c.name),
-        next,
-        close,
-        locate: (view, i) => locate(view, chosen[i]!.control),
-        perform: (view, target, value) => perform(host, view, target, value),
-        read: () => settle(host),
-        readings: (view) =>
-          Object.fromEntries([
-            ...view.lines.map((line, i) => ['line:' + i, line]),
-            ...candidates.flatMap(({ name, control }) => {
-              const c = locate(view, control)
-              return c && typeof c.value === 'string' ? [[name, c.value]] : []
-            }),
-          ]),
-      }
+      const binding = bindingFor(chosen)
       async function learn() {
         if (source.suggestions)
           return learnDesktopBatch(binding, source.suggestions.plans, candidates, expected)
@@ -838,6 +880,7 @@ export async function openDesktop(
     return {
       source,
       preview:
+        fieldPreview ??
         suggestion ??
         (group !== undefined
           ? { operationProposal: group }
