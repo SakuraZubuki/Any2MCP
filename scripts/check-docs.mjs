@@ -31,6 +31,7 @@ function localFile(path, context) {
 
 for (const file of [
   join(root, 'README.md'),
+  join(root, 'README.en.md'),
   index,
   ...files.map((name) => join(directory, name)),
 ]) {
@@ -140,5 +141,5 @@ console.log(
     examples.size +
     ' script paths checked across ' +
     files.length +
-    ' guides and two READMEs.',
+    ' guides and three READMEs.',
 )

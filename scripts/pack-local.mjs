@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 if (!manifest.private || manifest.name !== 'any2mcp' || !process.env.npm_execpath)
-  throw new Error('Use npm run pack:local in the private Any2MCP checkout.')
+  throw new Error('Use npm run pack:local in the Any2MCP source checkout.')
 const tmp = await mkdtemp(join(tmpdir(), 'any2mcp-package-'))
 const hash = (data) => createHash('sha256').update(data).digest('hex')
 try {

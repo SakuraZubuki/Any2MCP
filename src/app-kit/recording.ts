@@ -105,7 +105,7 @@ export const recipeSchema = z.strictObject({
     .min(1)
     .max(32)
     .describe(
-      'Fixed arguments of the list command, optionally with a single approved scope after the first token. Omit the executable and all sample output.',
+      'Internal verification only. Give the fixed list arguments without executable or output, optionally with one approved scope after the first token. For a user-callable list or search tool, also set lookup.',
     ),
   format: z.enum(['lines', 'json', 'json-pages']),
   fileDirectory: file
@@ -133,7 +133,7 @@ export const recipeSchema = z.strictObject({
   lookup: z
     .strictObject({ ...named, fields: z.array(identifier).min(1).max(12) })
     .describe(
-      'Optional exact search. List the logical fields that the owner consents to disclose from existing records.',
+      'Required for user-facing listing or search. Choose a tool name and the logical fields the owner consents to disclose. Omit to keep reads internal.',
     )
     .optional(),
   edit: z

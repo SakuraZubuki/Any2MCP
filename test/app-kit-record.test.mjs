@@ -442,6 +442,15 @@ test(
       const proposed = await call(planner, 'a2m_draft', draft)
       assert.equal(proposed.executed, false)
       assert.deepEqual(await load(proposed.file), recipe)
+      assert.deepEqual(proposed.proposedTools, { append: 'create_card', lookup: null, edit: null })
+      const lookup = { name: 'list_cards', description: 'List cards', fields: ['title'] }
+      const searchable = await call(planner, 'a2m_draft', { ...draft, lookup })
+      assert.deepEqual(searchable.proposedTools, {
+        append: 'create_card',
+        lookup: 'list_cards',
+        edit: null,
+      })
+      assert.deepEqual(await load(proposed.file), recipe)
       await writeFile(executable, source + '// new program')
       await assert.rejects(call(planner, 'a2m_draft', draft), /APP_KIT_CHANGED/)
       await writeFile(executable, source)

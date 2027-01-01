@@ -111,6 +111,11 @@ export async function draft(directory: string, pin: string, raw: unknown) {
   return {
     file,
     executed: false,
+    proposedTools: {
+      append: recipe.action.id,
+      lookup: recipe.lookup?.name ?? null,
+      edit: recipe.edit?.name ?? null,
+    },
     argv: recipeArguments(recipe),
     ...(scope && { scope }),
     writes: recipe.examples.length + (recipe.edit?.examples.length ?? 0),

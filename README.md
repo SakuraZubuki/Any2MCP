@@ -1,6 +1,8 @@
 # Any2MCP
 
-用自己的 Agent 和几组示范，把授权软件的一项操作做成可验证的 MCP 工具。**私有开发者原型**。接入需要可用的命令、可观察的窗口或可信适配器。当前无法为任意软件自动生成服务，也无法保证模型独立完成任务。
+简体中文 · [English](README.en.md) · [下载 v0.79.1 原型](https://github.com/SakuraZubuki/Any2MCP/releases/tag/v0.79.1)
+
+用自己的 Agent 和几组示范，把授权软件的一项操作做成可验证的 MCP 工具。**公开开发者原型**。接入需要可用的命令、可观察的窗口或可信适配器。当前无法为任意软件自动生成服务，也无法保证模型独立完成任务。
 
 | 你手里的材料 | 建议入口 | 通过后能确认什么 |
 | --- | --- | --- |
@@ -10,7 +12,33 @@
 
 `node dist/cli.js --help-all` 列出实验和兼容命令。0.71 起，独立示例改用 `npm run build` 后直接执行 [指南](docs/README.md) 中的 `node examples/…` 命令。
 
-[陌生软件接入实测](docs/validation.md#第三轮冻结验收)分别报告原版接入、修复后复测和独立 Agent 调用。最新一轮四款应用在原版上均未通过。修复后两款编辑器可用，播放器仍依赖专用适配器，计算器仍无法定位乘号。
+[第三轮陌生软件测试](docs/validation.md#第三轮冻结验收)的四款应用首次接入均未通过。此后，[文件追加测试](docs/validation.md#直接学习文件追加)通过通用规则接入了 cmus，并在 Quod Libet 和 GNU tar 上完成复测。测试只覆盖指定文件、允许的操作和可回读的结果。
+
+## 快速试用
+
+准备 Node.js 20.19+ 和 npm。以下命令安装 GitHub 发布包，用内置示范生成本地 MCP 服务，无需模型或外部账号。当前未附许可证。
+
+```sh
+mkdir any2mcp-demo && cd any2mcp-demo
+npm init -y
+npm install --ignore-scripts --no-audit --no-fund https://github.com/SakuraZubuki/Any2MCP/releases/download/v0.79.1/any2mcp-0.79.1-14b5373a7517.tgz
+CLI=./node_modules/.bin/any2mcp
+"$CLI" --version
+"$CLI" app-kit init --demo --out lab
+"$CLI" app-kit build lab
+```
+
+将最后一条命令返回的 `config` 路径指向的 `mcp.json` 接入支持 stdio 的 MCP 客户端。应能看到 `like_track`、`add_to_playlist`、`start_meeting` 和 `schedule_meeting`。这四项演示只写入 `lab` 下的本地文件。
+
+例如调用 `add_to_playlist`，传入 `{"playlistId":"rainy","trackId":"track42","requestId":"playlist-demo-0001"}`。首次应返回 `approval_required`。将返回的 `request` 摘要赋给 `REQUEST`，在终端核对参数和 `lab/adapter.mjs` 后才执行审批。
+
+```sh
+"$CLI" app-kit review lab "$REQUEST"
+# 确认此操作符合预期后再运行下一行
+"$CLI" app-kit review lab "$REQUEST" --confirm-write
+```
+
+用相同参数再调用一次，预期返回 `verified`。重连后重放同一请求应返回 `prior_confirmation` 和同一记录 ID。[安装与接入指南](docs/installation.md)介绍如何换成自己的软件。
 
 ## 用自己的 Agent 开发业务工具
 

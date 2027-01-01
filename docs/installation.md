@@ -25,7 +25,7 @@ CLI=./node_modules/.bin/any2mcp
 "$CLI" app-kit inspect /usr/bin/calibredb --out .any2mcp/program
 ```
 
-把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。`format` 为 `json` 时列表须为 JSON 数组，并指定唯一稳定的 `idField`。为 `lines` 时省略 `idField`，每行一项且不重复。前两步都不会启动程序。把草案路径赋给 `RECIPE`，预览将执行的命令。
+把返回的 `author.json` 接入 Agent。请它用 `a2m_catalog` 查看程序，用 `a2m_draft` 提议一个动作，包含列表查询 `read` 和 3 至 12 组变化的合成参数 `args` 与对应的命令参数 `argv`。命令参数都省略程序名。`format` 为 `json` 时列表须为 JSON 数组，并指定唯一稳定的 `idField`。为 `lines` 时省略 `idField`，每行一项且不重复。前两步都不会启动程序。`read` 仅供内部核验。用户还需要查询工具时，应在草案中另填 `lookup` 的名称、说明和允许公开的字段。保存后检查 `proposedTools`，其中 `lookup` 为 `null` 表示没有申请公开查询。仍须单独批准、发布才能调用。把草案路径赋给 `RECIPE`，预览将执行的命令。
 
 对逐行输出 JSON 数组的程序，可用 `format: "json-pages"` 和整数 `pages` 指定 1 至 366 行，空数组也占一行。记录 ID 必须跨行唯一。
 
