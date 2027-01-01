@@ -75,6 +75,30 @@ CLI=./node_modules/.bin/any2mcp
 
 源码仓库中 `examples/app-kit/tmeet.mjs` 演示用[腾讯会议官方 CLI](https://cloud.tencent.com/document/product/1095/133827)预约未来的普通会议并按 ID 查询。只保留 `schedule_meeting`，参考演示中的 `subject`、`start_time`、`duration`，改用自己的非敏感示范和真实动作说明。手动核对程序路径、摘要和登录账号。`examples/app-kit/ncm.mjs` 是关闭的[网易云歌单](https://github.com/NetEase/skills)模板，仍需依据已授权客户端的帮助和脱敏输出实现账号、歌单成员和添加操作的映射。均只做了离线模拟测试。
 
+## 从软件窗口学习业务工具
+
+准备[Linux 窗口镜像](#从-linux-窗口生成工具) `IMAGE`。这里只用可信、可丢弃的空窗口和合成数据。预览会启动程序，控件标题会提供给 Agent，目录不提供字段值。
+
+```sh
+"$CLI" app-kit window /usr/bin/mousepad --linux-image "$IMAGE" --confirm-open --out .any2mcp/window-studio
+```
+
+把返回的 `author.json` 交给你的 Agent。可以这样描述任务。
+
+> 用 a2m_catalog 查找正文框。创建 invite，参数 topic 和 host。训练用 Launch、Ivy 和 Design、Sam，留出 Roadmap、Lee。每份期望正文两行，第一行为 Topic 后跟一个空格和主题，第二行为 Host 后跟一个空格和主持人。把正文框的工具名填到 compose，设置 repeat 为 true。用 a2m_plan 检查模板，用 a2m_draft 保存并返回文件路径。
+
+也可以只给输入和期望输出让系统推荐控件，指定 `search` 限定候选，或在每组训练里写 `steps` 指定操作顺序。三种方式和 `compose` 互斥。参数均为字符串。模板每个参数只替换一次，值不换行。整数范围控件只演示整数时只接受规范整数字符串。
+
+把草案路径赋给 `DRAFT`，先单独执行第一行。核对程序、镜像、可操作的控件、样本和目标路径后，把 `approval` 赋给 `APPROVAL` 再执行第二行。
+
+```sh
+"$CLI" app-kit record-window "$DRAFT" --out .any2mcp/window-service
+"$CLI" app-kit record-window "$DRAFT" --out .any2mcp/window-service \
+  --approve "$APPROVAL" --confirm-open --confirm-edit --confirm-trials
+```
+
+将输出的 `mcp.json` 接入客户端，试用 `desktop_task_invite` 和 `desktop_read`。本次授权允许反复启动和编辑测试窗口，后续业务调用不会逐次请求确认。仅用于可安全重复的操作，不能用于真实发送邀请、会议预约或支付。
+
 ## 从三组示范生成第一个查表工具
 
 将工单表保存为 `lanes.csv`，第四行留给客户端试用。

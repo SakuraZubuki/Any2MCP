@@ -22,6 +22,19 @@ ANY2MCP_COLLECTION_IMAGE=$(docker image inspect --format '{{.Id}}' any2mcp-colle
 
 Taskwarrior 示例源于 v0.67 的一次独立 Agent 试接。它只读使用说明、MCP 工具定义与程序帮助，用首份草案实现了项目和任务名映射。临时目录禁止直接执行安装入口，改由 Node 启动后通过。现在的自动化测试会重放该草案，不能据此估计新应用的接入成功率。
 
+## 从软件窗口学习业务工具
+
+先按[下节](#桌面软件)准备 `IMG` 和 `FORMS`。以下四项均使用真实 Linux 应用、隔离窗口和 stdio MCP 客户端。
+
+```sh
+docker build --target bluefish -t any2mcp-bluefish:0.69 - < examples/desktop-live/Dockerfile
+BLUEFISH=$(docker image inspect --format '{{.Id}}' any2mcp-bluefish:0.69)
+ANY2MCP_WINDOW_IMAGE="$IMG" ANY2MCP_WINDOW_FORMS_IMAGE="$FORMS" ANY2MCP_BLUEFISH_IMAGE="$BLUEFISH" \
+  node --test test/app-kit-window-live.test.mjs
+```
+
+每项用两组训练和一组独立验证，生成服务后换新输入并核对回读与文本资源。Bluefish 从输入和状态栏读数推荐正文框，Pluma 从三个无序候选找出标题大小写操作，Mousepad 从示范生成三字段会议文稿。Gcolor3 的 RGB 转换最初由独立 Agent 只看命令帮助和开发用 MCP 设计，复测包含黑、白、重连以及小数拒绝。窗口测试不涉及真实账号。
+
 ## 桌面软件
 
 `node --test test/app-kit*.test.mjs` 通过真实 stdio 客户端验证开发与业务两个服务，另用工单分配检查未知动作、歧义、留出验证和版本变化。音乐和会议演示在本地运行。第三方适配器使用模拟客户端，不代表真实账号已接通。

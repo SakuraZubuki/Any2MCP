@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { z } from 'zod'
 import { ensureDesktop as check, type DesktopControl, type DesktopView } from './desktop-host.js'
 import { hash, taskOutput, taskString, type DesktopLesson, type DesktopTask } from './local.js'
-import { expandTrace, inferTrace, type Plan, type Trace } from './desktop-trace.js'
+import { expandTrace, inferTrace, stepInputs, type Plan, type Trace } from './desktop-trace.js'
 import { inferRelation, matchesRelation, type Relation } from './desktop-relation.js'
 import { equationDisplay, equationResult } from './desktop-keypad.js'
 import { findTask } from './desktop-task-search.js'
@@ -33,6 +33,7 @@ const trial = z.strictObject({
 })
 type Trial = z.infer<typeof trial>
 const stamp = (view: DesktopView) => hash(JSON.stringify(view))
+const integer = /^(?:0|-?[1-9][0-9]{0,9})$/
 const decimal = /^-?(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?$/
 function taskControl(name: string, spec: Candidate['control']) {
   const { kind, label, groups } = spec
@@ -92,30 +93,44 @@ function compile(
   controls: Controls,
   plan: Plan,
   relation: Relation | undefined,
+  training: DesktopTask['training'],
   argumentPattern?: RegExp,
 ) {
   const names = controls.map((c) => c.name)
   const digits = Object.keys(plan.digits).sort().join('')
   const inputSchema: Record<string, z.ZodString> = {}
-  for (const key of new Set(plan.steps.flatMap((s) => (s.kind === 'fixed' ? [] : [s.input])))) {
-    const steps = plan.steps.filter((s) => s.kind !== 'fixed' && s.input === key)
+  for (const key of new Set(plan.steps.flatMap(stepInputs))) {
+    const steps = plan.steps.filter((s) => stepInputs(s).includes(key))
     let field = taskString
     if (steps.some((s) => s.kind === 'keys'))
       field = field.max(6).regex(new RegExp('^[' + digits + ']+$'))
     if (relation) field = field.max(6).regex(/^(?:0|[1-9][0-9]*)$/)
     const limits: string[] = []
+    // A whole-number demonstration cannot prove that a slider accepts fractions.
+    const integral =
+      training.every((row) => integer.test(row.input[key]!)) &&
+      steps.some((s) => {
+        if (s.kind !== 'value') return false
+        const spec = controls.find((c) => c.name === s.tool)?.spec
+        return spec?.kind === 'range' && Number.isInteger(spec.min) && Number.isInteger(spec.max)
+      })
     for (const s of steps) {
-      if (s.kind !== 'value') continue
+      if (s.kind !== 'value' && s.kind !== 'template') continue
       const control = controls.find((c) => c.name === s.tool)!
       if (control.kind === 'range') {
-        field = field.max(19).regex(decimal)
+        field = field.max(19).regex(integral ? integer : decimal)
         limits.push(control.spec.min + ' to ' + control.spec.max)
       }
-      if (control.kind === 'text') field = field.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
+      if (control.kind === 'text' || s.kind === 'template')
+        field = field.regex(/^[^\p{Cc}\u2028\u2029]+$/u)
     }
     if (argumentPattern) field = field.regex(argumentPattern)
     inputSchema[key] = limits.length
-      ? field.describe('Decimal string within ' + [...new Set(limits)].join(' and '))
+      ? field.describe(
+          (integral ? 'Integer' : 'Decimal') +
+            ' string within ' +
+            [...new Set(limits)].join(' and '),
+        )
       : field
   }
   const schema = z.strictObject(inputSchema)
@@ -130,6 +145,8 @@ function compile(
         const i = names.indexOf(tool)
         const spec = controls[i]?.spec
         check(spec, 'TASK_SCOPE')
+        if (spec.kind === 'text')
+          check(value !== undefined && /^[^\p{Cc}\u2028\u2029]+$/u.test(value), 'TASK_INPUT')
         if (spec.kind !== 'range') return { i, value }
         const n = Number(value)
         check(
@@ -147,6 +164,32 @@ function compile(
   return { inputSchema, prepare }
 }
 type Prepared = ReturnType<ReturnType<typeof compile>['prepare']>
+
+function checkExamples(
+  lesson: DesktopTask,
+  prepare: (raw: unknown) => Prepared,
+  relation: Relation | undefined,
+  trace?: ReturnType<typeof tracePlan>,
+) {
+  return [...lesson.training, ...lesson.heldOut].map(({ input, output }, i) => {
+    const prepared = prepare(input)
+    if (trace && i < trace.training.length)
+      check(same(prepared.steps, trace.training[i]!.steps), 'TASK_TRACE')
+    if (relation) check(matchesRelation(relation, input, output), 'TASK_RELATION')
+    return { prepared, output }
+  })
+}
+
+// Drafts are checked against the exact compiler used by the live service.
+// No desktop binding exists at this stage. A path still needs real trials.
+export function previewTrace(chosen: Candidate[], lesson: DesktopLesson) {
+  const controls = chosen.map((c) => taskControl(c.name, c.control))
+  const relation = validateTaskExamples(lesson)
+  const trace = tracePlan(controls, lesson)
+  const { prepare } = compile(controls, trace.plan, relation, lesson.training)
+  const samples = checkExamples(lesson, prepare, relation, trace)
+  return { plan: trace.plan, executions: samples.map((t) => t.prepared.steps) }
+}
 
 type Probe = { states: string[]; readings: Record<string, string>; disabled?: true }
 async function calibrate(
@@ -217,7 +260,7 @@ async function calibrate(
         relation,
         initial,
         (candidate) => {
-          const { prepare } = compile(controls, candidate, relation)
+          const { prepare } = compile(controls, candidate, relation, lesson.training)
           // An out-of-range training assignment excludes that mapping before
           // any dispatch. Driver failures during an actual probe must propagate.
           try {
@@ -251,16 +294,16 @@ async function calibrate(
         finish,
       )
   const plan = trace?.plan ?? found!.winner.plan
-  const { inputSchema, prepare } = compile(controls, plan, relation, operation?.argumentPattern)
+  const { inputSchema, prepare } = compile(
+    controls,
+    plan,
+    relation,
+    lesson.training,
+    operation?.argumentPattern,
+  )
   // Only the single winning plan sees held-out inputs. A failed challenge
   // must never choose another plan or switch to weaker verification.
-  const tests = [...lesson.training, ...lesson.heldOut].map(({ input, output }, i) => {
-    const prepared = prepare(input)
-    if (trace && i < trace.training.length)
-      check(same(prepared.steps, trace.training[i]!.steps), 'TASK_TRACE')
-    if (relation) check(matchesRelation(relation, input, output), 'TASK_RELATION')
-    return { prepared, output }
-  })
+  const tests = checkExamples(lesson, prepare, relation, trace)
   const proofs: Trial[][] = []
   const stored =
     expected &&

@@ -23,6 +23,10 @@ FROM catalog AS drafts
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y gedit gnome-calculator && rm -rf /var/lib/apt/lists/*
 USER app
 
+FROM catalog AS bluefish
+RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y bluefish && rm -rf /var/lib/apt/lists/*
+USER app
+
 FROM catalog AS panels
 RUN DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=24 install --no-install-recommends -y gnome-text-editor qalculate-gtk && rm -rf /var/lib/apt/lists/*
 USER app

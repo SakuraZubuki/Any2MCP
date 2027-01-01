@@ -73,7 +73,7 @@ test('learned desktop task re-derives the plan without writing on reconnect or r
   )
   assert.equal((await read.run({})).text, '')
   assert.throws(() => file.read(), /TASK_MISSING/)
-  for (const n of ['11', '-1', '-0', '01', '3.0', '3\n', '', 1])
+  for (const n of ['11', '-1', '-0', '01', '3.0', '3.5', '3\n', '', 1])
     await assert.rejects(run.run({ n }), /TASK_INPUT/)
   assert.deepEqual(b.log, [[]])
   assert.equal((await run.run({ n: '0' })).text, 'R0')
@@ -86,6 +86,22 @@ test('learned desktop task re-derives the plan without writing on reconnect or r
   assert.equal((await read.run({})).text, 'R9')
   await app.close()
   assert.throws(() => file.read(), /TASK_MISSING/)
+})
+
+test('range tasks need a demonstration before accepting fractional input', async () => {
+  const fractional = structuredClone(form)
+  fractional.heldOut[0] = { input: { n: '3.5' }, output: 'R3.5' }
+  const b = application()
+  await assert.rejects(learnDesktopTask(b, fractional), /TASK_INPUT/)
+  assert.deepEqual(b.log, [[]])
+  fractional.training[0] = {
+    input: { n: '2.5' },
+    steps: [{ tool: 'Scale', value: '2.5' }, 'Edit › Render'],
+    output: 'R2.5',
+  }
+  const app = await learnDesktopTask(b, fractional)
+  assert.equal((await app.tools[1].run({ n: '4.5' })).text, 'R4.5')
+  await app.close()
 })
 
 test('desktop task requires exact grants, variable examples and explicit repeat before writing', async () => {

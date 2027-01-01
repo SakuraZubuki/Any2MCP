@@ -1,17 +1,44 @@
 import { digitForLabel } from './desktop-keypad.js'
+import { taskString } from './local.js'
 
 export type Action = { tool: string; value?: string }
 export type Trace = { input: Record<string, string>; steps: Action[]; output: string }
 type Control = { name: string; kind: string; label: string }
+type Part = string | { input: string }
 type Step =
   | { kind: 'fixed'; tool: string }
   | { kind: 'value'; tool: string; input: string }
+  | { kind: 'template'; tool: string; parts: Part[] }
   | { kind: 'keys'; input: string }
 export type Plan = { steps: Step[]; digits: Record<string, string> }
 
 const maxSteps = 24
+const maxFields = 3
 function check(condition: unknown, code: string): asserts condition {
   if (!condition) throw new Error('DESKTOP_TRACE_' + code)
+}
+
+function checkText(value: string) {
+  check(value.length <= 512, 'LIMIT')
+  check(taskString.safeParse(value).success, 'INPUT')
+}
+
+export function stepInputs(step: Step): string[] {
+  if (step.kind === 'fixed') return []
+  if (step.kind !== 'template') return [step.input]
+  const { parts } = step
+  check(Array.isArray(parts) && parts.length >= 2 && parts.length <= 2 * maxFields + 1, 'INPUT')
+  const fields: string[] = []
+  for (const [i, part] of parts.entries()) {
+    if (typeof part === 'string') {
+      check(typeof parts[i - 1] !== 'string', 'INPUT')
+    } else {
+      check(part && typeof part.input === 'string' && !fields.includes(part.input), 'INPUT')
+      fields.push(part.input)
+    }
+  }
+  check(fields.length >= 1 && fields.length <= maxFields, 'INPUT')
+  return fields
 }
 
 function checkInput(input: Trace['input'], fields: string[]) {
@@ -27,13 +54,19 @@ function checkInput(input: Trace['input'], fields: string[]) {
 
 export function expandTrace(plan: Plan, input: Trace['input']): Action[] {
   check(plan.steps.length > 0 && plan.steps.length <= maxSteps, 'LIMIT')
-  const fields = new Set(plan.steps.flatMap((s) => (s.kind === 'fixed' ? [] : [s.input])))
+  const fields = new Set(plan.steps.flatMap(stepInputs))
   checkInput(input, [...fields])
   const actions: Action[] = []
   for (const step of plan.steps) {
     if (step.kind === 'fixed') actions.push({ tool: step.tool })
     else if (step.kind === 'value') actions.push({ tool: step.tool, value: input[step.input]! })
-    else {
+    else if (step.kind === 'template') {
+      const parts = step.parts.map((part) => (typeof part === 'string' ? part : input[part.input]!))
+      for (const part of parts) checkText(part)
+      const value = parts.join('')
+      checkText(value)
+      actions.push({ tool: step.tool, value })
+    } else {
       check(step.kind === 'keys', 'INPUT')
       const value = input[step.input]!
       check(value.length <= maxSteps - actions.length, 'LIMIT')
@@ -48,10 +81,52 @@ export function expandTrace(plan: Plan, input: Trace['input']): Action[] {
   return actions
 }
 
+function inferTemplates(writes: string[], inputs: { key: string; values: string[] }[]) {
+  const matches: { mask: number; parts: Part[] }[] = []
+  const first = writes[0]!
+  if (writes.every((s) => s === first)) return matches
+
+  // At a given first-row offset and mask, every row consumed the same number
+  // of literal units plus its own field lengths. Thus all paths to that state
+  // have identical suffixes. Keep two to detect ambiguity, never a third.
+  const visits = Array.from({ length: 1 << inputs.length }, () => new Uint8Array(first.length + 1))
+  function walk(at: number[], mask: number, parts: Part[]) {
+    const paths = visits[mask]!
+    const start = at[0]!
+    while (true) {
+      const pos = at[0]!
+      if (paths[pos]! >= 2) return
+      paths[pos]!++
+      const prefix = pos > start ? [...parts, first.slice(start, pos)] : parts
+      if (pos === first.length) {
+        // A bare field is already represented by a value step.
+        if (prefix.length > 1 && writes.every((s, i) => at[i] === s.length))
+          matches.push({ mask, parts: prefix })
+        return
+      }
+      for (const [index, { key, values }] of inputs.entries()) {
+        const bit = 1 << index
+        if (mask & bit || !writes.every((s, i) => s.startsWith(values[i]!, at[i]))) continue
+        const next = at.map((offset, i) => offset + values[i]!.length)
+        walk(next, mask | bit, [...prefix, { input: key }])
+      }
+      // Only a literal shared verbatim by every demonstration may be skipped.
+      if (!writes.every((s, i) => s[at[i]!] === first[pos])) return
+      for (let i = 0; i < at.length; i++) at[i]!++
+    }
+  }
+  walk(
+    writes.map(() => 0),
+    0,
+    [],
+  )
+  return matches
+}
+
 export function inferTrace(training: Trace[], controls: Control[]): Plan {
   check(Array.isArray(training) && training.length >= 2 && training.length <= 7, 'LIMIT')
   const fields = Object.keys(training[0]?.input ?? {}).sort()
-  check(fields.length >= 1 && fields.length <= 3, 'LIMIT')
+  check(fields.length >= 1 && fields.length <= maxFields, 'LIMIT')
   const approved = new Map(controls.map((c) => [c.name, c]))
   check(approved.size === controls.length && !approved.has(''), 'SCOPE')
   const labels = controls.filter((c) => c.kind === 'press').map((c) => digitForLabel(c.label))
@@ -65,15 +140,19 @@ export function inferTrace(training: Trace[], controls: Control[]): Plan {
       check(control && Object.keys(action).every((k) => k === 'tool' || k === 'value'), 'SCOPE')
       if (control.kind === 'press' || control.kind === 'menu')
         check(!Object.hasOwn(action, 'value'), 'SCOPE')
-      else
+      else {
         check(
           ['text', 'multiline', 'range'].includes(control.kind) && typeof action.value === 'string',
           'SCOPE',
         )
+        checkText(action.value)
+        if (control.kind === 'text') check(!/[\p{Cc}\u2028\u2029]/u.test(action.value), 'INPUT')
+      }
     }
   }
   const inputs = fields.map((key) => {
     const values = training.map((row) => row.input[key]!)
+    for (const value of values) checkText(value)
     check(new Set(values).size > 1, 'VARY')
     const numeric = values.every((v) => v.length <= maxSteps && /^[0-9]+$/.test(v))
     return { key, values, numeric }
@@ -83,6 +162,7 @@ export function inferTrace(training: Trace[], controls: Control[]): Plan {
   // A shared prefix might be a fixed key or the start of a longer input. Try
   // both, requiring every row to match and every field to be used at least once.
   const dead = new Set<string>()
+  const templates = new Map<string, ReturnType<typeof inferTemplates>>()
   const answers: Plan[] = []
   let unused = false
   let conflict = false
@@ -109,6 +189,23 @@ export function inferTrace(training: Trace[], controls: Control[]): Plan {
     const next = at.map((index) => index + 1)
     if (same && first.value === undefined)
       search(next, used, { steps: [...steps, { kind: 'fixed', tool: first.tool }], digits })
+    const kind = approved.get(first.tool)!.kind
+    if (same && (kind === 'text' || kind === 'multiline')) {
+      const id = at.join(',')
+      let choices = templates.get(id)
+      if (!choices) {
+        choices = inferTemplates(
+          current.map((s) => s!.value!),
+          inputs,
+        )
+        templates.set(id, choices)
+      }
+      for (const { mask, parts } of choices)
+        search(next, used | mask, {
+          steps: [...steps, { kind: 'template', tool: first.tool, parts }],
+          digits,
+        })
+    }
     for (const [index, { key, values, numeric }] of inputs.entries()) {
       const mask = used | (1 << index)
       if (same && current.every((s, i) => s!.value === values[i])) {

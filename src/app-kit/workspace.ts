@@ -14,7 +14,7 @@ import { inferArguments } from './infer.js'
 import { blankAdapter, demoKit } from './examples.js'
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url))
-function config(name: string, ...args: string[]) {
+export function config(name: string, ...args: string[]) {
   return { mcpServers: { [name]: { command: process.execPath, args: [cli, 'app-kit', ...args] } } }
 }
 const absent = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -31,7 +31,7 @@ export async function existing(path: string) {
     throw e
   }
 }
-async function createRoot(out: string) {
+export async function createRoot(out: string) {
   await mkdir(dirname(resolve(out)), { recursive: true, mode: 0o700 })
   await mkdir(resolve(out), { mode: 0o700 })
   return realpath(resolve(out))
