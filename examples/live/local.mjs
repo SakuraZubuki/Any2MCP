@@ -6,13 +6,13 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 
-// This convenience launcher only uses the reviewed local model. Other
-// compatible models can be selected by passing an endpoint to demo.mjs.
-const model = fileURLToPath(new URL('../../.any2mcp/models/Qwen3-4B-Q4_K_M.gguf', import.meta.url))
+// Use only a file and digest the operator has explicitly selected.
+const { ANY2MCP_MODEL_FILE: model, ANY2MCP_MODEL_SHA256: expected } = process.env
+if (!model || !expected || !/^[a-f0-9]{64}$/.test(expected))
+  throw new Error('Set ANY2MCP_MODEL_FILE and ANY2MCP_MODEL_SHA256 for the optional GGUF launcher.')
 const digest = createHash('sha256')
 for await (const chunk of createReadStream(model)) digest.update(chunk)
-if (digest.digest('hex') !== '7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5')
-  throw new Error('MODEL_CHANGED')
+if (digest.digest('hex') !== expected) throw new Error('MODEL_CHANGED')
 const socket = createServer()
 socket.listen(0, '127.0.0.1')
 await once(socket, 'listening')

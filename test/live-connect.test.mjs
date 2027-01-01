@@ -111,12 +111,19 @@ async function desktopPreview(t, override = {}, proposalOptions = {}) {
       ...(fields ? {fieldProposal,...(probing ? {fieldEvidence,suggestions:proposal,...probe} : preview)} : {}),
       ...(editing ? service : ['--auto','--auto-document','--discover-settings','--discover-stepper','--discover-choice'].some(flag=>args.includes(flag)) ? preview : {})}))`,
   )
-  return async (input, flags, target = 'Board.app') => {
+  return async (input, flags, target = 'Board.app', localModel = true) => {
     const file = join(dir, 'calls')
     await writeFile(file, '')
     const result = spawnSync(process.execPath, ['connect.mjs', target, '--installed', ...flags], {
       cwd: dir,
-      env: { HOME: dir, PATH: dir },
+      env: {
+        HOME: dir,
+        PATH: dir,
+        ...(localModel && {
+          ANY2MCP_MODEL_FILE: 'fixture.gguf',
+          ANY2MCP_MODEL_SHA256: 'a'.repeat(64),
+        }),
+      },
       input,
       encoding: 'utf8',
       timeout: 10000,
@@ -170,6 +177,11 @@ test('connect desktop passes only the explicit Linux image grant through preview
   assert.ok(result.agent.includes('--confirm-edit'))
   const i = result.agent.indexOf('--linux-image')
   assert.deepEqual(result.agent.slice(i, i + 2), flags)
+  const noModel = await run('OPEN\n\n读取\n', ['--window'], 'Board.app', false)
+  assert.equal(noModel.status, 0, noModel.stderr)
+  assert.deepEqual(noModel.agent, [])
+  assert.match(noModel.stdout, /未指定本机模型.*mcp\.json/)
+  assert.doesNotMatch(noModel.stdout, /输入任务让/)
   const local = await run('OPEN\n\n读取\n', ['--window'])
   assert.equal(local.status, 0, local.stderr)
   assert.ok(local.agent.includes('--agent') && !local.agent.includes('--linux-image'))

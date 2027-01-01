@@ -59,10 +59,17 @@ test('operation group approval cannot be implicit, mixed with other scopes or ap
 const base = { image: linuxImage, skip: !enabled || (process.platform !== 'linux' && !linuxImage) }
 const pair = (left, right) => ({ left, right })
 const rgb = (red, green, blue) => ({ red, green, blue })
+// Recorded operations from the two independent clients. Replay verifies the
+// application and tool contracts only. It does not re-score a model.
+const kcalc = [
+  ['desktop_add', pair('28', '47'), '75', 'two eight add four seven equals'],
+  ['desktop_subtract', pair('106', '39'), '67', 'one zero six subtract three nine equals'],
+  ['desktop_divide', pair('252', '12'), '21', 'two five two divide one two equals'],
+]
 const arithmetic = {
   cases: [
     ['desktop_divide', pair('132', '11'), '12'],
-    ['desktop_add', pair('28', '47'), '75'],
+    kcalc[0].slice(0, 3),
     ['desktop_multiply', pair('17', '23'), '391'],
     ['desktop_subtract', pair('201', '87'), '114'],
     ['desktop_divide', pair('720', '8'), '90'],
@@ -104,6 +111,7 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
         ' ',
       ),
     ...arithmetic,
+    cases: [...arithmetic.cases, ...kcalc.slice(1)],
   },
   {
     image: formsImage,
@@ -247,6 +255,49 @@ for (const { app, kind, image, skip, labels, menu, cases, invalid } of [
     },
   )
 }
+
+test(
+  'KCalc replays the same three goals through individual keys',
+  { skip: !enabled || !qtImage, timeout: 180000 },
+  async (t) => {
+    const root = await temporary(t)
+    const app = '/usr/bin/kcalc'
+    const open = { linuxImage: qtImage, confirmOpen: true }
+    const preview = await createLive('desktop', app, {
+      ...open,
+      auto: true,
+      out: join(root, 'view'),
+    })
+    const key = (word) => 'desktop_press_' + word
+    const allowTool =
+      'one zero add two three subtract four five multiply six seven divide eight nine equals'
+        .split(' ')
+        .map(key)
+    assert.deepEqual(
+      preview.operationProposal.controls.map((c) => c.name).sort(),
+      [...allowTool].sort(),
+    )
+    const out = join(root, 'keys')
+    const grant = { ...open, confirmEdit: true }
+    const service = await createLive('desktop', app, {
+      ...grant,
+      out,
+      confirmTrials: true,
+      approveVisible: preview.identity.approval,
+      allowTool,
+    })
+    assert.deepEqual(service.actions, ['desktop_read', ...allowTool])
+    for (const [, , answer, sequence] of kcalc)
+      await withLive(out, service.pin, grant, async (client) => {
+        for (const word of sequence.split(' ')) await call(client, key(word), {})
+        const { controls } = await call(client, 'desktop_read', {})
+        assert.deepEqual(
+          controls.filter((c) => c.kind === 'text').map((c) => c.value),
+          [answer],
+        )
+      })
+  },
+)
 
 const port = process.env.ANY2MCP_ATSPI_MODEL_PORT
 test(

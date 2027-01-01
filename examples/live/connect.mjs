@@ -1875,6 +1875,10 @@ async function run() {
   }
   console.log('可以把上方配置中的服务条目加入自己的 MCP 客户端。保留应用与服务的原始路径。')
   if ((discovery && !report.edit) || (!demo && !suggesting)) return
+  if (!suggesting && (!process.env.ANY2MCP_MODEL_FILE || !process.env.ANY2MCP_MODEL_SHA256)) {
+    console.log('未指定本机模型，已完成服务生成。可直接在自己的 Agent 中使用 mcp.json。')
+    return
+  }
   if (suggesting) {
     console.log('如输入新任务，将继续使用本机模型', pretty(model), pretty(endpoint))
     console.log(
