@@ -51,6 +51,11 @@ try {
     )
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
   assert.equal(metadata.private, true)
+  assert.equal(metadata.license, 'Apache-2.0')
+  assert.deepEqual(
+    await readFile(join(installed, 'LICENSE')),
+    await readFile(join(root, 'LICENSE')),
+  )
   assert.equal(metadata.scripts, undefined)
   assert.deepEqual(metadata.dependencies, pkg.dependencies)
   const cli = join(temp, 'node_modules', '.bin', 'any2mcp')

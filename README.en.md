@@ -1,10 +1,12 @@
-# Any2MCP
+# ![Any2MCP](docs/images/any2mcp.webp)
 
-[简体中文](README.md) · English · [Download v0.79.1](https://github.com/SakuraZubuki/Any2MCP/releases/tag/v0.79.1)
+[简体中文](README.md) · [Quick start](#run-the-local-demo) · [v0.79.1](https://github.com/SakuraZubuki/Any2MCP/releases/tag/v0.79.1) · [Apache-2.0](LICENSE)
 
-Turn one operation in an application you are authorized to use into a tool that an AI agent can call over the Model Context Protocol (MCP). For example, you can teach an agent to append a file to a queue, then give a second agent a server that exposes only the approved operations.
+**Turn an application action into an MCP tool your agent can call.** For example, show one agent how to add a track to a playlist. Give another agent a tool that can only add tracks to the playlist you chose.
 
-**Public developer prototype.** Bring a documented command, an observable application window, or a trusted adapter. Your agent proposes a mapping from examples. Any2MCP checks it against a held-out example and can verify the result of a call by reading the application again. Coverage depends on the application and the operation. Automatic support for arbitrary software remains a long-term goal.
+![Open author.json to read examples, check bindings with a2m_plan, review the plan, publish it with a2m_publish, then connect a client using mcp.json.](docs/images/workflow.en.svg)
+
+Any2MCP is a developer prototype for the Model Context Protocol (MCP). Start with an application you are authorized to use and a documented command, an observable window, or a trusted adapter. Verify each operation separately. Automatic support for arbitrary applications remains a long-term goal.
 
 ## Run the local demo
 
@@ -25,7 +27,12 @@ Expect version `0.79.1`. The [release](https://github.com/SakuraZubuki/Any2MCP/r
 
 1. Find `config` in the last command's output. It points to `lab/service-…/mcp.json`. Import its `mcpServers.app` entry into an MCP client that supports stdio. Keep the installation and workspace in place because the configuration uses absolute paths.
 2. List the tools. Expect `like_track`, `add_to_playlist`, `start_meeting`, and `schedule_meeting`. These four demo tools write local files under `lab`. Some tool descriptions are in Chinese.
-3. Call `add_to_playlist` with the following arguments.
+
+### Verify a playlist write
+
+![Adding track42 to rainy requires approval. After the verified write, replaying the request returns the same record ID.](docs/images/playlist.svg)
+
+Call `add_to_playlist` with the following arguments.
 
 ```json
 {
@@ -112,4 +119,6 @@ npm run verify
 
 Further reading in Chinese includes the [validation results](docs/validation.md), [architecture](docs/design.md), and [roadmap](docs/roadmap.md).
 
-No license is included in this prototype release.
+## License
+
+Any2MCP is licensed under the [Apache License 2.0](LICENSE). Third-party dependencies retain their own licenses.

@@ -27,11 +27,12 @@ try {
     ],
     { cwd: root, stdio: 'inherit' },
   )
-  const { name, version, description, engines, bin, dependencies } = manifest
+  const { name, version, description, license, engines, bin, dependencies } = manifest
   const runtime = {
     name,
     version,
     description,
+    license,
     private: true,
     type: 'module',
     engines,
@@ -56,6 +57,7 @@ try {
   await mkdir(join(staging, 'runtime/linux'), { recursive: true })
   await copyFile(join(root, 'runtime/linux/Inspect.py'), join(staging, 'runtime/linux/Inspect.py'))
   await copyFile(join(root, 'runtime/linux/Session.py'), join(staging, 'runtime/linux/Session.py'))
+  await copyFile(join(root, 'LICENSE'), join(staging, 'LICENSE'))
   await copyFile(join(root, 'docs/installation.md'), join(staging, 'README.md'))
   const [archive] = JSON.parse(
     execFileSync(
@@ -70,6 +72,7 @@ try {
     'runtime/linux/Session.py',
     'runtime/linux/Inspect.py',
     'package.json',
+    'LICENSE',
     'README.md',
     'examples/desktop/MeasureDesk.swift',
     'dist/cli.js',

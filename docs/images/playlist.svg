@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="254" viewBox="0 0 1120 254" role="img" aria-labelledby="title desc">
+  <title id="title">add_to_playlist · track42 → rainy</title>
+  <desc id="desc">For request playlist-demo-0001, the first call requires approval. The verified write and a replay after reconnecting both return record ID 7032363b…</desc>
+  <style>
+    .compact { display: none }
+    @media (max-width: 580px) {
+      .metadata, .args { display: none }
+      .compact { display: inline }
+      .status { font-size: 34px }
+      .input { transform: translate(-25px, 0) }
+      .action { font-size: 32px; transform: translateY(15px) }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".2">
+      <stop stop-color="#0b203c"/><stop offset=".49" stop-color="#061226"/><stop offset="1" stop-color="#030b1a"/>
+    </linearGradient>
+    <linearGradient id="vinyl" x2=".8" y2="1">
+      <stop stop-color="#8edbff"/><stop offset=".23" stop-color="#145384"/>
+      <stop offset=".49" stop-color="#091e47"/><stop offset=".75" stop-color="#155986"/><stop offset="1" stop-color="#5deacb"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x2=".35" y2="1">
+      <stop stop-color="#646cff"/><stop offset=".61" stop-color="#29bdec"/><stop offset="1" stop-color="#a6fce6"/>
+    </linearGradient>
+    <clipPath id="cover"><rect x="38" y="74" width="106" height="106" rx="8"/></clipPath>
+  </defs>
+  <rect width="1120" height="254" rx="18" fill="url(#bg)"/>
+  <g stroke="#98eaff">
+    <circle cx="137" cy="127" r="51" fill="url(#vinyl)" stroke-width="1.5"/>
+    <g fill="none" opacity=".5">
+      <circle cx="137" cy="127" r="46"/><circle cx="137" cy="127" r="41"/>
+      <circle cx="137" cy="127" r="36"/><circle cx="137" cy="127" r="31"/>
+    </g>
+    <circle cx="137" cy="127" r="19" fill="#6dcaff"/>
+  </g>
+  <g clip-path="url(#cover)">
+    <rect x="38" y="74" width="106" height="106" fill="url(#sleeve)"/>
+    <circle cx="107" cy="108" r="17" fill="#d1fbfc"/>
+    <path d="M35 141 71 110 112 145 143 128 157 155V188H35Z" fill="#214995"/>
+    <path d="M34 158 66 136 80 142 127 119 148 131V183H34Z" fill="#082a59"/>
+    <path d="M32 154Q68 170 88 151T151 149V185H30Z" fill="#091833"/>
+    <path d="M42 99 54 80M46 113 67 79M71 96 83 77M130 96 144 73M129 114 144 90" fill="none" stroke="#cefaff" stroke-width="2" opacity=".65"/>
+  </g>
+  <rect x="38" y="74" width="106" height="106" rx="8" stroke="#a5e2ff" stroke-width="1.6" fill="none"/>
+  <path d="M512 32V222" stroke="#304561" stroke-width="1.5"/>
+  <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="22">
+    <g class="input">
+      <text class="action" x="217" y="93" font-weight="bold" font-size="27" fill="#f3faff">add_to_playlist</text>
+      <text class="compact" x="217" y="162" font-size="30" fill="#80e7ff">track42 → rainy</text>
+      <g class="args" fill="#abc2e0">
+        <text x="217" y="136">trackId</text>
+        <text x="217" y="173">playlistId</text>
+      </g>
+      <g class="args value" fill="#80e7ff">
+        <text x="369" y="136">"track42"</text>
+        <text x="369" y="173">"rainy"</text>
+      </g>
+    </g>
+    <g class="status" font-size="24">
+      <text x="618" y="66" fill="#ffda91">approval_required</text>
+      <text x="618" y="135" fill="#7df5cc">verified</text>
+      <text x="618" y="204" fill="#90dafe">prior_confirmation</text>
+    </g>
+    <g class="metadata" font-size="21" fill="#bed3ef">
+      <text x="913" y="66">id  —</text>
+      <text x="913" y="135">id  7032363b…</text>
+      <text x="913" y="204">id  7032363b…</text>
+    </g>
+  </g>
+  <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M571 80V105M571 149V174" stroke="#426381"/>
+    <g stroke="#ffda91"><circle cx="571" cy="58" r="17"/><path d="M571 48V58L578 62"/></g>
+    <g stroke="#7df5cc"><circle cx="571" cy="127" r="17"/><path d="m563 127 6 6 10-12"/></g>
+    <path d="M557 190A16 16 0 1 1 556 201M556 179V191H568" stroke="#90dafe"/>
+  </g>
+</svg>
